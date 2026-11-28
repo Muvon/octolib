@@ -83,6 +83,8 @@ const XIAOMI_API_URL_ENV: &str = "XIAOMI_API_URL";
 /// The pay-as-you-go host. Each Token Plan cluster has its own
 /// (`token-plan-{cn,sgp,ams}.xiaomimimo.com`) and is named in `XIAOMI_API_URL`.
 const STANDARD_ORIGIN: &str = "https://api.xiaomimimo.com";
+/// See `cache_lifetime`.
+const MESSAGES_CACHE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// (model id, max input tokens) — every text model has a 1M context window
 /// and 128K max output (models page, Oct 2026).
@@ -259,10 +261,15 @@ impl AiProvider for XiaomiProvider {
 		true
 	}
 
-	/// The idle gap measured to still hit on Chat Completions; see
-	/// `supports_caching`. Messages has not been measured, so it claims nothing.
+	/// The idle gap measured to still hit. Chat Completions: see `supports_caching`;
+	/// re-measured 2026-11-28 on the pay-as-you-go host with ~8k-token prompts, two
+	/// samples per delay, every sample hit from 1m to 60m. Messages, the same day
+	/// and host: every sample hit up to 5m and both missed at 7m.
 	fn cache_lifetime(&self, _model: &str, _use_long_cache: bool) -> Option<std::time::Duration> {
-		(configured_mode() == ApiMode::OpenAi).then(|| crate::llm::config::CacheTTL::long().to_duration())
+		Some(match configured_mode() {
+			ApiMode::OpenAi => crate::llm::config::CacheTTL::long().to_duration(),
+			ApiMode::Anthropic => MESSAGES_CACHE_LIFETIME,
+		})
 	}
 
 	fn supports_structured_output(&self, _model: &str) -> bool {

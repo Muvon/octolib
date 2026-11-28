@@ -493,8 +493,8 @@ fn capabilities_follow_the_route() {
 		);
 		assert_eq!(
 			provider.cache_lifetime(model, true),
-			None,
-			"{model}: not measured on Messages"
+			Some(std::time::Duration::from_secs(300)),
+			"{model}: measured on Messages"
 		);
 		assert!(!provider.supports_required_tool_choice(model), "{model}");
 		assert!(
@@ -508,7 +508,10 @@ fn capabilities_follow_the_route() {
 		.remove("XIAOMI_API_MODE")
 		.set("XIAOMI_API_URL", "https://token-plan-sgp.xiaomimimo.com/anthropic");
 	assert!(!provider.enforces_response_schema(PRO));
-	assert_eq!(provider.cache_lifetime(PRO, true), None);
+	assert_eq!(
+		provider.cache_lifetime(PRO, true),
+		Some(std::time::Duration::from_secs(300))
+	);
 
 	// An empty mode variable is an unset one.
 	let _env = EnvGuard::new()

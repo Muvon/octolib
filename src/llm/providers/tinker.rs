@@ -449,8 +449,9 @@ impl AiProvider for TinkerProvider {
 	/// Measured on both routes: unique 3.5k-8k-token prompts re-sent once after an
 	/// idle delay, two samples per delay, hit on every sample from 1m to 60m. Chat
 	/// Completions on 2026-11-07 (gpt-oss-120b, gpt-oss-20b, `inkling`, the serverless
-	/// id, and Inkling-2-Small); Messages on 2026-11-28 (gpt-oss-120b and `inkling`).
-	/// The upper bound is not measured.
+	/// id, and Inkling-2-Small) and again on 2026-11-28 (gpt-oss-120b and `inkling`);
+	/// Messages on 2026-11-28 (gpt-oss-120b and `inkling`). The upper bound is not
+	/// measured.
 	fn cache_lifetime(&self, _model: &str, _use_long_cache: bool) -> Option<std::time::Duration> {
 		Some(crate::llm::config::CacheTTL::long().to_duration())
 	}

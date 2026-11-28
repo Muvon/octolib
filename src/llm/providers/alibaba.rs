@@ -483,6 +483,9 @@ const QWEN_PLUS_LONG_CONTEXT_THRESHOLD: u64 = 256_000;
 // 3.5k-12k-token prompts re-sent once after an idle delay, two samples per delay.
 // - deepseek-v4.1-flash: every sample hit up to 30m, both missed at 45m and 60m.
 // - glm-5.3: every sample hit up to 10m, one of two missed at 15m.
+// Re-measured 2026-11-28 on both routes, ~8k-token prompts, cache markers sent:
+// - deepseek-v4.1-flash: every sample hit up to 60m; it keeps the earlier 30m.
+// - glm-5.3: every sample hit up to 10m, one of two missed at 15m.
 const MEASURED_CACHE_LIFETIMES: &[(&str, std::time::Duration)] = &[
 	("deepseek-v4.1-flash", std::time::Duration::from_secs(30 * 60)),
 	("glm-5.3", std::time::Duration::from_secs(10 * 60)),

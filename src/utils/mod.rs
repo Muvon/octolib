@@ -24,6 +24,7 @@ pub mod config_migration;
 pub mod line_hash;
 #[cfg(any(feature = "llm", feature = "media"))]
 pub(crate) mod naming;
+pub mod scoped_id;
 
 use sha2::{Digest, Sha256};
 use std::path::Path;

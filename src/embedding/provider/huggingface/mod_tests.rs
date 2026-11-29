@@ -15,9 +15,96 @@
 use super::model_load_lock;
 use std::sync::Arc;
 
-impl super::HuggingFaceProvider {
-	pub(crate) async fn get_model_for_test(model_name: &str) -> anyhow::Result<Arc<super::HuggingFaceModel>> {
-		Self::get_model(model_name).await
+// One decoder layer with unprefixed checkpoint keys exercises the production loader
+// and KV cache without downloading or retaining multi-gigabyte model weights.
+fn tiny_qwen(architecture: &str) -> super::HuggingFaceModel {
+	use super::{DType, Device, Tensor};
+	use std::collections::HashMap;
+	use tokenizers::{models::wordlevel::WordLevel, pre_tokenizers::whitespace::Whitespace, Tokenizer};
+
+	let config = serde_json::json!({
+		"architectures": [architecture], "vocab_size": 8, "hidden_size": 8, "intermediate_size": 8,
+		"num_hidden_layers": 1, "num_attention_heads": 1, "num_key_value_heads": 1, "head_dim": 8,
+		"attention_bias": false, "max_position_embeddings": 16, "sliding_window": 16, "max_window_layers": 0,
+		"tie_word_embeddings": false, "rope_theta": 10000.0, "rms_norm_eps": 1e-6,
+		"use_sliding_window": false, "hidden_act": "silu"
+	});
+	let device = Device::Cpu;
+	let matrix = Tensor::eye(8, DType::F32, &device).unwrap();
+	let norm = Tensor::ones(8, DType::F32, &device).unwrap();
+	let mut weights = HashMap::from([
+		("embed_tokens.weight".into(), matrix.clone()),
+		("norm.weight".into(), norm.clone()),
+	]);
+	for name in [
+		"self_attn.q_proj",
+		"self_attn.k_proj",
+		"self_attn.v_proj",
+		"self_attn.o_proj",
+		"mlp.gate_proj",
+		"mlp.up_proj",
+		"mlp.down_proj",
+	] {
+		weights.insert(format!("layers.0.{name}.weight"), matrix.clone());
+	}
+	for name in ["input_layernorm", "post_attention_layernorm"] {
+		weights.insert(format!("layers.0.{name}.weight"), norm.clone());
+	}
+	if architecture == "Qwen2Model" {
+		for name in ["q_proj", "k_proj", "v_proj"] {
+			weights.insert(
+				format!("layers.0.self_attn.{name}.bias"),
+				Tensor::zeros_like(&norm).unwrap(),
+			);
+		}
+	} else {
+		for name in ["q_norm", "k_norm"] {
+			weights.insert(format!("layers.0.self_attn.{name}.weight"), norm.clone());
+		}
+	}
+
+	let vocab = ["<unk>", "alpha", "beta"]
+		.into_iter()
+		.enumerate()
+		.map(|(i, token)| (token.to_owned(), i as u32))
+		.collect();
+	let mut tokenizer = Tokenizer::new(
+		WordLevel::builder()
+			.vocab(vocab)
+			.unk_token("<unk>".into())
+			.build()
+			.unwrap(),
+	);
+	tokenizer.with_pre_tokenizer(Some(Whitespace));
+	let architecture = super::ModelArchitecture::from_config(&serde_json::from_value(config.clone()).unwrap()).unwrap();
+	super::HuggingFaceModel {
+		backend: super::HuggingFaceModel::load_backend(architecture, &config.to_string(), weights, &device).unwrap(),
+		tokenizer: Arc::new(tokenizer),
+		device,
+		revision: "fixture".into(),
+	}
+}
+
+#[test]
+fn qwen2_loads_and_encodes() {
+	let embedding = tiny_qwen("Qwen2Model").encode("alpha beta").unwrap();
+	assert_eq!(embedding.len(), 8);
+	assert!(embedding.iter().all(|value| value.is_finite()));
+}
+
+#[test]
+fn qwen3_batch_embeddings_match_single_inputs() {
+	let model = tiny_qwen("Qwen3Model");
+	let texts = ["alpha beta".to_owned(), "beta alpha alpha".to_owned()];
+	let singles: Vec<_> = texts.iter().map(|text| model.encode(text).unwrap()).collect();
+	assert_ne!(singles[0], singles[1]);
+	let batch = model.encode_batch(&texts).unwrap();
+	assert_eq!(batch.len(), singles.len());
+	for (single, batched) in singles.iter().zip(&batch) {
+		assert_eq!(batched.len(), 8);
+		assert!(batched.iter().all(|value| value.is_finite()));
+		let cosine: f32 = single.iter().zip(batched).map(|(a, b)| a * b).sum();
+		assert!(cosine > 0.999, "batch embedding diverged: {cosine}");
 	}
 }
 

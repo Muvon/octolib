@@ -499,7 +499,19 @@ fn merge_delta(target: &mut Value, delta: &Value) -> Result<()> {
 					.as_array_mut()
 					.context("Invalid accumulated indexed deltas")?;
 				for fragment in value.as_array().context("Invalid indexed deltas")? {
-					let index = index(fragment)?;
+					let index = if fragment.get("index").is_some() {
+						index(fragment)?
+					} else {
+						// Gemini sends complete tool calls with ids but no indices.
+						let id = fragment["id"]
+							.as_str()
+							.filter(|id| !id.is_empty())
+							.context("Missing or invalid stream index")?;
+						match target.iter().find(|item| item["id"].as_str() == Some(id)) {
+							Some(item) => index(item)?,
+							None => target.len() as u64,
+						}
+					};
 					let position = target.iter().position(|item| item["index"].as_u64() == Some(index));
 					let position = match position {
 						Some(position) => position,

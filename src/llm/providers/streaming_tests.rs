@@ -81,6 +81,46 @@ fn fragmented_parallel_tools_and_reasoning_signatures_round_trip() {
 }
 
 #[test]
+fn parallel_tools_without_indices_preserve_order_and_extra_content() {
+	let response = accumulate(Format::Chat, &[
+		json!({"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"id":"paris","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"},"extra_content":{"google":{"thought_signature":"paris-signature"}}}]}}]}),
+		json!({"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"id":"tokyo","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Tokyo\"}"},"extra_content":{"google":{"thought_signature":"tokyo-signature"}}}]}}]}),
+		json!({"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":"stop"}]}),
+	], true).unwrap();
+	assert_eq!(
+		response["choices"][0]["message"]["tool_calls"],
+		json!([
+			{"index":0,"id":"paris","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"},"extra_content":{"google":{"thought_signature":"paris-signature"}}},
+			{"index":1,"id":"tokyo","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Tokyo\"}"},"extra_content":{"google":{"thought_signature":"tokyo-signature"}}},
+		])
+	);
+}
+
+#[test]
+fn tool_fragments_without_indices_merge_by_id() {
+	let response = accumulate(Format::Chat, &[
+		json!({"choices":[{"index":0,"delta":{"tool_calls":[{"id":"paris","type":"function","function":{"name":"get_weather","arguments":"{\"city\":"}}]}}]}),
+		json!({"choices":[{"index":0,"delta":{"tool_calls":[{"id":"paris","function":{"arguments":"\"Paris\"}"}}]},"finish_reason":"tool_calls"}]}),
+	], true).unwrap();
+	assert_eq!(
+		response["choices"][0]["message"]["tool_calls"],
+		json!([
+			{"index":0,"id":"paris","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}},
+		])
+	);
+}
+
+#[test]
+fn tool_fragment_without_index_or_id_fails() {
+	let error = accumulate(
+		Format::Chat,
+		&[json!({"choices":[{"index":0,"delta":{"tool_calls":[{"type":"function","function":{"name":"get_weather","arguments":"{}"}}]},"finish_reason":"tool_calls"}]})],
+		true,
+	).unwrap_err();
+	assert_eq!(error.to_string(), "Missing or invalid stream index");
+}
+
+#[test]
 fn decoder_handles_every_byte_boundary_multiline_bom_and_line_endings() {
 	for ending in ["\n", "\r\n", "\r"] {
 		let body = format!("\u{feff}: heartbeat{ending}event: chunk{ending}data: {{\"choices\": [{{{ending}data: \"index\":0,\"delta\":{{\"content\":\"世界\"}},\"finish_reason\":\"stop\"}}]}}{ending}{ending}data: [DONE]{ending}{ending}");

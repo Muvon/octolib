@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.58.0] - 2026-11-29
+
+Added persistent scoped identifiers and set Xiaomi Messages cache lifetime to five minutes.
+
+### ✨ New Features & Enhancements
+
+- **utils**: add persistent scoped identifier utilities `5670a575`
+- **xiaomi**: set Messages cache lifetime to five minutes `21b0e7d9`
+
 ## [0.57.0] - 2026-11-28
 
 Added provider-specific prompt-cache controls and broader Anthropic Messages support, plus MiniMax media support; fixed cache lifetime reporting; line hashes now use two ASCII letters.

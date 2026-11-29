@@ -230,7 +230,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 		}
 	},
 	videos: |model| normalize_model_name(model).contains("minimax-m3"),
-	enforces_response_schema: false,
+	enforces_response_schema: |_| false,
 	thinking: configure_thinking,
 	cost: messages_cost,
 	// MiniMax's own client sends this when a conversation has no system turn.

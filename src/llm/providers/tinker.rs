@@ -199,7 +199,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 		}
 	},
 	videos: |_| false,
-	enforces_response_schema: false,
+	enforces_response_schema: |_| false,
 	thinking: messages_thinking,
 	cost: messages_cost,
 	default_system: "",

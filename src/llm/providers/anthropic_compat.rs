@@ -80,10 +80,10 @@ pub(crate) struct AnthropicCompatConfig {
 	pub images: fn(&str) -> Images,
 	/// Whether a model takes video blocks; anything else is refused.
 	pub videos: fn(&str) -> bool,
-	/// The endpoint constrains its output to a requested schema. Declared only
-	/// from a live probe; otherwise the schema goes through the forced-tool
-	/// path and the answer is validated locally.
-	pub enforces_response_schema: bool,
+	/// Whether the endpoint constrains the model's output to a requested schema.
+	/// Declared only from a live probe; otherwise the schema goes through the
+	/// forced-tool path and the answer is validated locally.
+	pub enforces_response_schema: fn(&str) -> bool,
 	/// Writes the endpoint's thinking knobs for a requested effort.
 	pub thinking: fn(model: &str, effort: Option<ReasoningEffort>, request: &mut Value),
 	/// Cost in USD of one response. `None` leaves the cost to the caller.
@@ -255,8 +255,8 @@ impl AiProvider for MessagesTransport {
 		Ok(self.api_key.clone())
 	}
 
-	fn enforces_response_schema(&self, _model: &str) -> bool {
-		self.config.enforces_response_schema
+	fn enforces_response_schema(&self, model: &str) -> bool {
+		(self.config.enforces_response_schema)(model)
 	}
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
@@ -355,7 +355,7 @@ async fn chat_completion_raw(
 			.collect::<Vec<_>>());
 	}
 
-	if config.enforces_response_schema {
+	if (config.enforces_response_schema)(&params.model) {
 		if let Some(schema) = requested_schema(&params) {
 			request_body["output_config"]["format"] = json!({ "type": "json_schema", "schema": schema });
 		}

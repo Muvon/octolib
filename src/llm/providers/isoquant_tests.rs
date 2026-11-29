@@ -14,7 +14,7 @@
 
 use super::*;
 use crate::llm::providers::OpenRouterProvider;
-use crate::llm::types::{FunctionDefinition, ImageAttachment, ImageData, Message, SourceType};
+use crate::llm::types::{FunctionDefinition, ImageAttachment, ImageData, Message, SourceType, StructuredOutputRequest};
 use crate::test_support::env::EnvGuard;
 use crate::test_support::mock_http::{self, MockHttp};
 use serde_json::{json, Value};
@@ -478,8 +478,7 @@ fn known_models_report_their_facts_per_route() {
 		assert!(!provider.supports_video(model), "{model}");
 		assert!(provider.supports_caching(model), "{model}");
 		assert!(provider.supports_structured_output(model), "{model}");
-		// Proven on Chat Completions only, and Messages lists no required choice.
-		assert!(!provider.enforces_response_schema(model), "{model}");
+		assert!(provider.enforces_response_schema(model), "{model}");
 		assert!(!provider.supports_required_tool_choice(model), "{model}");
 		assert_eq!(provider.get_max_input_tokens(model), 1_048_576, "{model}");
 	}
@@ -644,6 +643,63 @@ async fn messages_request_carries_x_api_key_zdr_effort_and_model() {
 		1,
 		"one request, no second protocol"
 	);
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn messages_sends_the_schema_only_for_probed_models() {
+	let _mode = EnvGuard::new().set("ISOQUANT_API_MODE", "anthropic");
+	let provider = IsoquantProvider::new();
+	let schema = json!({
+		"type": "object",
+		"properties": {
+			"verdict": { "enum": ["yes", "no"] },
+			"reasons": { "type": "array", "items": { "type": "string" } }
+		},
+		"required": ["verdict", "reasons"],
+		"additionalProperties": false
+	});
+	let expected_format = json!({ "type": "json_schema", "schema": schema });
+	let answer = json!({ "verdict": "yes", "reasons": [] });
+
+	for (model, format) in [
+		(DEEPSEEK, Some(&expected_format)),
+		(GLM, Some(&expected_format)),
+		("glm-5.3-flash-fast", None),
+	] {
+		let response_body = json!({
+			"id": "msg_1",
+			"type": "message",
+			"role": "assistant",
+			"model": model,
+			"content": [{ "type": "text", "text": answer.to_string() }],
+			"stop_reason": "end_turn",
+			"usage": { "input_tokens": 100, "output_tokens": 50 }
+		});
+		let mock = MockHttp::start(vec![(200, response_body.to_string())]);
+		let _url = EnvGuard::new().set("ISOQUANT_API_URL", messages_url(&mock));
+		// Caller tools keep the schema available to the request builder for every model.
+		let params = ChatCompletionParams::new(&[Message::user("Reply only with a JSON array.")], model, 64)
+			.with_api_key("mock-key".to_owned())
+			.with_tools(vec![FunctionDefinition {
+				name: "lookup".to_owned(),
+				description: "Look up a reason".to_owned(),
+				parameters: json!({ "type": "object" }),
+				cache_control: None,
+				freeform: None,
+			}])
+			.with_structured_output(StructuredOutputRequest::json_schema(schema.clone()).with_strict_mode());
+
+		let response = provider
+			.chat_completion(params)
+			.await
+			.expect("structured Messages answer");
+
+		let request = completion_request(&mock);
+		assert_eq!(request.path, "/v1/messages");
+		assert_eq!(body_of(&request).pointer("/output_config/format"), format, "{model}");
+		assert_eq!(response.structured_output.as_ref(), Some(&answer), "{model}");
+	}
 }
 
 #[tokio::test]

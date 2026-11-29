@@ -198,7 +198,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 		}
 	},
 	videos: |model| find_model(model).is_some(),
-	enforces_response_schema: false,
+	enforces_response_schema: |_| false,
 	// `thinking.type` is the same switch as on Chat Completions; on by default.
 	thinking: |_, effort, request| {
 		if let Some(effort) = effort {

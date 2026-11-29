@@ -262,7 +262,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 	provider_name: "zai",
 	images: |_| Images::None,
 	videos: |_| false,
-	enforces_response_schema: false,
+	enforces_response_schema: |_| false,
 	thinking: configure_thinking,
 	cost: |model, usage| calculate_cost(model, usage.input_tokens, usage.cache_read_tokens, usage.output_tokens),
 	default_system: "",

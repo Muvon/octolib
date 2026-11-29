@@ -231,6 +231,7 @@ fn schema_and_video_claims_follow_the_route() {
 		!provider.enforces_response_schema("kimi-k3.1-pro"),
 		"Messages takes the forced-tool path"
 	);
+	assert!(!(ANTHROPIC_COMPAT.enforces_response_schema)("kimi-k3.1-pro"));
 	assert!(!provider.supports_video("kimi-k3"));
 	// Inline images and the context window are the same on both routes.
 	assert!(provider.supports_vision("kimi-k3"));

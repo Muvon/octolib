@@ -15,6 +15,11 @@
 use super::*;
 use crate::test_support::env::EnvGuard;
 
+#[test]
+fn messages_do_not_claim_schema_enforcement() {
+	assert!(!(ANTHROPIC_COMPAT.enforces_response_schema)("deepseek-v4-flash"));
+}
+
 fn calculate_cost(pricing: &[PricingTuple], model: &str, input_tokens: u64, completion_tokens: u64) -> Option<f64> {
 	calculate_cost_with_cache(pricing, model, input_tokens, 0, completion_tokens)
 }

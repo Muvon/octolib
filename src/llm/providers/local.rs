@@ -139,7 +139,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 		}
 	},
 	videos: |model| LocalProvider.supports_video(model),
-	enforces_response_schema: false,
+	enforces_response_schema: |_| false,
 	thinking: write_local_thinking,
 	cost: |model, usage| {
 		crate::llm::reference_models::calculate_reference_cost(

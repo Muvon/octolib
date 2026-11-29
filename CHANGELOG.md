@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.58.2] - 2026-11-29
+
+Streaming now merges unindexed tool calls by ID.
+
+### 🐛 Bug Fixes & Stability
+
+- **streaming**: merge unindexed tool calls by id `22fdcc44`
+
 ## [0.58.1] - 2026-11-29
 
 Schema enforcement is now scoped by model, and Hugging Face Qwen backend loading has been refactored.

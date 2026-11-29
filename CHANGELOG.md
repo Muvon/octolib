@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.58.1] - 2026-11-29
+
+Schema enforcement is now scoped by model, and Hugging Face Qwen backend loading has been refactored.
+
+### 🔧 Improvements & Optimizations
+
+- **huggingface**: refactor Qwen backend loading `b2f29069`
+
+### 🐛 Bug Fixes & Stability
+
+- **providers**: scope schema enforcement by model `53138cec`
+
 ## [0.58.0] - 2026-11-29
 
 Added persistent scoped identifiers and set Xiaomi Messages cache lifetime to five minutes.

@@ -27,7 +27,7 @@ const TEST: AnthropicCompatConfig = AnthropicCompatConfig {
 		_ => Images::Base64,
 	},
 	videos: |model| model == "m-vision",
-	enforces_response_schema: false,
+	enforces_response_schema: |_| false,
 	thinking: |_, effort, request| {
 		if effort.is_some() {
 			request["thinking"] = json!({ "type": "enabled" });
@@ -52,9 +52,9 @@ const WITH_FALLBACK: AnthropicCompatConfig = AnthropicCompatConfig {
 	..TEST
 };
 
-/// TEST with a schema-constraining endpoint.
+/// TEST with native schema enforcement for model `m`.
 const ENFORCING: AnthropicCompatConfig = AnthropicCompatConfig {
-	enforces_response_schema: true,
+	enforces_response_schema: |model| model == "m",
 	..TEST
 };
 
@@ -712,7 +712,7 @@ async fn cancelled_request_fails_without_sending() {
 
 #[tokio::test]
 #[serial_test::serial]
-async fn schema_goes_through_the_forced_tool_unless_the_endpoint_enforces_it() {
+async fn schema_goes_through_the_forced_tool_unless_the_model_enforces_it() {
 	let schema = json!({
 		"type": "object",
 		"properties": { "colors": { "type": "array", "items": { "type": "string" } } },
@@ -729,11 +729,17 @@ async fn schema_goes_through_the_forced_tool_unless_the_endpoint_enforces_it() {
 		json!({ "input_tokens": 10, "output_tokens": 5 }),
 		"tool_use",
 	);
-	let params = ChatCompletionParams::new(&[Message::system("Be terse."), Message::user("three colors")], "m", 10)
-		.with_structured_output(structured.clone());
+	let mut params = ChatCompletionParams::new(
+		&[Message::system("Be terse."), Message::user("three colors")],
+		"m-unprobed",
+		10,
+	)
+	.with_structured_output(structured.clone());
 
 	let mock = MockHttp::start(vec![(200, tool_answer)]);
-	let response = complete(TEST, &mock, params.clone()).await.expect("forced tool answer");
+	let response = complete(ENFORCING, &mock, params.clone())
+		.await
+		.expect("forced tool answer");
 	assert_eq!(
 		response.structured_output,
 		Some(json!({ "colors": ["Crimson", "Teal", "Amber"] }))
@@ -755,11 +761,11 @@ async fn schema_goes_through_the_forced_tool_unless_the_endpoint_enforces_it() {
 		"unexpected system: {enforcement}"
 	);
 
-	// Without the forced tool the endpoint takes the schema itself.
 	let mock = MockHttp::start(vec![(200, text_body(r#"{"colors":["Crimson"]}"#))]);
+	params.model = "m".to_owned();
 	let response = complete(ENFORCING, &mock, params)
 		.await
-		.expect("endpoint-constrained answer");
+		.expect("model-constrained answer");
 	assert_eq!(response.structured_output, Some(json!({ "colors": ["Crimson"] })));
 	let request: Value = serde_json::from_str(&mock.requests()[0].body).expect("request json");
 	assert_eq!(

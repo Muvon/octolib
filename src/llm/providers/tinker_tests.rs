@@ -17,6 +17,11 @@ use crate::llm::types::Message;
 use crate::test_support::env::EnvGuard;
 
 #[test]
+fn messages_do_not_claim_schema_enforcement() {
+	assert!(!(ANTHROPIC_COMPAT.enforces_response_schema)("thinkingmachines/Inkling"));
+}
+
+#[test]
 fn test_short_names_resolve_consistently() {
 	let provider = TinkerProvider::new();
 	// Absolute rates, not "same as whatever the alias resolves to" — comparing

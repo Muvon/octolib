@@ -16,6 +16,11 @@ use super::*;
 use crate::test_support::env::EnvGuard;
 
 #[test]
+fn messages_do_not_claim_schema_enforcement() {
+	assert!(!(ANTHROPIC_COMPAT.enforces_response_schema)("mimo-v2.6-pro"));
+}
+
+#[test]
 fn test_supports_model() {
 	let provider = XiaomiProvider::new();
 	assert!(provider.supports_model("mimo-v2.6-pro"));

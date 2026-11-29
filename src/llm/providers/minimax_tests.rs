@@ -16,6 +16,11 @@ use super::*;
 use crate::test_support::env::EnvGuard;
 
 #[test]
+fn messages_do_not_claim_schema_enforcement() {
+	assert!(!(ANTHROPIC_COMPAT.enforces_response_schema)("MiniMax-M3.1-Flash"));
+}
+
+#[test]
 fn test_model_support() {
 	let provider = MinimaxProvider::new();
 	assert!(provider.supports_model("MiniMax-M3.1-Flash"));

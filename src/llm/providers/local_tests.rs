@@ -15,6 +15,11 @@
 use super::*;
 use crate::test_support::env::EnvGuard;
 
+#[test]
+fn messages_do_not_claim_schema_enforcement() {
+	assert!(!(ANTHROPIC_COMPAT.enforces_response_schema)("llama-3.1-8b"));
+}
+
 const CHAT: &str = "http://localhost:1234/api/prefix/chat/completions?x=1";
 const MESSAGES: &str = "http://localhost:1234/api/prefix/v1/messages";
 const OPAQUE: &str = "http://localhost:8080/v1";

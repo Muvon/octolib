@@ -641,6 +641,7 @@ fn schema_and_video_claims_follow_the_route() {
 		"Messages takes the forced-tool path: {enabled:?}",
 		enabled = provider.enforces_response_schema("qwen3.8-max")
 	);
+	assert!(!(ANTHROPIC_COMPAT.enforces_response_schema)("qwen3.8-max"));
 	assert!(!provider.supports_video("qwen3.8-max"));
 	assert!(!provider.supports_video("qwen3.6-flash"));
 	// Images and the context window are the same on both routes.

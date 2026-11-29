@@ -235,7 +235,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 		_ => Images::Base64,
 	},
 	videos: |_| false,
-	enforces_response_schema: false,
+	enforces_response_schema: |_| false,
 	thinking: |model, effort, request| {
 		let Some(effort) = effort.and_then(|effort| messages_effort(model, effort)) else {
 			return;

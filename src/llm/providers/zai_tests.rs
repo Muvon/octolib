@@ -16,6 +16,11 @@ use super::*;
 use crate::test_support::env::EnvGuard;
 
 #[test]
+fn messages_do_not_claim_schema_enforcement() {
+	assert!(!(ANTHROPIC_COMPAT.enforces_response_schema)("glm-4.7"));
+}
+
+#[test]
 fn test_glm_5_3_flashx_legal_pricing() {
 	let provider = ZaiProvider::new();
 	assert!(provider.supports_model("glm-5.3-flashx-legal"));

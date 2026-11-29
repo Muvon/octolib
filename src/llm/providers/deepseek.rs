@@ -291,7 +291,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 		}
 	},
 	videos: |_| false,
-	enforces_response_schema: false,
+	enforces_response_schema: |_| false,
 	thinking: configure_thinking,
 	cost: |model, usage| {
 		calculate_cost_with_cache(

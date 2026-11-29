@@ -112,12 +112,13 @@ pub(crate) const KNOWN_MODELS: &[(&str, f64, f64, f64, &[&str])] = &[
 	("glm-5.3-flash", 0.07, 0.15, 0.025, &["low", "high", "max"]),
 ];
 
-/// Models proven to decode against `json_schema` on Chat Completions. A strict
-/// object schema with a prompt demanding a JSON array returned the object on 3
-/// of 3 calls per model (`/v1/chat/completions`, 2026-11-07). Models added
-/// later take the forced-tool path until probed. Messages was probed the same
-/// way on 2026-11-27 with the same result, but that route has no per-model
-/// flag (`ANTHROPIC_COMPAT`), so it claims nothing.
+/// On 2026-11-29, a strict object schema required `verdict` ("yes" or "no") and
+/// `reasons` (an array of strings), with `additionalProperties: false`. The
+/// prompt demanded only a JSON array. Each model returned a schema-conforming
+/// object on 3 of 3 calls with strict `response_format` on Chat Completions and
+/// 3 of 3 with `output_config.format` on Messages, both using `json_schema`.
+/// Without `output_config`, both models returned the array on Messages.
+/// Newly added models claim enforcement only after a live probe.
 const SCHEMA_ENFORCING_MODELS: &[&str] = &["deepseek-v4.1-flash-1017-fast", "glm-5.3-flash"];
 /// Cache lifetimes measured on both protocols; see `cache_lifetime`.
 const MEASURED_CACHE_LIFETIMES: &[(&str, Duration)] = &[
@@ -490,6 +491,11 @@ fn is_protected_header(name: &str, mode: ApiMode) -> bool {
 		|| (mode == ApiMode::Anthropic && matches("anthropic-version"))
 }
 
+fn model_enforces_response_schema(model: &str) -> bool {
+	let normalized = normalize_model_name(model);
+	SCHEMA_ENFORCING_MODELS.contains(&normalized.as_str())
+}
+
 const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 	provider_name: "isoquant",
 	// Messages documents an image as inline data only. A URL image is refused
@@ -499,12 +505,9 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 		_ => Images::None,
 	},
 	videos: |_| false,
-	// Probed 2026-11-27 on `/v1/messages` with a strict object schema and a
-	// prompt demanding an array: both current models returned the object on 3
-	// of 3 calls. This flag is per endpoint, not per model, so it stays off: a
-	// model added since would claim enforcement it was never probed for, and
-	// the forced-tool path plus local validation serves every model.
-	enforces_response_schema: false,
+	// The 2026-11-29 Messages probe covers only `SCHEMA_ENFORCING_MODELS`.
+	// Share the capability predicate so unprobed models take the forced-tool path.
+	enforces_response_schema: model_enforces_response_schema,
 	// Reasoning levels are the model's on either protocol; Messages takes the
 	// selected one under `output_config.effort`.
 	thinking: |model, effort, request| {
@@ -597,12 +600,7 @@ impl AiProvider for IsoquantProvider {
 	}
 
 	fn enforces_response_schema(&self, model: &str) -> bool {
-		// Proven on Chat Completions only; see `SCHEMA_ENFORCING_MODELS`.
-		if configured_mode(model) != ApiMode::OpenAi {
-			return false;
-		}
-		let normalized = normalize_model_name(model);
-		SCHEMA_ENFORCING_MODELS.iter().any(|id| normalized == *id)
+		model_enforces_response_schema(model)
 	}
 
 	fn supports_required_tool_choice(&self, model: &str) -> bool {

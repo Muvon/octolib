@@ -361,7 +361,7 @@ impl HuggingFaceModel {
 		let architecture = ModelArchitecture::from_config(&model_config)?;
 
 		// Load model weights - only support safetensors for now
-		let mut weights = if weights_path.to_string_lossy().ends_with(".safetensors") {
+		let weights = if weights_path.to_string_lossy().ends_with(".safetensors") {
 			candle_core::safetensors::load(&weights_path, &device)?
 		} else {
 			return Err(anyhow::anyhow!(
@@ -369,6 +369,22 @@ impl HuggingFaceModel {
 			));
 		};
 
+		let backend = Self::load_backend(architecture, &config_content, weights, &device)?;
+
+		Ok(Self {
+			backend,
+			tokenizer: Arc::new(tokenizer),
+			device,
+			revision,
+		})
+	}
+
+	fn load_backend(
+		architecture: ModelArchitecture,
+		config_content: &str,
+		mut weights: HashMap<String, Tensor>,
+		device: &Device,
+	) -> Result<Backend> {
 		// Qwen decoder models may omit Candle's required `model.` prefix.
 		if matches!(architecture, ModelArchitecture::Qwen2 | ModelArchitecture::Qwen3) {
 			let needs_prefix = weights
@@ -398,62 +414,55 @@ impl HuggingFaceModel {
 			}
 		}
 
-		let var_builder = VarBuilder::from_tensors(weights, DType::F32, &device);
+		let var_builder = VarBuilder::from_tensors(weights, DType::F32, device);
 
 		// Create model based on detected architecture
-		let backend = match architecture {
+		Ok(match architecture {
 			ModelArchitecture::Bert => {
-				let config: BertConfig = serde_json::from_str(&config_content)
+				let config: BertConfig = serde_json::from_str(config_content)
 					.with_context(|| "Failed to parse config.json as BERT config")?;
 				let model = BertModel::load(var_builder, &config).with_context(|| "Failed to load BERT model")?;
 				Backend::Bert(model)
 			}
 			ModelArchitecture::Roberta => {
-				let config: XLMRobertaConfig = serde_json::from_str(&config_content)
+				let config: XLMRobertaConfig = serde_json::from_str(config_content)
 					.with_context(|| "Failed to parse config.json as RoBERTa config")?;
 				let model =
 					XLMRobertaModel::new(&config, var_builder).with_context(|| "Failed to load RoBERTa model")?;
 				Backend::Roberta(model)
 			}
 			ModelArchitecture::JinaBert => {
-				let config: JinaBertConfig = serde_json::from_str(&config_content)
+				let config: JinaBertConfig = serde_json::from_str(config_content)
 					.with_context(|| "Failed to parse config.json as JinaBert config")?;
 				let model =
 					JinaBertModel::new(var_builder, &config).with_context(|| "Failed to load JinaBert model")?;
 				Backend::JinaBert(model)
 			}
 			ModelArchitecture::JinaCodeBert => {
-				let config: JinaBertConfig = serde_json::from_str(&config_content)
+				let config: JinaBertConfig = serde_json::from_str(config_content)
 					.with_context(|| "Failed to parse config.json as JinaBert config")?;
 				let model = JinaCodeBertModel::new(var_builder, &config)
 					.with_context(|| "Failed to load JinaCodeBert (QK-post-norm) model")?;
 				Backend::JinaCodeBert(model)
 			}
 			ModelArchitecture::Qwen2 => {
-				let config: Qwen2Config = serde_json::from_str(&config_content)
+				let config: Qwen2Config = serde_json::from_str(config_content)
 					.with_context(|| "Failed to parse config.json as Qwen2 config")?;
 				let model = Qwen2Model::new(&config, var_builder).with_context(|| "Failed to load Qwen2 model")?;
 				Backend::Qwen2(std::sync::Mutex::new(model))
 			}
 			ModelArchitecture::Qwen3 => {
-				let config: Qwen3Config = serde_json::from_str(&config_content)
+				let config: Qwen3Config = serde_json::from_str(config_content)
 					.with_context(|| "Failed to parse config.json as Qwen3 config")?;
 				let model = Qwen3Model::new(&config, var_builder).with_context(|| "Failed to load Qwen3 model")?;
 				Backend::Qwen3(model)
 			}
 			ModelArchitecture::MPNet => {
-				let config: MPNetConfig = serde_json::from_str(&config_content)
+				let config: MPNetConfig = serde_json::from_str(config_content)
 					.with_context(|| "Failed to parse config.json as MPNet config")?;
 				let model = MPNetModel::new(var_builder, &config).with_context(|| "Failed to load MPNet model")?;
 				Backend::MPNet(model)
 			}
-		};
-
-		Ok(Self {
-			backend,
-			tokenizer: Arc::new(tokenizer),
-			device,
-			revision,
 		})
 	}
 

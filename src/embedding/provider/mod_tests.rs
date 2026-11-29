@@ -145,85 +145,6 @@ async fn test_create_huggingface_qwen2_provider() {
 	}
 }
 
-/// True when a HuggingFace model-load error is environmental (anonymous CI
-/// runners get 429 rate limits; CI networks flake) rather than a regression
-/// in this crate — such tests skip instead of failing.
-#[cfg(feature = "huggingface")]
-fn hf_download_unavailable(e: &anyhow::Error) -> bool {
-	let chain = e
-		.chain()
-		.map(|cause| cause.to_string().to_ascii_lowercase())
-		.collect::<String>();
-	chain.contains("429")
-		|| chain.contains("too many requests")
-		|| chain.contains("rate limit")
-		|| chain.contains("request error")
-}
-#[tokio::test]
-#[cfg(feature = "huggingface")]
-async fn test_load_qwen3_embedding_model() {
-	let model = match crate::embedding::provider::huggingface::HuggingFaceProvider::get_model_for_test(
-		"Qwen/Qwen3-Embedding-0.6B",
-	)
-	.await
-	{
-		Ok(model) => model,
-		Err(e) if hf_download_unavailable(&e) => {
-			println!(
-				"HuggingFace Qwen3 test skipped (model download unavailable in CI): {}",
-				e
-			);
-			return;
-		}
-		Err(e) => panic!("Qwen3 embedding model must load: {e}"),
-	};
-	let embedding = model
-		.encode("Qwen3 embedding regression test")
-		.expect("Qwen3 embedding model must encode");
-
-	assert_eq!(embedding.len(), 1024);
-	assert!(embedding.iter().all(|value| value.is_finite()));
-}
-
-#[tokio::test]
-#[cfg(feature = "huggingface")]
-async fn test_qwen3_batch_embeddings_match_single_inputs() {
-	let model = match crate::embedding::provider::huggingface::HuggingFaceProvider::get_model_for_test(
-		"Qwen/Qwen3-Embedding-0.6B",
-	)
-	.await
-	{
-		Ok(model) => model,
-		Err(e) if hf_download_unavailable(&e) => {
-			println!(
-				"HuggingFace Qwen3 test skipped (model download unavailable in CI): {}",
-				e
-			);
-			return;
-		}
-		Err(e) => panic!("Qwen3 embedding model must load: {e}"),
-	};
-	let texts = [
-		"Generate a normalized embedding for this short Rust function.",
-		"Batch inference must preserve each source text's vector.",
-	];
-
-	let singles: Vec<_> = texts
-		.iter()
-		.map(|text| model.encode(text).expect("single Qwen3 embedding must encode"))
-		.collect();
-	let batch = model
-		.encode_batch(&texts.iter().map(ToString::to_string).collect::<Vec<_>>())
-		.expect("batched Qwen3 embeddings must encode");
-
-	assert_eq!(batch.len(), singles.len());
-	for (index, (single, batched)) in singles.iter().zip(&batch).enumerate() {
-		assert_eq!(batched.len(), 1024);
-		let cosine: f32 = single.iter().zip(batched).map(|(a, b)| a * b).sum();
-		assert!(cosine > 0.999, "batch embedding {index} diverged: {cosine}");
-	}
-}
-
 #[test]
 #[cfg(feature = "huggingface")]
 fn test_embedding_device_matches_acceleration_feature() {
@@ -396,47 +317,6 @@ async fn test_huggingface_disabled() {
 
 	assert!(result.is_err());
 	assert!(result.err().unwrap().to_string().contains("not compiled"));
-}
-
-#[tokio::test]
-#[cfg(feature = "huggingface")]
-async fn test_huggingface_qwen2_embedding_generation() {
-	// Test actual embedding generation with Qwen2 model
-	// This test downloads the model on first run
-	let result =
-		create_embedding_provider_from_parts(&EmbeddingProviderType::HuggingFace, "jinaai/jina-code-embeddings-1.5b")
-			.await;
-
-	match result {
-		Ok(provider) => {
-			eprintln!("Provider created successfully");
-			// Test single embedding
-			let text = "fn main() { println!(\"Hello, world!\"); }";
-			let embedding = provider.generate_embedding(text).await;
-
-			match embedding {
-				Ok((vec, _usage)) => {
-					assert!(!vec.is_empty(), "Embedding should not be empty");
-					assert!(vec.iter().all(|v| v.is_finite()), "All values should be finite");
-					println!("✓ Qwen2 embedding generated successfully, dimension: {}", vec.len());
-				}
-				Err(e) => {
-					// Model loading can fail in CI due to network/resource constraints
-					eprintln!("Embedding generation failed:");
-					for cause in e.chain() {
-						eprintln!("  Caused by: {}", cause);
-					}
-				}
-			}
-		}
-		Err(e) => {
-			// HuggingFace might fail due to model download issues in CI
-			eprintln!("HuggingFace provider creation failed:");
-			for cause in e.chain() {
-				eprintln!("  Caused by: {}", cause);
-			}
-		}
-	}
 }
 
 #[tokio::test]

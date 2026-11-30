@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.58.5] - 2026-11-30
+
+Google thought tags and Gemini usage totals are now handled correctly.
+
+### 🐛 Bug Fixes & Stability
+
+- **openai-compat**: fix Google thought tags and Gemini usage totals `7db92a55`
+
 ## [0.58.4] - 2026-11-30
 
 Gemini 4 Argon and Carbon pricing has been updated.

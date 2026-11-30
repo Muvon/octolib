@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.58.4] - 2026-11-30
+
+Gemini 4 Argon and Carbon pricing has been updated.
+
+### 🐛 Bug Fixes & Stability
+
+- **llm-pricing**: update Gemini 4 Argon and Carbon pricing `a3114513`
+
 ## [0.58.3] - 2026-11-30
 
 Added November 2026 models for Fireworks, Together, and OpenRouter; fixed Ripple and LFM pricing, embedding HTTP retries, and Anthropic custom-URL thinking bindings.

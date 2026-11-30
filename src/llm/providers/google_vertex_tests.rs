@@ -38,17 +38,17 @@ fn test_supports_caching() {
 fn test_model_pricing() {
 	let provider = GoogleVertexProvider::new();
 
-	// Intro rate through Nov 30, 2026
+	// Standard rate from Dec 1, 2026
 	let p = provider.get_model_pricing("gemini-4-argon").unwrap();
-	assert_eq!(p.input_price_per_1m, 2.00);
-	assert_eq!(p.output_price_per_1m, 10.00);
-	assert_eq!(p.cache_read_price_per_1m, 0.10);
+	assert_eq!(p.input_price_per_1m, 4.00);
+	assert_eq!(p.output_price_per_1m, 20.00);
+	assert_eq!(p.cache_read_price_per_1m, 0.20);
 
-	// Carbon shares Argon's time-limited rate; Hydrogen has a flat rate.
+	// Carbon shares Argon's rate; Hydrogen has its own flat rate.
 	let p = provider.get_model_pricing("gemini-4-carbon").unwrap();
-	assert_eq!(p.input_price_per_1m, 2.00);
-	assert_eq!(p.output_price_per_1m, 10.00);
-	assert_eq!(p.cache_read_price_per_1m, 0.10);
+	assert_eq!(p.input_price_per_1m, 4.00);
+	assert_eq!(p.output_price_per_1m, 20.00);
+	assert_eq!(p.cache_read_price_per_1m, 0.20);
 
 	let p = provider.get_model_pricing("gemini-4-hydrogen").unwrap();
 	assert_eq!(p.input_price_per_1m, 1.50);

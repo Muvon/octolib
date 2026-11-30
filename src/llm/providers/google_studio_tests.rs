@@ -92,8 +92,8 @@ fn test_model_pricing() {
 	let provider = GoogleStudioProvider::new();
 
 	let p = provider.get_model_pricing("gemini-4-argon").unwrap();
-	assert_eq!(p.input_price_per_1m, 2.00);
-	assert_eq!(p.output_price_per_1m, 10.00);
+	assert_eq!(p.input_price_per_1m, 4.00);
+	assert_eq!(p.output_price_per_1m, 20.00);
 
 	let p = provider.get_model_pricing("gemini-4-neon").unwrap();
 	assert_eq!(p.input_price_per_1m, 3.00);

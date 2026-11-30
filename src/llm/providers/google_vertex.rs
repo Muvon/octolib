@@ -61,13 +61,13 @@ impl GoogleVertexProvider {
 /// Matching is substring-based and first-match-wins: keep "-lite"/"-pro" variants
 /// before their shorter prefixes.
 pub(super) const PRICING: &[PricingTuple] = &[
-	// Gemini 4 Argon — introductory pricing through Nov 30, 2026 (verified Oct 15, 2026);
-	// standard rates from Dec 1, 2026: input $4.00, output $20.00, cache read $0.20.
-	// Implicit caching only; flat rates at every context length.
-	("gemini-4-argon", 2.00, 10.00, 2.00, 0.10),
-	// Gemini 4 Carbon — the same time-limited rates and dates as Argon (pricing
-	// page, verified Nov 17, 2026). Implicit caching only; flat rates.
-	("gemini-4-carbon", 2.00, 10.00, 2.00, 0.10),
+	// Gemini 4 Argon — standard rates from Dec 1, 2026, after the introductory
+	// $2.00 / $10.00 (cache read $0.10) that ran through Nov 30 (pricing page,
+	// verified Nov 30, 2026). Implicit caching only; flat rates at every context length.
+	("gemini-4-argon", 4.00, 20.00, 4.00, 0.20),
+	// Gemini 4 Carbon — the same rates and dates as Argon (pricing page, verified
+	// Nov 30, 2026). Implicit caching only; flat rates.
+	("gemini-4-carbon", 4.00, 20.00, 4.00, 0.20),
 	// Gemini 4 Hydrogen — no time-limited rate (verified Nov 17, 2026).
 	// Implicit caching only; flat rates at every context length.
 	("gemini-4-hydrogen", 1.50, 7.50, 1.50, 0.075),

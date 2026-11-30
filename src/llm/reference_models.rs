@@ -1247,14 +1247,14 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	ReferenceModelEntry {
 		pattern: "gemini-4-argon",
 		capabilities: caps(true, true, true, 1_048_576),
-		// Introductory pricing through Nov 30, 2026 (matches providers/google_vertex.rs)
-		pricing: pricing(2.00, 10.00, 2.00, 0.10),
+		// Standard pricing from Dec 1, 2026 (matches providers/google_vertex.rs)
+		pricing: pricing(4.00, 20.00, 4.00, 0.20),
 	},
 	ReferenceModelEntry {
 		pattern: "gemini-4-carbon",
 		capabilities: caps(true, true, true, 1_048_576),
-		// Time-limited pricing through Nov 30, 2026 (matches providers/google_vertex.rs)
-		pricing: pricing(2.00, 10.00, 2.00, 0.10),
+		// Standard pricing from Dec 1, 2026 (matches providers/google_vertex.rs)
+		pricing: pricing(4.00, 20.00, 4.00, 0.20),
 	},
 	ReferenceModelEntry {
 		pattern: "gemini-4-hydrogen",

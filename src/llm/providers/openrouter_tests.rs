@@ -407,6 +407,15 @@ fn test_models_without_a_maker_table_price_from_the_reference_table() {
 	assert_eq!(ember.input_price_per_1m, 0.10);
 	assert_eq!(ember.output_price_per_1m, 0.50);
 	assert_eq!(ember.cache_read_price_per_1m, 0.004);
+	// Rates from OpenRouter's /api/v1/models on 2026-11-30.
+	let ripple = provider.get_model_pricing("ricursiveai/ripple-65b-preview").unwrap();
+	assert_eq!(ripple.input_price_per_1m, 0.10);
+	assert_eq!(ripple.output_price_per_1m, 0.30);
+	assert_eq!(ripple.cache_read_price_per_1m, 0.025);
+	let lfm = provider.get_model_pricing("liquid/lfm-3-1.7b").unwrap();
+	assert_eq!(lfm.input_price_per_1m, 0.08);
+	assert_eq!(lfm.output_price_per_1m, 0.20);
+	assert_eq!(lfm.cache_read_price_per_1m, 0.02);
 	assert!(provider.get_model_pricing("nobody/unknown-model-x").is_none());
 }
 

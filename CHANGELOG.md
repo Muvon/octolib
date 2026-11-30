@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.58.3] - 2026-11-30
+
+Added November 2026 models for Fireworks, Together, and OpenRouter; fixed Ripple and LFM pricing, embedding HTTP retries, and Anthropic custom-URL thinking bindings.
+
+### ✨ New Features & Enhancements
+
+- **llm**: add November 2026 models for Fireworks, Together and OpenRouter `0ac83641`
+
+### 🐛 Bug Fixes & Stability
+
+- **llm**: use OpenRouter pricing for Ripple and LFM `08d08a81`
+- **embedding**: retry transient HTTP failures per request `8c68f64c`
+- **anthropic**: omit thinking.block_binding for a custom API URL `2648a7e7`
+
 ## [0.58.2] - 2026-11-29
 
 Streaming now merges unindexed tool calls by ID.

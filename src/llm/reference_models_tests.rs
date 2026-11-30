@@ -618,7 +618,7 @@ fn november_2026_additions_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"google/gemini-4-carbon",
 			caps(true, true, true, 1_048_576),
-			pricing(2.00, 10.00, 2.00, 0.10),
+			pricing(4.00, 20.00, 4.00, 0.20),
 		),
 		(
 			"mindlab/macaron-v1.1-coding-venti",

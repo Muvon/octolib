@@ -1097,7 +1097,8 @@ fn google_argon_thinking_levels_and_summary_request() {
 					"thinking_level": expected, "include_thoughts": true
 				})
 			);
-			assert_eq!(body["extra_body"]["google"]["thought_tag_marker"], "think");
+			let marker = (provider == "google-vertex").then_some("think");
+			assert_eq!(body["extra_body"]["google"]["thought_tag_marker"].as_str(), marker);
 			assert!(body.get("reasoning_effort").is_none());
 		}
 		let mut body = serde_json::json!({});
@@ -1114,17 +1115,22 @@ fn google_argon_thinking_levels_and_summary_request() {
 
 #[test]
 fn google_thought_tags_preserve_answer_and_truncation() {
-	let (answer, thinking) =
-		extract_google_thoughts("<think>first</think><think>second</think> answer\n", Some("stop")).unwrap();
-	assert_eq!(answer, " answer\n");
-	assert_eq!(thinking.unwrap().content, "first\n\nsecond");
-	let (answer, thinking) = extract_google_thoughts("<think>unfinished", Some("length")).unwrap();
-	assert!(answer.is_empty());
-	assert_eq!(thinking.unwrap().content, "unfinished");
-	assert!(extract_google_thoughts("<think>unfinished", Some("stop")).is_err());
-	let (answer, thinking) = extract_google_thoughts("plain", Some("stop")).unwrap();
-	assert_eq!(answer, "plain");
-	assert!(thinking.is_none());
+	for tag in ["think", "thought"] {
+		let tagged = format!("<{tag}>first</{tag}><{tag}>second</{tag}> answer\n");
+		let (answer, thinking) = extract_google_thoughts(&tagged, Some("stop"), tag).unwrap();
+		assert_eq!(answer, " answer\n");
+		assert_eq!(thinking.unwrap().content, "first\n\nsecond");
+		let unfinished = format!("<{tag}>unfinished");
+		let (answer, thinking) = extract_google_thoughts(&unfinished, Some("length"), tag).unwrap();
+		assert!(answer.is_empty());
+		assert_eq!(thinking.unwrap().content, "unfinished");
+		assert!(extract_google_thoughts(&unfinished, Some("stop"), tag).is_err());
+		let (answer, thinking) = extract_google_thoughts("plain", Some("stop"), tag).unwrap();
+		assert_eq!(answer, "plain");
+		assert!(thinking.is_none());
+	}
+	assert_eq!(google_thought_tag("google-studio"), "thought");
+	assert_eq!(google_thought_tag("google-vertex"), "think");
 }
 
 #[tokio::test]
@@ -1132,9 +1138,12 @@ async fn google_argon_stream_round_trips_tools_text_signatures_and_usage() {
 	use crate::test_support::mock_http::MockHttp;
 	use serde_json::json;
 	for provider in ["google-studio", "google-vertex"] {
+		let tag = google_thought_tag(provider);
+		let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+		let (open_head, open_tail) = open.split_at(4);
 		let events = [
-			json!({"choices":[{"index":0,"delta":{"content":"<thi"}}]}),
-			json!({"choices":[{"index":0,"delta":{"content":"nk>inspect</think>ready", "extra_content":{"google":{"thought_signature":"text-signature"}},"tool_calls":[
+			json!({"choices":[{"index":0,"delta":{"content":open_head}}]}),
+			json!({"choices":[{"index":0,"delta":{"content":format!("{open_tail}inspect{close}ready"), "extra_content":{"google":{"thought_signature":"text-signature"}},"tool_calls":[
 				{"index":0,"id":"call_a","type":"function","function":{"name":"lookup","arguments":"{\"key\":"},"extra_content":{"google":{"thought_signature":"tool-signature"}}},
 				{"index":1,"id":"call_b","type":"function","function":{"name":"lookup","arguments":"{\"key\":\"b\"}"}}
 			]}}]}),
@@ -1217,6 +1226,64 @@ async fn google_argon_stream_round_trips_tools_text_signatures_and_usage() {
 		assert!(request.get("temperature").is_none());
 		assert!(request.get("top_p").is_none());
 		assert!(request.get("top_k").is_none());
+	}
+}
+
+/// Live AI Studio shape (gemini-4-neon, 2026-11-30): one chunk carries the whole
+/// tool call without `index`, the last chunk ends the turn with "stop", and usage
+/// counts thinking only in `total_tokens`.
+#[tokio::test]
+async fn gemini_stream_tool_turn_reports_tool_calls_and_bills_thinking() {
+	use crate::test_support::mock_http::MockHttp;
+	use serde_json::json;
+	let usage = json!({"prompt_tokens":100,"completion_tokens":20,"total_tokens":150,"prompt_tokens_details":{"cached_tokens":40}});
+	let tool_turn = [
+		json!({"choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"shell","arguments":"{\"command\":\"ls\"}"},"extra_content":{"google":{"thought_signature":"sig"}}}]}}],"usage":usage}),
+		json!({"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":"stop"}],"usage":usage}),
+	];
+	let text_turn = [
+		json!({"choices":[{"index":0,"delta":{"role":"assistant","content":"done"}}],"usage":usage}),
+		json!({"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":"stop"}],"usage":usage}),
+	];
+	for provider in ["google-studio", "google-vertex"] {
+		for (events, finish) in [(&tool_turn, "tool_calls"), (&text_turn, "stop")] {
+			let mut wire = events
+				.iter()
+				.map(|event| format!("data: {event}\n\n"))
+				.collect::<String>();
+			wire.push_str("data: [DONE]\n\n");
+			let mock = MockHttp::start(vec![(200, wire)]);
+			let mut params = ChatCompletionParams::new(&[], "gemini-4-neon", 100);
+			params.max_retries = 0;
+			let response = chat_completion(
+				OpenAiCompatConfig {
+					provider_name: provider,
+					usage_fallback_cost: None,
+					use_response_cost: true,
+					enforces_response_schema: true,
+					supports_required_tool_choice: false,
+					supports_parallel_tool_calls: true,
+					cache_marker: None,
+				},
+				"mock-key".to_owned(),
+				mock.url.clone(),
+				params,
+			)
+			.await
+			.unwrap();
+			assert_eq!(response.finish_reason.as_deref(), Some(finish), "{provider}");
+			let usage = response.exchange.usage.as_ref().unwrap();
+			assert_eq!(
+				(
+					usage.input_tokens,
+					usage.cache_read_tokens,
+					usage.output_tokens,
+					usage.reasoning_tokens
+				),
+				(60, 40, 20, 30)
+			);
+			assert_eq!(usage.billable_output_tokens(), 50);
+		}
 	}
 }
 

@@ -262,7 +262,7 @@ fn november_2026_models_are_priced_on_the_aggregator_route() {
 	let provider = OpenRouterProvider::new();
 	for (model, input, output, cache_read) in [
 		("google/gemini-4-hydrogen", 1.50, 7.50, 0.075),
-		("google/gemini-4-carbon", 2.00, 10.00, 0.10),
+		("google/gemini-4-carbon", 4.00, 20.00, 0.20),
 		("google/gemini-4-neon", 3.00, 15.00, 0.15),
 		("google/gemini-omni-1.2-flash", 1.50, 9.00, 1.50),
 		("google/gemini-nano-banana-2.1", 1.50, 7.50, 1.50),

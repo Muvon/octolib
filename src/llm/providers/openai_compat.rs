@@ -471,9 +471,11 @@ fn apply_reasoning_effort(
 			};
 			thinking_config["thinking_level"] = serde_json::json!(level);
 		}
-		request_body["extra_body"] = serde_json::json!({
-			"google": { "thinking_config": thinking_config, "thought_tag_marker": "think" }
-		});
+		let mut google = serde_json::json!({ "thinking_config": thinking_config });
+		if provider_name.eq_ignore_ascii_case("google-vertex") {
+			google["thought_tag_marker"] = serde_json::json!(google_thought_tag(provider_name));
+		}
+		request_body["extra_body"] = serde_json::json!({ "google": google });
 		return;
 	}
 
@@ -1000,18 +1002,37 @@ fn extract_thinking(message: &OpenAiCompatResponseMessage) -> Option<ThinkingBlo
 	})
 }
 
-fn is_google_argon(provider_name: &str, model: &str) -> bool {
-	(provider_name.eq_ignore_ascii_case("google-studio") || provider_name.eq_ignore_ascii_case("google-vertex"))
-		&& crate::llm::utils::contains_ignore_ascii_case(model, "gemini-4-argon")
+fn is_google(provider_name: &str) -> bool {
+	provider_name.eq_ignore_ascii_case("google-studio") || provider_name.eq_ignore_ascii_case("google-vertex")
 }
 
-fn extract_google_thoughts(content: &str, finish_reason: Option<&str>) -> Result<(String, Option<ThinkingBlock>)> {
+fn is_google_argon(provider_name: &str, model: &str) -> bool {
+	is_google(provider_name) && crate::llm::utils::contains_ignore_ascii_case(model, "gemini-4-argon")
+}
+
+/// Vertex wraps Argon thoughts in the tag its `thought_tag_marker` names. AI Studio
+/// answers 400 to that field ("Cannot find field", live 2026-11-30) and always
+/// wraps thoughts in `<thought>`.
+fn google_thought_tag(provider_name: &str) -> &'static str {
+	if provider_name.eq_ignore_ascii_case("google-vertex") {
+		"think"
+	} else {
+		"thought"
+	}
+}
+
+fn extract_google_thoughts(
+	content: &str,
+	finish_reason: Option<&str>,
+	tag: &str,
+) -> Result<(String, Option<ThinkingBlock>)> {
+	let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
 	let mut remaining = content;
 	let mut answer = String::new();
 	let mut thoughts = Vec::new();
-	while let Some((before, after)) = remaining.split_once("<think>") {
+	while let Some((before, after)) = remaining.split_once(open.as_str()) {
 		answer.push_str(before);
-		if let Some((thought, rest)) = after.split_once("</think>") {
+		if let Some((thought, rest)) = after.split_once(close.as_str()) {
 			thoughts.push(thought);
 			remaining = rest;
 		} else {
@@ -1123,7 +1144,11 @@ async fn execute_request(
 
 	let reasoning_details = &message.reasoning_details;
 	let (content, mut thinking) = if is_google_argon(config.provider_name, &params.model) {
-		let (content, tagged_thinking) = extract_google_thoughts(&content, finish_reason.as_deref())?;
+		let (content, tagged_thinking) = extract_google_thoughts(
+			&content,
+			finish_reason.as_deref(),
+			google_thought_tag(config.provider_name),
+		)?;
 		(content, tagged_thinking.or_else(|| extract_thinking(&message)))
 	} else {
 		(content, extract_thinking(&message))
@@ -1167,6 +1192,19 @@ async fn execute_request(
 			.collect()
 	});
 
+	// Gemini's stream ends a tool-call turn with "stop" while its buffered reply to
+	// the same request says "tool_calls" (AI Studio, gemini-4-neon, live 2026-11-30).
+	// Callers decide from finish_reason whether to run the tools, so keep the
+	// buffered value.
+	let finish_reason = if is_google(config.provider_name)
+		&& finish_reason.as_deref() == Some("stop")
+		&& tool_calls.as_ref().is_some_and(|calls| !calls.is_empty())
+	{
+		Some("tool_calls".to_string())
+	} else {
+		finish_reason
+	};
+
 	let input_tokens = api_response
 		.usage
 		.as_ref()
@@ -1202,6 +1240,17 @@ async fn execute_request(
 		})
 		.or_else(|| thinking.as_ref().map(|t| t.tokens))
 		.unwrap_or(0);
+
+	// Gemini counts thinking only in total_tokens: completion_tokens is the visible
+	// answer and no reasoning count is sent. The native API's thoughtsTokenCount
+	// equals the gap (267 = 345 total - 68 prompt - 10 completion, gemini-4-neon,
+	// live 2026-11-30). Thinking bills at the output rate, so add the gap back.
+	let thoughts = total_tokens.saturating_sub(input_tokens).saturating_sub(output_tokens);
+	let (output_tokens, reasoning_tokens) = if is_google(config.provider_name) && thoughts > 0 {
+		(output_tokens + thoughts, thoughts)
+	} else {
+		(output_tokens, reasoning_tokens)
+	};
 
 	let response_cost = api_response.usage.as_ref().and_then(|u| {
 		u.total_cost.or(u.cost).or(match (u.prompt_cost, u.completion_cost) {

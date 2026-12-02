@@ -18,7 +18,7 @@ use super::*;
 fn cache_lifetime_is_known_only_on_measured_models() {
 	let provider = GoogleStudioProvider::new();
 	let five_minutes = Some(std::time::Duration::from_secs(300));
-	assert_eq!(provider.cache_lifetime("gemini-4-argon", false), five_minutes);
+	assert_eq!(provider.cache_lifetime("gemini-4-argon", false), None);
 	assert_eq!(provider.cache_lifetime("gemini-3.8-flash", true), five_minutes);
 	assert_eq!(provider.cache_lifetime("gemini-3.6-flash", false), five_minutes);
 	assert_eq!(provider.cache_lifetime("gemini-3.1-pro-preview", false), None);
@@ -69,6 +69,18 @@ fn test_supports_model_before_cache() {
 	assert!(provider.supports_model("gemini-4-neon"));
 	assert!(provider.supports_model("gemini-nano-banana-2.1"));
 	assert!(!provider.supports_model(""));
+}
+
+#[test]
+fn argon_remains_callable_when_only_carbon_is_listed() {
+	let cache = OnceCell::from(vec![CachedModel {
+		id: "gemini-4-carbon".into(),
+		input_token_limit: None,
+	}]);
+	assert!(supports_discovered_model(&cache, "GEMINI-4-ARGON"));
+	assert!(supports_discovered_model(&cache, "gemini-4-carbon"));
+	assert!(!supports_discovered_model(&cache, "gemini-4-argon-unknown"));
+	assert!(!supports_discovered_model(&OnceCell::from(vec![]), "gemini-4-argon"));
 }
 
 #[test]

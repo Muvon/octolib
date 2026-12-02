@@ -458,8 +458,8 @@ fn apply_reasoning_effort(
 ) {
 	use crate::llm::types::ReasoningEffort;
 
-	if is_google_argon(provider_name, model) {
-		// Google requires thinking_level, not a numeric thinking_budget, for Argon.
+	if uses_google_thought_summaries(provider_name, model) {
+		// Google requires thinking_level, not a numeric thinking_budget, for these models.
 		// Explicit no-thinking selects its lowest level; omission keeps the default.
 		// https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/migrate/openai/overview
 		let mut thinking_config = serde_json::json!({ "include_thoughts": true });
@@ -1006,8 +1006,9 @@ fn is_google(provider_name: &str) -> bool {
 	provider_name.eq_ignore_ascii_case("google-studio") || provider_name.eq_ignore_ascii_case("google-vertex")
 }
 
-fn is_google_argon(provider_name: &str, model: &str) -> bool {
-	is_google(provider_name) && crate::llm::utils::contains_ignore_ascii_case(model, "gemini-4-argon")
+fn uses_google_thought_summaries(provider_name: &str, model: &str) -> bool {
+	(is_google(provider_name) && crate::llm::utils::contains_ignore_ascii_case(model, "gemini-4-argon"))
+		|| (provider_name.eq_ignore_ascii_case("google-studio") && model.eq_ignore_ascii_case("gemini-4-carbon"))
 }
 
 /// Vertex wraps Argon thoughts in the tag its `thought_tag_marker` names. AI Studio
@@ -1143,7 +1144,7 @@ async fn execute_request(
 	let content = message.content.clone().unwrap_or_default();
 
 	let reasoning_details = &message.reasoning_details;
-	let (content, mut thinking) = if is_google_argon(config.provider_name, &params.model) {
+	let (content, mut thinking) = if uses_google_thought_summaries(config.provider_name, &params.model) {
 		let (content, tagged_thinking) = extract_google_thoughts(
 			&content,
 			finish_reason.as_deref(),
@@ -1286,14 +1287,14 @@ async fn execute_request(
 	} else {
 		None
 	};
-	if is_google_argon(config.provider_name, &params.model) {
+	if uses_google_thought_summaries(config.provider_name, &params.model) {
 		if let (Some(thinking), Some(usage)) = (&mut thinking, &usage) {
 			thinking.tokens = usage.reasoning_tokens;
 		}
 	}
 
 	let mut response_json: serde_json::Value = shared::parse_response(&response.body, params.api_key.as_ref())?;
-	if is_google_argon(config.provider_name, &params.model) {
+	if uses_google_thought_summaries(config.provider_name, &params.model) {
 		// Text turns can carry signatures too. Preserve them through the same
 		// output_items -> Message.provider_items contract as native providers.
 		response_json["output_items"] = serde_json::json!({

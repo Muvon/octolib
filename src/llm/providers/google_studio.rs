@@ -67,8 +67,20 @@ static MODELS_CACHE: OnceCell<Vec<CachedModel>> = OnceCell::const_new();
 // samples at 1m and missed both at 3m and 5m; gemini-4-hydrogen hit on both at 1m and 5m,
 // on one of two at 3m and 7m, and missed from 10m. Carbon's cache is too short to keep
 // alive and Hydrogen's hits depend on routing, so neither has a known lifetime.
-const MEASURED_CACHE_MODELS: &[&str] = &["gemini-4-argon", "gemini-3.8-flash", "gemini-3.6-flash"];
+// Do not advertise standalone Argon's 5m floor: the Gemini API redirects that ID
+// to Carbon from 2026-12-15, and discovery need not identify the serving model.
+const MEASURED_CACHE_MODELS: &[&str] = &["gemini-3.8-flash", "gemini-3.6-flash"];
 const MEASURED_CACHE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+fn supports_discovered_model(cache: &OnceCell<Vec<CachedModel>>, model: &str) -> bool {
+	if model.is_empty() {
+		return false;
+	}
+	// Before discovery, accept any non-empty ID. Afterwards, Google may list
+	// only the destination while still serving the old ID.
+	is_model_cached(cache, model).unwrap_or(true)
+		|| (model.eq_ignore_ascii_case("gemini-4-argon") && is_model_cached(cache, "gemini-4-carbon") == Some(true))
+}
 
 #[async_trait::async_trait]
 impl AiProvider for GoogleStudioProvider {
@@ -77,11 +89,7 @@ impl AiProvider for GoogleStudioProvider {
 	}
 
 	fn supports_model(&self, model: &str) -> bool {
-		if model.is_empty() {
-			return false;
-		}
-		// Use cached model list if available (populated on first chat_completion)
-		is_model_cached(&MODELS_CACHE, model).unwrap_or(true)
+		supports_discovered_model(&MODELS_CACHE, model)
 	}
 
 	fn get_api_key(&self) -> Result<String> {

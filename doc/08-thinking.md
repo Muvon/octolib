@@ -19,7 +19,7 @@ thinking switched off wherever the provider has a switch:
 | DeepSeek (native) | `thinking: {"type": "disabled"}` |
 | Z.AI | `thinking: {"type": "disabled"}`; GLM-5.3 and GLM-5.3-Flash cannot switch thinking off and run at `thinking: {"type": "enabled"}` with `reasoning_effort: "low"` |
 | OpenRouter | `reasoning: {"enabled": false}` for optional reasoning; the catalog's lowest effort for mandatory reasoning |
-| Google Studio / Vertex, Gemini 4 Argon | `extra_body.google.thinking_config.thinking_level: "low"` (thinking cannot be disabled) |
+| Google Studio (Carbon and Argon), Vertex (Argon) | `extra_body.google.thinking_config.thinking_level: "low"` (thinking cannot be disabled) |
 | Google Studio, Gemini 4 Hydrogen | `reasoning_effort: "none"` (thinking is reduced, not disabled) |
 | OpenAI Responses (gpt-5.x) | `reasoning: {"effort": "none"}`; the o-series floors to `"low"` |
 | OctoHub | `reasoning_effort: "none"`, mapped server-side by this same library |
@@ -105,13 +105,23 @@ println!("Response: {}", response.content);
 
 ## Provider Support
 
-### Gemini 4 Argon
+### Gemini 4 Carbon and the Argon redirect
 
-Google Studio and Vertex use Google's supported OpenAI-compatible endpoint.
-Argon accepts low, medium and high thinking levels; Octolib maps XHigh and Max
+According to Google's AI Studio deprecation notice, on **December 15, 2026** the
+Gemini API will redirect `gemini-4-argon` to `gemini-4-carbon`. Existing
+`google-studio:gemini-4-argon` configurations keep sending the requested ID;
+use `google-studio:gemini-4-carbon` to opt in before the cutover. Carbon can
+spend more thinking tokens per turn at the same per-token price. Choose
+`google-studio:gemini-4-neon` explicitly if latency or token spend matters more.
+Octolib no longer advertises Argon's measured five-minute cache lifetime on
+Studio: Carbon missed both probes at three minutes. The notice does not announce
+a redirect on Vertex or third-party routers.
+
+On Studio, Carbon and Argon accept low, medium and high thinking levels; Octolib maps XHigh and Max
 to high, explicit None to low, and an unset effort to the model default (medium).
-Thought summaries are requested with `include_thoughts` and `thought_tag_marker`;
-Octolib separates the tagged summaries from the answer. Encrypted signatures are
+Octolib requests summaries with `include_thoughts` and separates tagged summaries
+from the answer. Studio uses `<thought>`; on Vertex, the Argon adapter requests
+`<think>` via `thought_tag_marker`. Encrypted signatures are
 replay state and are never presented as readable thinking.
 
 When storing assistant history, preserve both the generic tool calls returned by
@@ -121,14 +131,14 @@ present. The latter retains signatures on text-only turns as well as tool turns,
 including OpenRouter's `reasoning_details`. Saving only `response.content` or
 the plain `response.tool_calls` loses this state.
 
-Argon's 1,048,576-token context is shared by input and output, including thinking.
+Carbon and Argon share a 1,048,576-token limit for input and output, including thinking.
 A low output cap can be exhausted before an answer or tool call is produced;
 `finish_reason: "length"` remains visible to the caller. Google's long-decode
 continuation protocol requires GenerateContent and is **not supported by these
 OpenAI-compatible adapters**. Vertex defaults Argon, Carbon and Hydrogen to the global location;
 explicit URL and location overrides still take precedence.
 
-Sources, reviewed November 6, 2026:
+Sources: [Google’s Carbon migration guide](https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon#migrate-from-gemini-4-argon),
 [Argon guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon),
 [Google compatibility parameters](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/migrate/openai/overview),
 [thought markers](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/migrate/openai/examples).

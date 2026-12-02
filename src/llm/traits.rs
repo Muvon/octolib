@@ -167,7 +167,7 @@ pub trait AiProvider: Send + Sync {
 	/// - **Alibaba** — measured per model: 30m on deepseek-v4.1-flash and qwen3.8-max,
 	///   10m on glm-5.3 and qwen3.8-flash, `None` on qwen3.7-plus (about 60s); an assumed
 	///   15m elsewhere.
-	/// - **Google AI Studio** — measured 5m on gemini-4-argon, gemini-3.8-flash and
+	/// - **Google AI Studio** — measured 5m on gemini-3.8-flash and
 	///   gemini-3.6-flash; `None` on other Gemini models.
 	/// - **Isoquant** — measured 60m on deepseek-v4.1-flash-1017-fast; `None` on
 	///   glm-5.3-flash, which missed at 1m.

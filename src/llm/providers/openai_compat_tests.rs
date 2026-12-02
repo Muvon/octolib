@@ -765,7 +765,7 @@ fn test_opencode_reasoning_effort_follows_catalog_levels() {
 }
 
 /// AI Studio takes `xhigh` and `none` on gemini-4-hydrogen. gemini-4-carbon
-/// answers 400 to `xhigh`, so it keeps the generic ladder, which stops at `high`.
+/// answers 400 to `xhigh` and uses Google’s thinking_config instead.
 #[test]
 fn test_google_studio_hydrogen_reasoning_effort_reaches_xhigh() {
 	assert_effort_ladder(
@@ -777,11 +777,6 @@ fn test_google_studio_hydrogen_reasoning_effort_reaches_xhigh() {
 			(Effort::XHigh, "xhigh"),
 			(Effort::Max, "xhigh"),
 		],
-	);
-	assert_effort_ladder(
-		"google-studio",
-		"gemini-4-carbon",
-		&[(Effort::XHigh, "high"), (Effort::Max, "high")],
 	);
 }
 
@@ -1079,8 +1074,12 @@ fn streaming_defaults_and_documented_exceptions() {
 }
 
 #[test]
-fn google_argon_thinking_levels_and_summary_request() {
-	for provider in ["google-studio", "google-vertex"] {
+fn google_argon_and_studio_carbon_thinking_levels_and_summary_request() {
+	for (provider, model) in [
+		("google-studio", "gemini-4-argon"),
+		("google-studio", "gemini-4-carbon"),
+		("google-vertex", "gemini-4-argon"),
+	] {
 		for (effort, expected) in [
 			(Effort::None, "low"),
 			(Effort::Low, "low"),
@@ -1090,7 +1089,7 @@ fn google_argon_thinking_levels_and_summary_request() {
 			(Effort::Max, "high"),
 		] {
 			let mut body = serde_json::json!({});
-			apply_reasoning_effort(&mut body, provider, "gemini-4-argon", Some(effort));
+			apply_reasoning_effort(&mut body, provider, model, Some(effort));
 			assert_eq!(
 				body["extra_body"]["google"]["thinking_config"],
 				serde_json::json!({
@@ -1102,7 +1101,7 @@ fn google_argon_thinking_levels_and_summary_request() {
 			assert!(body.get("reasoning_effort").is_none());
 		}
 		let mut body = serde_json::json!({});
-		apply_reasoning_effort(&mut body, provider, "gemini-4-argon", None);
+		apply_reasoning_effort(&mut body, provider, model, None);
 		assert_eq!(
 			body["extra_body"]["google"]["thinking_config"],
 			serde_json::json!({"include_thoughts":true})
@@ -1134,10 +1133,14 @@ fn google_thought_tags_preserve_answer_and_truncation() {
 }
 
 #[tokio::test]
-async fn google_argon_stream_round_trips_tools_text_signatures_and_usage() {
+async fn google_argon_and_studio_carbon_stream_round_trips_tools_text_signatures_and_usage() {
 	use crate::test_support::mock_http::MockHttp;
 	use serde_json::json;
-	for provider in ["google-studio", "google-vertex"] {
+	for (provider, model) in [
+		("google-studio", "gemini-4-argon"),
+		("google-studio", "gemini-4-carbon"),
+		("google-vertex", "gemini-4-argon"),
+	] {
 		let tag = google_thought_tag(provider);
 		let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
 		let (open_head, open_tail) = open.split_at(4);
@@ -1156,7 +1159,7 @@ async fn google_argon_stream_round_trips_tools_text_signatures_and_usage() {
 			.collect::<String>();
 		wire.push_str("data: [DONE]\n\n");
 		let mock = MockHttp::start(vec![(200, wire)]);
-		let mut params = ChatCompletionParams::new(&[], "gemini-4-argon", 100);
+		let mut params = ChatCompletionParams::new(&[], model, 100);
 		params.reasoning_effort = Some(Effort::Max);
 		params.max_retries = 0;
 		let response = chat_completion(
@@ -1197,8 +1200,7 @@ async fn google_argon_stream_round_trips_tools_text_signatures_and_usage() {
 		let mut history = Message::assistant(&response.content);
 		history.tool_calls = Some(serde_json::to_value(calls).unwrap());
 		history.provider_items = response.exchange.response.get("output_items").cloned();
-		let replay =
-			serde_json::to_value(convert_messages(&[history.clone()], provider, "gemini-4-argon", None)).unwrap();
+		let replay = serde_json::to_value(convert_messages(&[history.clone()], provider, model, None)).unwrap();
 		assert_eq!(
 			replay[0]["tool_calls"][0]["extra_content"]["google"]["thought_signature"],
 			"tool-signature"
@@ -1209,8 +1211,7 @@ async fn google_argon_stream_round_trips_tools_text_signatures_and_usage() {
 			"text-signature"
 		);
 		history.tool_calls = None;
-		let replay =
-			serde_json::to_value(convert_messages(&[history.clone()], provider, "gemini-4-argon", None)).unwrap();
+		let replay = serde_json::to_value(convert_messages(&[history.clone()], provider, model, None)).unwrap();
 		assert_eq!(
 			replay[0]["extra_content"]["google"]["thought_signature"],
 			"text-signature"
@@ -1218,6 +1219,7 @@ async fn google_argon_stream_round_trips_tools_text_signatures_and_usage() {
 		let other = serde_json::to_value(convert_messages(&[history], "local", "test", None)).unwrap();
 		assert!(other[0].get("extra_content").is_none());
 		let request: serde_json::Value = serde_json::from_str(&mock.requests()[0].body).unwrap();
+		assert_eq!(request["model"], model);
 		assert_eq!(request["stream_options"]["include_usage"], true);
 		assert_eq!(
 			request["extra_body"]["google"]["thinking_config"]["thinking_level"],

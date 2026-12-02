@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.58.6] - 2026-12-02
+
+Gemini model discovery and thought handling are preserved.
+
+### 🐛 Bug Fixes & Stability
+
+- **llm**: preserve Gemini discovery and thought handling `05f30d38`
+
 ## [0.58.5] - 2026-11-30
 
 Google thought tags and Gemini usage totals are now handled correctly.

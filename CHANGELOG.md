@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.58.7] - 2026-12-04
+
+Expanded the model catalog and provider support.
+
+### ✨ New Features & Enhancements
+
+- **llm**: extend model catalog and provider support `8084a4f8`
+
 ## [0.58.6] - 2026-12-02
 
 Gemini model discovery and thought handling are preserved.

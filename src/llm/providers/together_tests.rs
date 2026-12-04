@@ -167,10 +167,10 @@ fn october_changelog_models_use_together_rates() {
 	// contexts are reference baselines, need confirmation once Together
 	// publishes rate cards.
 	let m31 = provider.get_model_pricing("MiniMaxAI/MiniMax-M3.1-Flash").unwrap();
-	assert_eq!(m31.input_price_per_1m, 0.30);
-	assert_eq!(m31.cache_read_price_per_1m, 0.06);
-	assert_eq!(m31.output_price_per_1m, 1.20);
-	assert_eq!(provider.get_max_input_tokens("MiniMaxAI/MiniMax-M3.1-Flash"), 524_288);
+	assert_eq!(m31.input_price_per_1m, 0.15);
+	assert_eq!(m31.cache_read_price_per_1m, 0.015);
+	assert_eq!(m31.output_price_per_1m, 0.60);
+	assert_eq!(provider.get_max_input_tokens("MiniMaxAI/MiniMax-M3.1-Flash"), 1_048_576);
 
 	let muse = provider
 		.get_model_pricing("meta-models/Muse-Spark-Open-816B-A42B")

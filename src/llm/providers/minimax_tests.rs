@@ -532,3 +532,40 @@ async fn m3_reads_inline_images_and_m2_refuses_them() {
 	);
 	assert!(mock.requests().is_empty(), "a refused request is not sent");
 }
+
+#[test]
+fn m4_catalog_media_and_billing() {
+	let provider = MinimaxProvider::new();
+	let model = "MiniMax-M4";
+	assert!(provider.supports_model(model));
+	assert_eq!(provider.get_max_input_tokens(model), 1_000_000);
+	assert!(provider.supports_vision(model) && provider.supports_video(model));
+	assert!(matches!((ANTHROPIC_COMPAT.images)(model), Images::Base64AndUrl));
+	assert!((ANTHROPIC_COMPAT.videos)(model));
+	assert!(provider.supports_caching(model));
+	assert_eq!(provider.cache_lifetime(model, false), None);
+	assert!(!provider.supports_structured_output(model));
+	let cost = calculate_minimax_cost(model, 600_000, 1_000_000, 20_000, 100_000).unwrap();
+	assert!((cost - (0.48 + 3.10 + 0.005)).abs() < 1e-9);
+}
+
+#[test]
+fn m4_effort_on_both_protocols() {
+	for (effort, expected) in [
+		(None, None),
+		(Some(ReasoningEffort::None), Some("low")),
+		(Some(ReasoningEffort::Low), Some("low")),
+		(Some(ReasoningEffort::Medium), Some("medium")),
+		(Some(ReasoningEffort::High), Some("high")),
+		(Some(ReasoningEffort::XHigh), Some("xhigh")),
+		(Some(ReasoningEffort::Max), Some("max")),
+	] {
+		let mut messages = serde_json::json!({});
+		let mut chat = serde_json::json!({});
+		configure_thinking("MiniMax-M4", effort, &mut messages);
+		openai_thinking("MiniMax-M4", effort, &mut chat);
+		assert_eq!(messages["output_config"]["effort"].as_str(), expected);
+		assert_eq!(chat["reasoning_effort"].as_str(), expected);
+		assert!(messages.get("thinking").is_none() && chat.get("thinking").is_none());
+	}
+}

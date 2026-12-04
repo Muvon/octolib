@@ -26,6 +26,7 @@
 //!    ```
 //!
 //! **Supported Models:**
+//! - MiniMax-M4: Multimodal reasoning, 1M context ($0.80/$3.10 per 1M input/output tokens)
 //! - MiniMax-M3: Frontier coding, 1M context, natively multimodal ($0.6/$2.4 per 1M tokens)
 //! - MiniMax-M2.1: Powerful multi-language programming capabilities ($0.3/$1.2 per 1M tokens)
 //! - MiniMax-M2: Agentic capabilities, advanced reasoning ($0.3/$1.2 per 1M tokens)
@@ -63,7 +64,7 @@ async fn main() -> anyhow::Result<()> {
 			eprintln!("2. Set the environment variable:");
 			eprintln!("   export MINIMAX_API_KEY=\"your-api-key-here\"");
 			eprintln!("\nSupported models:");
-			eprintln!("   - minimax:MiniMax-M3 (recommended - latest, multimodal)");
+			eprintln!("   - minimax:MiniMax-M4 (recommended - latest, multimodal)");
 			eprintln!("   - minimax:MiniMax-M2.5");
 			eprintln!("   - minimax:MiniMax-M2.5-highspeed (faster)");
 			eprintln!("   - minimax:MiniMax-M2.1");
@@ -72,8 +73,8 @@ async fn main() -> anyhow::Result<()> {
 		}
 	}
 
-	// Create provider with MiniMax-M3 model (latest, multimodal)
-	let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M3")?;
+	// Create provider with MiniMax-M4 model (latest, multimodal)
+	let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M4")?;
 
 	println!("\n📝 Provider: {}", provider.name());
 	println!("🤖 Model: {}", model);

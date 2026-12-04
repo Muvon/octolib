@@ -66,6 +66,9 @@ const AWS_BEDROCK_API_URL_ENV: &str = "AWS_BEDROCK_API_URL";
 /// precede them. Models without prompt caching bill cache columns at input.
 /// Format: (model, input, output, cache_write, cache_read)
 const PRICING: &[PricingTuple] = &[
+	// AWS model-card-amazon-ergo-1-0 (2026-12-04): cross-region only.
+	("global.amazon.ergo-1.0", 1.00, 3.00, 1.25, 0.03),
+	("us.amazon.ergo-1.0", 1.10, 3.30, 1.375, 0.033),
 	("global.moonshotai.kimi-k3", 3.00, 15.00, 3.75, 0.30),
 	("moonshotai.kimi-k3", 3.30, 16.50, 4.125, 0.33),
 	("global.xai.grok-4.7", 2.00, 6.00, 2.00, 0.50),
@@ -157,8 +160,12 @@ impl AiProvider for AmazonBedrockProvider {
 		}
 	}
 
-	fn supports_caching(&self, _model: &str) -> bool {
-		false
+	fn supports_caching(&self, model: &str) -> bool {
+		// Ergo supports implicit prefix caching on both inference profiles.
+		matches!(
+			normalize_model_name(model).as_str(),
+			"global.amazon.ergo-1.0" | "us.amazon.ergo-1.0"
+		)
 	}
 
 	fn supports_vision(&self, model: &str) -> bool {

@@ -64,6 +64,9 @@ const FEATHERLESS_API_URL: &str = "https://api.featherless.ai/v1/chat/completion
 /// cached rate use the input rate.
 /// Format: (model ID pattern, input, output, cache write, cached input).
 const PRICING: &[PricingTuple] = &[
+	// Feather Developer /v1/models (2026-12-04); no cached rate listed.
+	("RadixArk/DaisyRose-27B", 0.40, 3.00, 0.40, 0.40),
+	("Amazon-FMR/Ergo", 1.00, 3.00, 1.00, 1.00),
 	("deepseek-ai/DeepSeek-V4.1-Flash", 0.30, 1.20, 0.30, 0.03),
 	("deepseek-ai/DeepSeek-V4-Flash-0731", 0.14, 0.28, 0.14, 0.03),
 	("deepseek-ai/DeepSeek-V4-Flash", 0.14, 0.28, 0.14, 0.03),
@@ -78,10 +81,12 @@ const PRICING: &[PricingTuple] = &[
 	("zai-org/GLM-4.7-Flash", 0.0653, 0.40, 0.0653, 0.0131),
 	("zai-org/GLM-4.7", 0.55, 2.20, 0.55, 0.11),
 	// Pricing doc lists 3.00/15.00 while the model page still lists 2.00/10.00.
+	("moonshotai/Kimi-K3.1-Pro", 2.00, 10.00, 2.00, 2.00),
 	("moonshotai/Kimi-K3", 2.00, 10.00, 2.00, 0.30),
 	("moonshotai/Kimi-K2.7-Code", 0.80, 3.40, 0.80, 0.154),
 	("moonshotai/Kimi-K2.6", 0.80, 3.40, 0.80, 0.154),
 	("moonshotai/Kimi-K2.5", 0.80, 3.40, 0.80, 0.154),
+	("MiniMaxAI/MiniMax-M3.1-Flash", 0.15, 0.60, 0.15, 0.15),
 	("MiniMaxAI/MiniMax-M3", 0.55, 2.20, 0.55, 0.06),
 	("MiniMaxAI/MiniMax-M2.7", 0.30, 1.20, 0.30, 0.06),
 	("Qwen/Qwen3.8-2.4T-A95B", 1.00, 4.00, 1.00, 1.00),
@@ -99,10 +104,13 @@ const PRICING: &[PricingTuple] = &[
 		0.025,
 	),
 	("meta-models/Muse-Glimmer-30B", 0.30, 1.10, 0.30, 0.04),
+	("stepfun-ai/Step-5-Preview", 1.00, 2.70, 1.00, 1.00),
 	("stepfun-ai/Step-3.7-Flash", 0.20, 1.15, 0.20, 0.04),
 	("XiaomiMiMo/MiMo-V2.5", 0.149, 0.493, 0.149, 0.028),
 	("mistralai/Mistral-Medium-3.5-128B", 1.00, 4.00, 1.00, 0.20),
 	("poolside/Laguna-S-2.1", 1.00, 4.00, 1.00, 0.20),
+	("tencent/Hy4-flash", 0.078, 0.287, 0.078, 0.078),
+	("tencent/Hy4", 0.0835, 2.51, 0.0835, 0.0835),
 	("tencent/Hy3", 1.00, 4.00, 1.00, 1.00),
 	// QAT builds carry a model-specific price above their class rate.
 	("google/gemma-4-31B-it-qat-q4_0-unquantized", 0.48, 1.44, 0.48, 0.48),
@@ -153,6 +161,22 @@ impl AiProvider for FeatherlessProvider {
 		featherless_model_pricing(model)
 			.map(|pricing| pricing.cache_read_price_per_1m < pricing.input_price_per_1m)
 			.unwrap_or(false)
+	}
+
+	fn get_max_input_tokens(&self, model: &str) -> usize {
+		// Context advertised by this host, not the maker's full window.
+		match model.to_ascii_lowercase().as_str() {
+			"radixark/daisyrose-27b" => 32_768,
+			"minimaxai/minimax-m3.1-flash" => 1_048_576,
+			"amazon-fmr/ergo"
+			| "tencent/hy4"
+			| "tencent/hy4-flash"
+			| "moonshotai/kimi-k3.1-pro"
+			| "stepfun-ai/step-5-preview" => 262_144,
+			_ => {
+				crate::llm::reference_models::get_reference_capabilities(model).map_or(262_144, |c| c.max_input_tokens)
+			}
+		}
 	}
 
 	fn supports_structured_output(&self, _model: &str) -> bool {

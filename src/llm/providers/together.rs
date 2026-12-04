@@ -45,10 +45,9 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("Qwen/Qwen3.7-Plus", 0.32, 1.28, 0.32, 0.32),
 	("Qwen/Qwen3.6-Plus", 0.50, 3.00, 0.50, 0.50),
 	("Qwen/Qwen3.5-9B", 0.17, 0.25, 0.17, 0.17),
+	// https://docs.together.ai/docs/serverless/models (2026-12-04), standard tier.
+	("MiniMaxAI/MiniMax-M3.1-Flash", 0.15, 0.60, 0.15, 0.015),
 	("MiniMaxAI/MiniMax-M3", 0.30, 1.20, 0.30, 0.06),
-	// M3.1 Flash (Oct 2026) carries the same rate card as M3; the longer id
-	// must precede it, since lookups are substring matches.
-	("MiniMaxAI/MiniMax-M3.1-Flash", 0.30, 1.20, 0.30, 0.06),
 	("moonshotai/Kimi-K3", 3.00, 15.00, 3.00, 0.30),
 	("zai-org/GLM-5.3-Flash", 0.15, 0.50, 0.15, 0.03),
 	("zai-org/GLM-5.3", 1.40, 4.40, 1.40, 0.26),
@@ -94,6 +93,8 @@ fn together_model_context(model: &str) -> Option<usize> {
 	let normalized = model.to_ascii_lowercase();
 	if normalized.contains("tev1-4b-experimental") {
 		Some(32_768)
+	} else if normalized.contains("minimaxai/minimax-m3.1-flash") {
+		Some(1_048_576)
 	} else if normalized.contains("thinkingmachines/inkling") || normalized.contains("minimaxai/minimax-m3") {
 		Some(524_288)
 	} else if normalized.contains("moonshotai/kimi-k3") || normalized.contains("deepseek-ai/deepseek-v4-pro-0813") {

@@ -36,6 +36,8 @@ use std::env;
 /// Source: https://platform.minimax.io/docs/guides/pricing-paygo (verified Sep 22, 2026)
 /// Format: (model, input, output, cache_write, cache_read)
 pub(crate) const PRICING: &[PricingTuple] = &[
+	// https://platform.minimax.io/docs/pricing/overview (2026-12-04): flat rate, no cache-write charge.
+	("MiniMax-M4", 0.80, 3.10, 0.0, 0.05),
 	// MiniMax M3.1 Flash Preview: Token Plan / MiniMax Code only, no pay-as-you-go
 	// rate published (verified Oct 5, 2026), so requests carry no per-token cost.
 	// Superseded by the GA ID below; must precede it (substring match, first wins).
@@ -44,7 +46,7 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	// Source: https://platform.minimax.io/docs/guides/pricing (verified Oct 20, 2026)
 	// Must precede MiniMax-M3 (substring match, first wins).
 	("MiniMax-M3.1-Flash", 0.15, 0.60, 0.0, 0.015),
-	// MiniMax M3 (latest generation, natively multimodal — image + video input)
+	// MiniMax M3 (natively multimodal — image + video input)
 	// ≤512k input tokens: 0.30 / 1.20 / cache read 0.06; >512k input tokens:
 	// 0.60 / 2.40 / cache read 0.12 (tier applied in `calculate_cost_with_cache`).
 	// Cache writes are free (no cache-write column in official pricing).
@@ -69,12 +71,17 @@ fn is_m3_model(model: &str) -> bool {
 	normalize_model_name(model) == "minimax-m3"
 }
 
-/// MiniMax-M3.1-Flash (and its Preview ID) takes `output_config.effort` (defaults to
+fn is_multimodal(model: &str) -> bool {
+	let model = normalize_model_name(model);
+	model == "minimax-m4" || model.contains("minimax-m3")
+}
+
+/// M4 and M3.1-Flash (including Preview) take `output_config.effort` (defaults to
 /// `max` when omitted). Thinking cannot be disabled, so an explicit `None` runs at `low`.
 fn effort_value(model: &str, effort: ReasoningEffort) -> Option<&'static str> {
 	if !matches!(
 		normalize_model_name(model).as_str(),
-		"minimax-m3.1-flash" | "minimax-m3.1-flash-preview"
+		"minimax-m4" | "minimax-m3.1-flash" | "minimax-m3.1-flash-preview"
 	) {
 		return None;
 	}
@@ -96,9 +103,9 @@ fn thinking_value(model: &str, effort: ReasoningEffort) -> Option<serde_json::Va
 }
 
 /// Thinking knobs for a requested effort on the Chat Completions endpoint
-/// (platform.minimax.io/docs/api-reference/text-chat-openai, read 2026-11-26).
-/// With no effort requested nothing is sent: the API thinks by default. M3.1
-/// Flash takes `reasoning_effort` (`none` is a 400 there, so it runs at
+/// (platform.minimax.io/docs/api-reference/text-chat-openai, read 2026-12-04).
+/// With no effort requested nothing is sent: the API thinks by default. M4 and M3.1
+/// Flash take `reasoning_effort` (`none` is a 400 there, so it runs at
 /// `low`); M3 takes `thinking: {"type": "disabled"}` to skip thinking and its
 /// `adaptive` default otherwise; M2.x takes neither knob.
 pub(crate) fn openai_thinking(model: &str, effort: Option<ReasoningEffort>, request: &mut Value) {
@@ -221,15 +228,14 @@ const MINIMAX_API_URL: &str = "https://api.minimax.io/anthropic/v1/messages";
 /// so a schema takes the forced-tool path and is validated locally.
 const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 	provider_name: "minimax",
-	// MiniMax-M3 (including M3.1-Flash) is natively multimodal; M2.x takes text only.
 	images: |model| {
-		if normalize_model_name(model).contains("minimax-m3") {
+		if is_multimodal(model) {
 			Images::Base64AndUrl
 		} else {
 			Images::None
 		}
 	},
-	videos: |model| normalize_model_name(model).contains("minimax-m3"),
+	videos: is_multimodal,
 	enforces_response_schema: |_| false,
 	thinking: configure_thinking,
 	cost: messages_cost,
@@ -240,7 +246,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 };
 
 /// Chat Completions endpoint for `MINIMAX_API_MODE=openai`
-/// (platform.minimax.io/docs/api-reference/text-chat-openai, read 2026-11-26).
+/// (platform.minimax.io/docs/api-reference/text-chat-openai, read 2026-12-04).
 const MINIMAX_CHAT_API_URL: &str = "https://api.minimax.io/v1/chat/completions";
 const MINIMAX_API_MODE_ENV: &str = "MINIMAX_API_MODE";
 
@@ -303,19 +309,19 @@ impl AiProvider for MinimaxProvider {
 	/// Measured 2026-11-07 on MiniMax-M3 (default Anthropic endpoint): unique
 	/// ~6.9k-token prompts re-sent once after an idle delay hit on only 8 of 14
 	/// calls, misses from 5s on and hits up to 6m, so hits depend on routing and
-	/// no expiry time can be read off. Do not count on a hit after any gap.
+	/// no expiry time can be read off. M4 on the same endpoint (2026-12-04, two
+	/// fresh prefixes per delay) hit both through 15m, one at 20m and 30m,
+	/// and neither at 45m and 60m. No cross-route TTL is assumed.
 	fn supports_caching(&self, _model: &str) -> bool {
 		true
 	}
 
 	fn supports_vision(&self, model: &str) -> bool {
-		// Only MiniMax-M3 is natively multimodal; earlier M2.x models are text-only
-		normalize_model_name(model).contains("minimax-m3")
+		is_multimodal(model)
 	}
 
 	fn supports_video(&self, model: &str) -> bool {
-		// MiniMax-M3 accepts native video input on the Anthropic-compatible endpoint
-		normalize_model_name(model).contains("minimax-m3")
+		is_multimodal(model)
 	}
 
 	/// Thinking blocks the model returned go back unchanged on the next turn:
@@ -325,6 +331,8 @@ impl AiProvider for MinimaxProvider {
 		true
 	}
 
+	/// M4 returned the prompted array instead of the requested object on both default
+	/// endpoints (2026-12-04, two calls per endpoint for each of json_schema and json_object).
 	fn supports_structured_output(&self, _model: &str) -> bool {
 		false // MiniMax uses Anthropic-compat endpoint which ignores response_format
 	}
@@ -342,11 +350,10 @@ impl AiProvider for MinimaxProvider {
 
 	fn get_max_input_tokens(&self, model: &str) -> usize {
 		// MiniMax model context window limits (case-insensitive), per the
-		// Anthropic API model table (verified Oct 2, 2026)
-		let model_lower = normalize_model_name(model);
-		if model_lower.contains("minimax-m3") {
+		// Anthropic API model table (M4 verified 2026-12-04)
+		if is_multimodal(model) {
 			1_000_000 // 1M context window
-		} else if model_lower.contains("minimax-m2") {
+		} else if normalize_model_name(model).contains("minimax-m2") {
 			204_800 // M2, M2.1, M2.5, M2.7 and their highspeed variants
 		} else {
 			128_000 // Default fallback

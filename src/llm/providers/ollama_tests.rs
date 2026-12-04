@@ -100,6 +100,24 @@ fn test_keepalive_pings_at_nine_tenths_of_keep_alive() {
 fn test_pricing_uses_ollama_rates_before_reference_rows() {
 	let provider = OllamaProvider::new();
 
+	let glm = provider.get_model_pricing("glm-5.4").unwrap();
+	assert_eq!(
+		(
+			glm.input_price_per_1m,
+			glm.output_price_per_1m,
+			glm.cache_read_price_per_1m
+		),
+		(1.40, 4.40, 0.26)
+	);
+	let ergo = provider.get_model_pricing("ergo:cloud").unwrap();
+	assert_eq!(
+		(
+			ergo.input_price_per_1m,
+			ergo.output_price_per_1m,
+			ergo.cache_read_price_per_1m
+		),
+		(1.1, 3.3, 0.033)
+	);
 	let gpt_oss = provider.get_model_pricing("gpt-oss:120b").expect("listed model");
 	assert_eq!(gpt_oss.input_price_per_1m, 0.15);
 	assert_eq!(gpt_oss.output_price_per_1m, 0.60);

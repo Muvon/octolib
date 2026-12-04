@@ -194,7 +194,11 @@ async fn opencode_chat_completion(
 			provider_name,
 			usage_fallback_cost: None,
 			use_response_cost: true,
-			enforces_response_schema: true,
+			enforces_response_schema: match provider_name {
+				"opencode-go" => OpenCodeGoProvider.enforces_response_schema(&model),
+				"opencode-zen" if model.eq_ignore_ascii_case("flint-40b-free") => false,
+				_ => true,
+			},
 			supports_required_tool_choice: false,
 			supports_parallel_tool_calls: true,
 			cache_marker: None,
@@ -279,9 +283,9 @@ impl AiProvider for OpenCodeGoProvider {
 		true
 	}
 
-	fn supports_structured_output(&self, _model: &str) -> bool {
-		// Verified live: json_schema response_format honored through the router.
-		true
+	fn supports_structured_output(&self, model: &str) -> bool {
+		// M4 has no verified strict-schema route on Go.
+		!model.eq_ignore_ascii_case("minimax-m4")
 	}
 
 	fn get_api_key(&self) -> Result<String> {

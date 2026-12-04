@@ -129,9 +129,12 @@ fn test_provider_setup_omits_pricing_patterns_and_remote_catalogs() {
 	for pattern in ["google/gemma-4-31B", "google/gemma-4-26B"] {
 		assert!(!info("featherless").models.iter().any(|model| model == pattern));
 	}
+	assert!(info("minimax").models.iter().any(|model| model == "MiniMax-M4"));
 	assert_eq!(
 		info("amazon").models,
 		[
+			"global.amazon.ergo-1.0",
+			"us.amazon.ergo-1.0",
 			"global.moonshotai.kimi-k3",
 			"moonshotai.kimi-k3",
 			"global.xai.grok-4.7",

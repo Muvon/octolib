@@ -78,6 +78,93 @@ const fn pricing(
 /// Unified reference table. Entries are sorted by pattern specificity so
 /// substring matching resolves aliases such as `gpt-4o-mini` before `gpt-4o`.
 const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
+	// December 4, 2026: OpenRouter /api/v1/models (including its moving ~ aliases),
+	// Bedrock global CRIS for Ergo, and OpenCode Zen for flint-40b-free.
+	ReferenceModelEntry {
+		pattern: "daisyrose-27b",
+		capabilities: caps(true, false, true, 262_144),
+		pricing: pricing(0.15, 1.875, 0.15, 0.0375),
+	},
+	ReferenceModelEntry {
+		pattern: "ling-3.2-air",
+		capabilities: caps(true, false, false, 262_144),
+		pricing: pricing(0.50, 1.00, 0.50, 0.05),
+	},
+	ReferenceModelEntry {
+		pattern: "lingsante-3.1-air-vl",
+		capabilities: caps(true, false, true, 131_072),
+		pricing: pricing(0.06, 0.18, 0.06, 0.012),
+	},
+	ReferenceModelEntry {
+		pattern: "pixtral-large-2502",
+		capabilities: caps(true, false, false, 128_000),
+		pricing: pricing(2.00, 6.00, 2.00, 2.00),
+	},
+	ReferenceModelEntry {
+		pattern: "solar-pro-4-contributor",
+		capabilities: caps(false, false, true, 524_288),
+		pricing: pricing(0.09, 0.36, 0.09, 0.018),
+	},
+	ReferenceModelEntry {
+		pattern: "solar-mini-4-5",
+		capabilities: caps(false, false, true, 524_288),
+		pricing: pricing(0.01, 0.04, 0.01, 0.001),
+	},
+	ReferenceModelEntry {
+		pattern: "mimo-v2.6-flash-mopd",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(0.25, 0.50, 0.25, 0.025),
+	},
+	ReferenceModelEntry {
+		pattern: "flint-v1.1:free",
+		capabilities: caps(false, false, false, 262_144),
+		pricing: pricing(0.0, 0.0, 0.0, 0.0),
+	},
+	ReferenceModelEntry {
+		pattern: "flint-latest:free",
+		capabilities: caps(false, false, false, 262_144),
+		pricing: pricing(0.0, 0.0, 0.0, 0.0),
+	},
+	ReferenceModelEntry {
+		pattern: "flint-40b-free",
+		capabilities: caps(false, false, false, 262_144),
+		pricing: pricing(0.0, 0.0, 0.0, 0.0),
+	},
+	ReferenceModelEntry {
+		pattern: "toolcall:free",
+		capabilities: caps(false, false, false, 1_000_000),
+		pricing: pricing(0.0, 0.0, 0.0, 0.0),
+	},
+	ReferenceModelEntry {
+		pattern: "ergo-1.0",
+		capabilities: caps(false, false, true, 1_048_576),
+		pricing: pricing(1.00, 3.00, 1.25, 0.03),
+	},
+	ReferenceModelEntry {
+		pattern: "ergo",
+		capabilities: caps(false, false, true, 1_048_576),
+		pricing: pricing(1.00, 3.00, 1.25, 0.03),
+	},
+	ReferenceModelEntry {
+		pattern: "gemini-hydrogen-latest",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(1.50, 7.50, 1.0 / 12.0, 0.075),
+	},
+	ReferenceModelEntry {
+		pattern: "gemini-carbon-latest",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(4.00, 20.00, 0.375, 0.20),
+	},
+	ReferenceModelEntry {
+		pattern: "gemini-neon-latest",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(3.00, 15.00, 1.0 / 12.0, 0.15),
+	},
+	ReferenceModelEntry {
+		pattern: "kimi-pro-latest",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(0.2403, 8.1523, 0.2403, 0.20),
+	},
 	// Oct 2026 additions: Meta Model API and OpenRouter's public model catalog.
 	ReferenceModelEntry {
 		pattern: "muse-wonder-1.0",
@@ -134,6 +221,11 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "step-5-preview",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(1.00, 2.70, 1.00, 0.10),
+	},
+	ReferenceModelEntry {
+		pattern: "step-5",
 		capabilities: caps(true, true, true, 1_048_576),
 		pricing: pricing(1.00, 2.70, 1.00, 0.10),
 	},
@@ -2244,6 +2336,11 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(0.05, 0.05, 0.05, 0.05),
 	},
 	ReferenceModelEntry {
+		pattern: "minimax-m4",
+		capabilities: caps(true, true, false, 1_000_000),
+		pricing: pricing(0.80, 3.10, 0.0, 0.05),
+	},
+	ReferenceModelEntry {
 		pattern: "minimax-m3",
 		capabilities: caps(true, true, false, 1_000_000),
 		pricing: pricing(0.30, 1.20, 0.0, 0.06),
@@ -2679,6 +2776,7 @@ fn normalized_model(model: &str) -> String {
 
 /// Twin entries that spell one model two ways, mapped to the entry they mirror.
 const TWINS: &[(&str, &str)] = &[
+	("ergo", "ergo-1.0"),
 	("muse-wonder", "muse-wonder-1.0"),
 	("muse-ember", "muse-ember-1.0"),
 	("gpt-chat-latest", "chat-latest"),

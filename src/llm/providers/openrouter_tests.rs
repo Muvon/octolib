@@ -247,6 +247,48 @@ fn gpt_6_2_models_are_priced_on_the_aggregator_route() {
 }
 
 #[test]
+fn december_2026_router_pricing() {
+	let provider = OpenRouterProvider::new();
+	for (model, input, output, write, read) in [
+		("google/gemini-4-neon:batch", 1.5, 7.5, 1.0 / 12.0, 0.075),
+		("openai/gpt-6.2-astra:batch", 4.0, 20.0, 5.0, 0.20),
+		("openai/gpt-6.2-astra-pro:batch", 4.0, 20.0, 5.0, 0.20),
+		("openai/gpt-6.2-sol:batch", 1.0, 5.0, 1.25, 0.05),
+		("openai/gpt-6.2-sol-pro:batch", 1.0, 5.0, 1.25, 0.05),
+		("stepfun/step-5", 1.00, 2.70, 1.00, 0.10),
+		("radixark/daisyrose-27b", 0.15, 1.875, 0.15, 0.0375),
+		("inclusionai/ling-3.2-air", 0.50, 1.00, 0.50, 0.05),
+		("inclusionai/lingsante-3.1-air-vl", 0.06, 0.18, 0.06, 0.012),
+		("mistralai/pixtral-large-2502", 2.00, 6.00, 2.00, 2.00),
+		("upstage/solar-pro-4-contributor", 0.09, 0.36, 0.09, 0.018),
+		("upstage/solar-mini-4-5", 0.01, 0.04, 0.01, 0.001),
+		("xiaomi/mimo-v2.6-flash-mopd", 0.25, 0.50, 0.25, 0.025),
+		("recursive/flint-v1.1:free", 0.0, 0.0, 0.0, 0.0),
+		("~recursive/flint-latest:free", 0.0, 0.0, 0.0, 0.0),
+		("flint-40b-free", 0.0, 0.0, 0.0, 0.0),
+		("scaledown/toolcall:free", 0.0, 0.0, 0.0, 0.0),
+		("amazon/ergo-1.0", 1.0, 3.0, 1.25, 0.03),
+		("~google/gemini-hydrogen-latest", 1.5, 7.5, 1.0 / 12.0, 0.075),
+		("~google/gemini-carbon-latest", 4.0, 20.0, 0.375, 0.2),
+		("~google/gemini-neon-latest", 3.0, 15.0, 1.0 / 12.0, 0.15),
+		("~moonshotai/kimi-pro-latest", 0.2403, 8.1523, 0.2403, 0.2),
+		("minimax/minimax-m4", 0.8, 3.1, 0.0, 0.05),
+	] {
+		let p = provider.get_model_pricing(model).unwrap();
+		assert_eq!(
+			(
+				p.input_price_per_1m,
+				p.output_price_per_1m,
+				p.cache_write_price_per_1m,
+				p.cache_read_price_per_1m
+			),
+			(input, output, write, read),
+			"{model}"
+		);
+	}
+}
+
+#[test]
 fn qwen4_max_is_priced_from_the_reference_row() {
 	let pricing = OpenRouterProvider::new()
 		.get_model_pricing("qwen/qwen4-max")
@@ -423,6 +465,17 @@ fn test_models_without_a_maker_table_price_from_the_reference_table() {
 fn schema_enforcement_follows_live_verified_routes() {
 	let provider = OpenRouterProvider::new();
 	for model in [
+		"stepfun/step-5",
+		"radixark/daisyrose-27b",
+		"inclusionai/lingsante-3.1-air-vl",
+		"upstage/solar-pro-4-contributor",
+		"upstage/solar-mini-4-5",
+		"xiaomi/mimo-v2.6-flash-mopd",
+		"amazon/ergo-1.0",
+		"~google/gemini-hydrogen-latest",
+		"~google/gemini-carbon-latest",
+		"~google/gemini-neon-latest",
+		"~moonshotai/kimi-pro-latest",
 		"openai/gpt-6-luna",
 		"anthropic/claude-haiku-5.5",
 		"xiaomi/mimo-v2.6-flash",
@@ -433,6 +486,12 @@ fn schema_enforcement_follows_live_verified_routes() {
 	}
 	// Advertised structured_outputs that did not hold the shape, and unknowns.
 	for model in [
+		"minimax/minimax-m4",
+		"scaledown/toolcall:free",
+		"recursive/flint-v1.1:free",
+		"~recursive/flint-latest:free",
+		"inclusionai/ling-3.2-air",
+		"mistralai/pixtral-large-2502",
 		"inception/mercury-3",
 		"qwen/qwen3.8-omni-flash",
 		"thinkingmachines/inkling-small",

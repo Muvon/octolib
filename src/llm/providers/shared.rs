@@ -511,6 +511,7 @@ pub(crate) fn parse_structured_output_from_text(content: &str) -> Option<serde_j
 /// qwen3.8-2.4t-a95b are thinking-only. Fireworks' qwen3p8-2p4t-a95b lists
 /// `low|medium|xhigh` with no off toggle (models.dev, Oct 2026).
 const ALWAYS_THINKS: &[(&str, &str)] = &[
+	("amazon", "amazon.ergo-1.0"),
 	("alibaba", "glm-5.3"),
 	("alibaba", "kimi-k3"),
 	("alibaba", "qwen3.8-2.4t-a95b"),

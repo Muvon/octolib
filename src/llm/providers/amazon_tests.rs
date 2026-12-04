@@ -90,6 +90,8 @@ fn bedrock_rates_override_maker_reference_rates() {
 	let provider = AmazonBedrockProvider::new();
 
 	for (model, input, output) in [
+		("global.amazon.ergo-1.0", 1.00, 3.00),
+		("us.amazon.ergo-1.0", 1.10, 3.30),
 		("qwen.qwen3-32b-v1:0", 0.15, 0.60),
 		("qwen.qwen3-235b-a22b-2507-v1:0", 0.22, 0.88),
 		("qwen.qwen3-coder-480b-a35b-v1:0", 0.45, 1.80),
@@ -120,6 +122,12 @@ fn bedrock_rates_override_maker_reference_rates() {
 		assert_eq!(pricing.input_price_per_1m, input, "{model}");
 		assert_eq!(pricing.output_price_per_1m, output, "{model}");
 	}
+
+	for model in ["global.amazon.ergo-1.0", "us.amazon.ergo-1.0"] {
+		assert!(provider.supports_caching(model));
+		assert_eq!(provider.get_max_input_tokens(model), 1_048_576);
+	}
+	assert!(!provider.supports_caching("qwen.qwen3-32b-v1:0"));
 
 	// The vendor prefix keeps Bedrock rates off the makers' own ids.
 	assert!(get_model_pricing("deepseek-v3.2", PRICING).is_none());

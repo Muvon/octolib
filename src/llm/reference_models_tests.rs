@@ -43,6 +43,111 @@ fn reference_model_id_names_one_model_across_hosts() {
 }
 
 #[test]
+fn december_2026_models_resolve_with_documented_capabilities_and_pricing() {
+	for (model, capabilities, pricing) in [
+		(
+			"stepfun/step-5",
+			caps(true, true, true, 1_048_576),
+			pricing(1.00, 2.70, 1.00, 0.10),
+		),
+		(
+			"radixark/daisyrose-27b",
+			caps(true, false, true, 262_144),
+			pricing(0.15, 1.875, 0.15, 0.0375),
+		),
+		(
+			"inclusionai/ling-3.2-air",
+			caps(true, false, false, 262_144),
+			pricing(0.50, 1.00, 0.50, 0.05),
+		),
+		(
+			"inclusionai/lingsante-3.1-air-vl",
+			caps(true, false, true, 131_072),
+			pricing(0.06, 0.18, 0.06, 0.012),
+		),
+		(
+			"mistralai/pixtral-large-2502",
+			caps(true, false, false, 128_000),
+			pricing(2.00, 6.00, 2.00, 2.00),
+		),
+		(
+			"upstage/solar-pro-4-contributor",
+			caps(false, false, true, 524_288),
+			pricing(0.09, 0.36, 0.09, 0.018),
+		),
+		(
+			"upstage/solar-mini-4-5",
+			caps(false, false, true, 524_288),
+			pricing(0.01, 0.04, 0.01, 0.001),
+		),
+		(
+			"xiaomi/mimo-v2.6-flash-mopd",
+			caps(true, true, true, 1_048_576),
+			pricing(0.25, 0.50, 0.25, 0.025),
+		),
+		(
+			"recursive/flint-v1.1:free",
+			caps(false, false, false, 262_144),
+			pricing(0.0, 0.0, 0.0, 0.0),
+		),
+		(
+			"~recursive/flint-latest:free",
+			caps(false, false, false, 262_144),
+			pricing(0.0, 0.0, 0.0, 0.0),
+		),
+		(
+			"flint-40b-free",
+			caps(false, false, false, 262_144),
+			pricing(0.0, 0.0, 0.0, 0.0),
+		),
+		(
+			"scaledown/toolcall:free",
+			caps(false, false, false, 1_000_000),
+			pricing(0.0, 0.0, 0.0, 0.0),
+		),
+		(
+			"amazon/ergo-1.0",
+			caps(false, false, true, 1_048_576),
+			pricing(1.0, 3.0, 1.25, 0.03),
+		),
+		(
+			"Amazon-FMR/Ergo",
+			caps(false, false, true, 1_048_576),
+			pricing(1.0, 3.0, 1.25, 0.03),
+		),
+		(
+			"~google/gemini-hydrogen-latest",
+			caps(true, true, true, 1_048_576),
+			pricing(1.5, 7.5, 1.0 / 12.0, 0.075),
+		),
+		(
+			"~google/gemini-carbon-latest",
+			caps(true, true, true, 1_048_576),
+			pricing(4.0, 20.0, 0.375, 0.2),
+		),
+		(
+			"~google/gemini-neon-latest",
+			caps(true, true, true, 1_048_576),
+			pricing(3.0, 15.0, 1.0 / 12.0, 0.15),
+		),
+		(
+			"~moonshotai/kimi-pro-latest",
+			caps(true, true, true, 1_048_576),
+			pricing(0.2403, 8.1523, 0.2403, 0.2),
+		),
+		(
+			"minimax/minimax-m4",
+			caps(true, true, false, 1_000_000),
+			pricing(0.8, 3.1, 0.0, 0.05),
+		),
+	] {
+		assert_same_capabilities(get_reference_capabilities(model).unwrap(), capabilities.unwrap());
+		assert_same_pricing(get_reference_pricing(model).unwrap(), pricing.unwrap());
+		assert!(reference_model_id(model).is_some(), "{model}");
+	}
+}
+
+#[test]
 fn october_2026_models_resolve_with_documented_capabilities_and_pricing() {
 	for (model, capabilities, pricing) in [
 		(
@@ -220,10 +325,12 @@ fn reference_pricing_matches_first_party_provider_tables() {
 	}
 
 	let minimax = MinimaxProvider::new();
-	assert_same_pricing(
-		get_reference_pricing("MiniMax-M3.1-Flash-Preview").unwrap(),
-		minimax.get_model_pricing("MiniMax-M3.1-Flash-Preview").unwrap(),
-	);
+	for model in ["MiniMax-M4", "MiniMax-M3.1-Flash-Preview"] {
+		assert_same_pricing(
+			get_reference_pricing(model).unwrap(),
+			minimax.get_model_pricing(model).unwrap(),
+		);
+	}
 }
 
 #[test]

@@ -76,6 +76,33 @@ fn test_current_developer_pricing() {
 fn test_newly_listed_developer_pricing() {
 	let provider = FeatherlessProvider::new();
 
+	for (model, input, output, window) in [
+		("RadixArk/DaisyRose-27B", 0.40, 3.00, 32_768),
+		("tencent/Hy4-flash", 0.078, 0.287, 262_144),
+		("tencent/Hy4", 0.0835, 2.51, 262_144),
+		("MiniMaxAI/MiniMax-M3.1-Flash", 0.15, 0.60, 1_048_576),
+		("moonshotai/Kimi-K3.1-Pro", 2.00, 10.00, 262_144),
+		("stepfun-ai/Step-5-Preview", 1.00, 2.70, 262_144),
+	] {
+		let price = provider.get_model_pricing(model).unwrap();
+		assert_eq!(
+			(price.input_price_per_1m, price.output_price_per_1m),
+			(input, output),
+			"{model}"
+		);
+		assert_eq!(provider.get_max_input_tokens(model), window, "{model}");
+	}
+	let ergo = provider.get_model_pricing("Amazon-FMR/Ergo").unwrap();
+	assert_eq!(
+		(
+			ergo.input_price_per_1m,
+			ergo.output_price_per_1m,
+			ergo.cache_read_price_per_1m
+		),
+		(1.0, 3.0, 1.0)
+	);
+	assert_eq!(provider.get_max_input_tokens("Amazon-FMR/Ergo"), 262_144);
+
 	let glm = provider.get_model_pricing("zai-org/GLM-4.7").unwrap();
 	assert_eq!(glm.input_price_per_1m, 0.55);
 	assert_eq!(glm.cache_read_price_per_1m, 0.11);

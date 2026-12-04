@@ -341,6 +341,14 @@ impl AiProvider for OpenRouterProvider {
 	}
 
 	fn supports_structured_output(&self, model: &str) -> bool {
+		// Flint accepts json_object but has no endpoint for strict json_schema
+		// (live 2026-12-04); the reference row does not promise constrained decoding.
+		if matches!(
+			normalize_model_name(model).as_str(),
+			"recursive/flint-v1.1:free" | "~recursive/flint-latest:free"
+		) {
+			return true;
+		}
 		// Try reference capabilities; default true for OpenRouter aggregator
 		crate::llm::reference_models::get_reference_capabilities(model)
 			.map(|c| c.structured_output)
@@ -349,6 +357,23 @@ impl AiProvider for OpenRouterProvider {
 
 	fn enforces_response_schema(&self, model: &str) -> bool {
 		let normalized = normalize_model_name(model);
+		// Two conflicting strict-schema probes per exact route returned the object
+		// on 2026-12-04. Do not extend these results to other IDs by prefix.
+		if matches!(
+			normalized.as_str(),
+			"amazon/ergo-1.0"
+				| "stepfun/step-5"
+				| "radixark/daisyrose-27b"
+				| "inclusionai/lingsante-3.1-air-vl"
+				| "upstage/solar-pro-4-contributor"
+				| "upstage/solar-mini-4-5"
+				| "~google/gemini-hydrogen-latest"
+				| "~google/gemini-carbon-latest"
+				| "~google/gemini-neon-latest"
+				| "~moonshotai/kimi-pro-latest"
+		) {
+			return true;
+		}
 		SCHEMA_ENFORCING_ROUTES
 			.iter()
 			.any(|route| normalized.starts_with(route))
@@ -358,6 +383,30 @@ impl AiProvider for OpenRouterProvider {
 		// OpenRouter proxies to underlying providers
 		// Try to detect provider from model name and delegate to their pricing
 		let normalized = normalize_model_name(model);
+
+		// OpenRouter's November batch IDs sell the underlying model at a
+		// separate rate. Gemini cache storage is not halved. Do not apply a
+		// blanket discount to unlisted :batch routes.
+		let batch = match normalized.as_str() {
+			"openai/gpt-6.2-astra:batch" | "openai/gpt-6.2-astra-pro:batch" => Some((4.0, 20.0, 5.0, 0.20)),
+			"openai/gpt-6.2-sol:batch" | "openai/gpt-6.2-sol-pro:batch" => Some((1.0, 5.0, 1.25, 0.05)),
+			"google/gemini-4-neon:batch" => Some((1.5, 7.5, 1.0 / 12.0, 0.075)),
+			_ => None,
+		};
+		if let Some((input, output, write, read)) = batch {
+			return Some(crate::llm::types::ModelPricing::new(input, output, write, read));
+		}
+
+		// ~ aliases belong to OpenRouter, not the maker's API catalogue.
+		if matches!(
+			normalized.as_str(),
+			"~google/gemini-hydrogen-latest"
+				| "~google/gemini-carbon-latest"
+				| "~google/gemini-neon-latest"
+				| "~moonshotai/kimi-pro-latest"
+		) {
+			return crate::llm::reference_models::get_reference_pricing(model);
+		}
 
 		// Anthropic models (claude)
 		if normalized.starts_with("anthropic/") || normalized.contains("claude") {

@@ -47,6 +47,9 @@ use tokio::task::JoinSet;
 /// Every model measured so far, with the prompt size its cache needs.
 /// Gemini caches nothing under 4,096 tokens; Beam missed at ~5k and hit at ~36k.
 const TARGETS: &[(&str, usize)] = &[
+	("amazon:global.amazon.ergo-1.0", DEFAULT_PROMPT_TOKENS),
+	("amazon:us.amazon.ergo-1.0", DEFAULT_PROMPT_TOKENS),
+	("minimax:MiniMax-M4", DEFAULT_PROMPT_TOKENS),
 	("zai:glm-5.4", DEFAULT_PROMPT_TOKENS),
 	("zai:glm-5.3", DEFAULT_PROMPT_TOKENS),
 	("xiaomi:mimo-v2.6-pro", DEFAULT_PROMPT_TOKENS),

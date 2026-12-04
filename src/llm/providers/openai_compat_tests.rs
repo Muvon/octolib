@@ -605,6 +605,24 @@ fn assert_effort_ladder(provider_name: &str, model: &str, ladder: &[(Effort, &st
 	}
 }
 
+#[test]
+fn bedrock_ergo_preserves_the_five_documented_levels() {
+	for model in ["global.amazon.ergo-1.0", "us.amazon.ergo-1.0"] {
+		assert_effort_ladder(
+			"amazon",
+			model,
+			&[
+				(Effort::None, "low"),
+				(Effort::Low, "low"),
+				(Effort::Medium, "medium"),
+				(Effort::High, "high"),
+				(Effort::XHigh, "xhigh"),
+				(Effort::Max, "max"),
+			],
+		);
+	}
+}
+
 /// Ollama Cloud resolves an unlisted effort name to the model default, so
 /// every request floors to a level `/api/show` lists, and no reasoning sends
 /// "none" only where the model lists `false`.

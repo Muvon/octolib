@@ -212,6 +212,8 @@ const fn levels(levels: &'static [Effort], none: bool) -> EffortLevels {
 ///   Hydrogen is listed. `none` is accepted there and cut thinking on a
 ///   one-line answer from 137 tokens to 40.
 const HOSTED_EFFORT_LEVELS: &[(&str, &str, EffortLevels)] = &[
+	// AWS Ergo model card: all five levels, but none is rejected.
+	("amazon", "amazon.ergo-1.0", levels(FULL, false)),
 	("alibaba", "deepseek-v4", levels(FULL, true)),
 	("alibaba", "glm-5.3", levels(LOW_HIGH_MAX, false)),
 	("alibaba", "glm-5.2", levels(FULL, true)),
@@ -514,8 +516,8 @@ fn apply_reasoning_effort(
 		}
 		return;
 	}
-	// MiniMax's compatible endpoint documents a switch per model: M3.1-Flash
-	// takes `reasoning_effort` and answers 400 to `none`, M3 only `thinking`.
+	// MiniMax's compatible endpoint documents a switch per model: M4 and M3.1-Flash
+	// take `reasoning_effort` but cannot turn thinking off; M3 takes only `thinking`.
 	if provider_name.eq_ignore_ascii_case("minimax") {
 		super::minimax::openai_thinking(model, effort, request_body);
 		return;

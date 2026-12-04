@@ -30,6 +30,9 @@ fn test_supports_model() {
 	assert!(go.supports_model("kimi-k2.7-code"));
 	assert!(go.supports_model("glm-5.2"));
 	assert!(!go.supports_model(""));
+	assert!(go.supports_model("minimax-m4"));
+	assert!(!go.enforces_response_schema("minimax-m4"));
+	assert!(!zen.enforces_response_schema("flint-40b-free"));
 }
 
 #[test]

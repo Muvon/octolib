@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.58.9] - 2026-12-05
+
+ONNX embeddings are batched by text length.
+
+### 🔧 Improvements & Optimizations
+
+- **onnx**: batch ONNX embeddings by text length `bd2170b4`
+- **ci**: shift weekly schedule off the hour `944aa19f`
+- **ci**: handle scheduled and closed pull request runs `55b1ed71`
+- **zai**: format pricing URL as an autolink `668fdd25`
+
 ## [0.58.8] - 2026-12-05
 
 Provider model catalogs and pricing can now be refreshed.

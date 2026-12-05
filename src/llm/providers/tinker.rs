@@ -208,17 +208,19 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 };
 
 /// (model, input, output, cache_write, cache_read) per 1M tokens, from
-/// <https://tinker-docs.thinkingmachines.ai/tinker/models/> (Sep 2026,
-/// limited-time 50% discount prices — re-verify when the promotion ends).
-/// Cached input is Tinker's prefill-cache read price; there is no separate
-/// cache-write fee, so cache_write = input.
+/// <https://tinker-docs.thinkingmachines.ai/tinker/models/> (verified 2026-12-05).
+/// input = prefill, output = sample, cache_read = cached prefill; there is no
+/// separate cache-write fee, so cache_write = input. The 256K `:peft:` ids now
+/// cost the same as their base ids; only training differs.
 ///
 /// First match wins on substring matching, so longer IDs come first:
 /// serverless (`:sampling-nvfp4`) before `:peft:` variants before base IDs,
 /// and Inkling-2-Small and Inkling-Small before Inkling (the base Inkling ID is
 /// a substring of every other Inkling ID).
 const PRICING: &[PricingTuple] = &[
-	// Serverless inference (beta)
+	// Serverless inference (beta). These ids are not on the models page, so the
+	// Inkling 2 Small row is unverified; Inkling and Inkling-Small rows match the
+	// page's "Tinker Serving" table (2026-12-05).
 	// Inkling 2 Small lists $0.30 / $0.03 cached / $1.00 on all three of its ids (2026-11-07).
 	(
 		"thinkingmachines/inkling-2-small:peft:262144:sampling-nvfp4",
@@ -241,48 +243,48 @@ const PRICING: &[PricingTuple] = &[
 		1.00,
 		0.17,
 	),
-	// Inkling family — 256K extended-context variants
-	// Inkling 2 Mini lists $0.15 / $0.015 cached / $0.50 on both its ids (2026-11-24).
+	// Inkling family. The free id comes before the other Inkling 2 Mini ids.
+	// Inkling 2 Mini lists $0.15 / $0.015 cached / $0.50 on both its paid ids (2026-12-05).
 	// Neither Inkling 2 model is on Tinker's serverless tier (Inkling and Inkling-Small
 	// only): their `:sampling-nvfp4` ids answer 400 "Sampling is not supported".
+	("thinkingmachines/inkling-2-mini:peft:65536:free", 0.0, 0.0, 0.0, 0.0),
 	("thinkingmachines/inkling-2-mini:peft:262144", 0.15, 0.50, 0.15, 0.015),
 	("thinkingmachines/inkling-2-small:peft:262144", 0.30, 1.00, 0.30, 0.03),
-	("thinkingmachines/inkling-small:peft:262144", 1.16, 2.89, 1.16, 0.232),
-	("thinkingmachines/inkling:peft:262144", 3.74, 9.36, 3.74, 0.748),
+	("thinkingmachines/inkling-small:peft:262144", 0.58, 1.44, 0.58, 0.116),
+	// Inkling is listed "Retiring Dec 14, 2026".
+	("thinkingmachines/inkling:peft:262144", 1.87, 4.68, 1.87, 0.374),
 	("thinkingmachines/inkling-2-mini", 0.15, 0.50, 0.15, 0.015),
 	("thinkingmachines/inkling-2-small", 0.30, 1.00, 0.30, 0.03),
 	("thinkingmachines/inkling-small", 0.58, 1.44, 0.58, 0.116),
 	("thinkingmachines/inkling", 1.87, 4.68, 1.87, 0.374),
-	// NVIDIA Nemotron
+	// NVIDIA Nemotron. Every row except Ultra's and Lightning's cached rate below is
+	// a "Limited-time 50% discount" price (2026-12-05); the discount is temporary,
+	// re-verify when it ends. List prices (input / output):
+	// Lightning 0.368 / 0.99, Ultra 3.60 / 12.45, Super and Super-VL 1.14 / 2.88.
+	// The `:peft:` variants widen the context, not the price.
 	(
 		"nvidia/nvidia-nemotron-3.5-lightning-30b-a3b-bf16:peft:262144",
-		0.26,
-		0.66,
-		0.26,
-		0.052,
+		0.184,
+		0.495,
+		0.184,
+		0.0368,
 	),
 	(
 		"nvidia/nvidia-nemotron-3.5-lightning-30b-a3b-bf16",
-		0.195,
+		0.184,
 		0.495,
-		0.195,
-		0.039,
+		0.184,
+		0.0368,
 	),
+	// Ultra is listed "Retiring Dec 14, 2026".
 	(
 		"nvidia/nvidia-nemotron-3-ultra-550b-a55b-bf16:peft:262144",
-		3.32,
-		8.30,
-		3.32,
-		0.664,
-	),
-	(
-		"nvidia/nvidia-nemotron-3-ultra-550b-a55b-bf16",
-		2.49,
+		1.80,
 		6.225,
-		2.49,
-		0.498,
+		1.80,
+		0.36,
 	),
-	// Super-VL: the `:peft:` variant widens the context, not the price.
+	("nvidia/nvidia-nemotron-3-ultra-550b-a55b-bf16", 1.80, 6.225, 1.80, 0.36),
 	(
 		"nvidia/nvidia-nemotron-3.5-super-vl-120b-a12b-bf16:peft:262144",
 		0.57,
@@ -299,31 +301,33 @@ const PRICING: &[PricingTuple] = &[
 	),
 	(
 		"nvidia/nvidia-nemotron-3-super-120b-a12b-bf16:peft:262144",
-		0.76,
-		1.92,
-		0.76,
-		0.152,
+		0.57,
+		1.44,
+		0.57,
+		0.114,
 	),
 	("nvidia/nvidia-nemotron-3-super-120b-a12b-bf16", 0.57, 1.44, 0.57, 0.114),
-	("nvidia/nvidia-nemotron-3-nano-30b-a3b-bf16", 0.195, 0.495, 0.195, 0.039),
 	// GLM / Kimi
 	("zai-org/glm-5.3-flash:peft:262144", 0.84, 2.11, 0.84, 0.168),
-	("zai-org/glm-5.3:peft:262144", 4.86, 12.15, 4.86, 0.972),
-	("moonshotai/kimi-k2.6:peft:131072", 5.15, 12.81, 5.15, 1.03),
+	("zai-org/glm-5.3:peft:262144", 3.78, 12.15, 3.78, 0.756),
+	("moonshotai/kimi-k3.1-pro:peft:262144", 6.00, 25.00, 6.00, 1.20),
+	("moonshotai/kimi-k2.6:peft:131072", 2.205, 5.49, 2.205, 0.441),
 	("moonshotai/kimi-k2.6", 2.205, 5.49, 2.205, 0.441),
-	// Qwen
-	("qwen/qwen3.8-27b:peft:262144", 2.48, 7.46, 2.48, 0.496),
-	("qwen/qwen3.8-27b", 1.86, 5.595, 1.86, 0.372),
-	("qwen/qwen3.6-35b-a3b", 0.54, 1.335, 0.54, 0.108),
-	("qwen/qwen3.5-397b-a17b:peft:262144", 4.00, 10.00, 4.00, 0.80),
-	("qwen/qwen3.5-397b-a17b", 3.00, 7.50, 3.00, 0.60),
+	// Qwen. Qwen3.5-35B-A3B-Base, Qwen3.5-9B-Base and Qwen3-8B are listed "Retiring Dec 14, 2026".
+	("qwen/qwen3.8-27b:peft:262144", 0.6975, 5.595, 0.6975, 0.1395),
+	("qwen/qwen3.8-27b", 0.6975, 5.595, 0.6975, 0.1395),
+	("qwen/qwen3.6-35b-a3b:peft:262144", 0.45, 1.335, 0.45, 0.09),
+	("qwen/qwen3.6-35b-a3b", 0.45, 1.335, 0.45, 0.09),
+	("qwen/qwen3.5-397b-a17b:peft:262144", 1.65, 7.50, 1.65, 0.33),
+	("qwen/qwen3.5-397b-a17b", 1.65, 7.50, 1.65, 0.33),
 	("qwen/qwen3.5-35b-a3b-base", 0.54, 1.335, 0.54, 0.108),
-	("qwen/qwen3.5-9b-base", 0.66, 1.995, 0.66, 0.132),
-	("qwen/qwen3.5-9b", 0.66, 1.995, 0.66, 0.132),
+	("qwen/qwen3.5-9b-base", 0.30, 0.807, 0.30, 0.06),
+	("qwen/qwen3.5-9b", 0.30, 0.807, 0.30, 0.06),
+	("qwen/qwen3.5-4b:peft:262144", 0.33, 1.005, 0.33, 0.066),
 	("qwen/qwen3.5-4b", 0.33, 1.005, 0.33, 0.066),
 	("qwen/qwen3-8b", 0.195, 0.60, 0.195, 0.039),
-	// OpenAI GPT-OSS
-	("openai/gpt-oss-120b:peft:131072", 0.78, 1.94, 0.78, 0.156),
+	// OpenAI GPT-OSS. gpt-oss-20b is listed "Retiring Dec 14, 2026".
+	("openai/gpt-oss-120b:peft:131072", 0.33, 0.84, 0.33, 0.066),
 	("openai/gpt-oss-120b", 0.33, 0.84, 0.33, 0.066),
 	("openai/gpt-oss-20b", 0.18, 0.45, 0.18, 0.036),
 	// DeepSeek
@@ -335,21 +339,24 @@ const PRICING: &[PricingTuple] = &[
 		0.60,
 		0.12,
 	),
-	("deepseek-ai/deepseek-v3.1", 1.695, 4.215, 1.695, 0.339),
 ];
 
 /// (model id, context window) from the same pricing page. Same
-/// specific-first ordering as `PRICING`.
+/// specific-first ordering as `PRICING`. This feeds `get_max_input_tokens`, which
+/// callers use for sampling, so Inkling 2 base ids carry the page's sampling
+/// window: "64K train / 1M sample" and "256K train / 1M sample" (2026-12-05).
+/// The `:sampling-nvfp4` Inkling 2 Small id is not on the page and keeps 256K.
 const CONTEXTS: &[(&str, usize)] = &[
 	("thinkingmachines/inkling-2-small:peft:262144:sampling-nvfp4", 262_144),
 	("thinkingmachines/inkling-small:peft:262144:sampling-nvfp4", 262_144),
 	("thinkingmachines/inkling:peft:262144:sampling-nvfp4", 262_144),
-	("thinkingmachines/inkling-2-mini:peft:262144", 262_144),
-	("thinkingmachines/inkling-2-small:peft:262144", 262_144),
+	("thinkingmachines/inkling-2-mini:peft:65536:free", 65_536),
+	("thinkingmachines/inkling-2-mini:peft:262144", 1_048_576),
+	("thinkingmachines/inkling-2-small:peft:262144", 1_048_576),
 	("thinkingmachines/inkling-small:peft:262144", 262_144),
 	("thinkingmachines/inkling:peft:262144", 262_144),
-	("thinkingmachines/inkling-2-mini", 65_536),
-	("thinkingmachines/inkling-2-small", 65_536),
+	("thinkingmachines/inkling-2-mini", 1_048_576),
+	("thinkingmachines/inkling-2-small", 1_048_576),
 	("thinkingmachines/inkling-small", 65_536),
 	("thinkingmachines/inkling", 65_536),
 	("nvidia/nvidia-nemotron-3.5-lightning-30b-a3b-bf16:peft:262144", 262_144),
@@ -358,7 +365,6 @@ const CONTEXTS: &[(&str, usize)] = &[
 	("nvidia/nvidia-nemotron-3-ultra-550b-a55b-bf16", 65_536),
 	("nvidia/nvidia-nemotron-3-super-120b-a12b-bf16:peft:262144", 262_144),
 	("nvidia/nvidia-nemotron-3-super-120b-a12b-bf16", 65_536),
-	("nvidia/nvidia-nemotron-3-nano-30b-a3b-bf16", 65_536),
 	(
 		"nvidia/nvidia-nemotron-3.5-super-vl-120b-a12b-bf16:peft:262144",
 		262_144,
@@ -366,16 +372,19 @@ const CONTEXTS: &[(&str, usize)] = &[
 	("nvidia/nvidia-nemotron-3.5-super-vl-120b-a12b-bf16", 65_536),
 	("zai-org/glm-5.3-flash:peft:262144", 262_144),
 	("zai-org/glm-5.3:peft:262144", 262_144),
+	("moonshotai/kimi-k3.1-pro:peft:262144", 262_144),
 	("moonshotai/kimi-k2.6:peft:131072", 131_072),
 	("moonshotai/kimi-k2.6", 32_768),
 	("qwen/qwen3.8-27b:peft:262144", 262_144),
 	("qwen/qwen3.8-27b", 65_536),
+	("qwen/qwen3.6-35b-a3b:peft:262144", 262_144),
 	("qwen/qwen3.6-35b-a3b", 65_536),
 	("qwen/qwen3.5-397b-a17b:peft:262144", 262_144),
 	("qwen/qwen3.5-397b-a17b", 65_536),
 	("qwen/qwen3.5-35b-a3b-base", 65_536),
 	("qwen/qwen3.5-9b-base", 65_536),
 	("qwen/qwen3.5-9b", 65_536),
+	("qwen/qwen3.5-4b:peft:262144", 262_144),
 	("qwen/qwen3.5-4b", 65_536),
 	("qwen/qwen3-8b", 32_768),
 	("openai/gpt-oss-120b:peft:131072", 131_072),
@@ -383,7 +392,6 @@ const CONTEXTS: &[(&str, usize)] = &[
 	("openai/gpt-oss-20b", 32_768),
 	("deepseek-ai/deepseek-v4.1-flash:peft:262144", 262_144),
 	("deepseek-ai/deepseek-v4.1-flash-1017:peft:262144", 262_144),
-	("deepseek-ai/deepseek-v3.1", 32_768),
 ];
 
 /// The short names resolve to the SERVERLESS INFERENCE ids, not the bare base

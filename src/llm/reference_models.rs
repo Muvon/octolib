@@ -165,6 +165,129 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		capabilities: caps(true, true, true, 1_048_576),
 		pricing: pricing(0.2403, 8.1523, 0.2403, 0.20),
 	},
+	// Dec 5, 2026: OpenRouter ~ aliases and catalog additions, OpenAI vertical models
+	// (maker pricing, openai.rs), Alibaba list prices and OpenCode Go.
+	ReferenceModelEntry {
+		pattern: "gpt-astra-latest",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(8.00, 40.00, 10.00, 0.40),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-sol-latest",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(2.00, 10.00, 2.50, 0.10),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-terra-latest",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(1.00, 5.00, 1.25, 0.05),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-luna-latest",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(0.10, 0.50, 0.125, 0.01),
+	},
+	ReferenceModelEntry {
+		// OpenRouter's moving alias for DeepSeek's Pro tier; rates as listed there.
+		pattern: "deepseek-pro-latest",
+		capabilities: caps(false, false, true, 1_048_576),
+		pricing: pricing(0.1307, 4.40, 0.1307, 0.13),
+	},
+	ReferenceModelEntry {
+		// Vertical GPT-6 models at OpenAI's rates (matches providers/openai.rs).
+		// The -law and -healthcare variants must precede the base astra/sol rows.
+		pattern: "gpt-6-cyber",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(20.00, 100.00, 25.00, 2.00),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-6-rosalind",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(10.00, 50.00, 12.50, 1.00),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-6.2-astra-law",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(8.00, 40.00, 10.00, 0.40),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-6-astra-law",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(10.00, 50.00, 10.00, 1.00),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-6.2-astra-healthcare",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(8.00, 40.00, 10.00, 0.40),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-6.2-sol-healthcare",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(2.00, 10.00, 2.50, 0.10),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-6-astra-healthcare",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(10.00, 50.00, 10.00, 1.00),
+	},
+	ReferenceModelEntry {
+		pattern: "gpt-6.1-sol-healthcare",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(2.00, 10.00, 2.00, 0.10),
+	},
+	ReferenceModelEntry {
+		// DeepSeek V4.1 Flash October 17 update (OpenRouter, OpenCode Go). Must
+		// precede deepseek-v4.1-flash, whose rates are the earlier release's.
+		pattern: "deepseek-v4.1-flash-1017",
+		capabilities: caps(true, false, true, 1_048_576),
+		pricing: pricing(0.02, 0.20, 0.02, 0.001),
+	},
+	ReferenceModelEntry {
+		// Qwen4-35B-A3B: Alibaba international list price; cache read from OpenRouter.
+		pattern: "qwen4-35b-a3b",
+		capabilities: caps(true, false, true, 1_048_576),
+		pricing: pricing(0.06, 0.36, 0.06, 0.003),
+	},
+	ReferenceModelEntry {
+		// Alibaba list price; 32K context, text only, cache hits billed at the
+		// implicit-cache rate (model-studio/role-play, 2026-12-05). Must precede
+		// qwen-flash.
+		pattern: "qwen-flash-character",
+		capabilities: caps(false, false, false, 32_768),
+		pricing: pricing(0.05, 0.40, 0.05, 0.01),
+	},
+	ReferenceModelEntry {
+		// Baseline from OpenRouter (the :free route is $0 and not listed here).
+		pattern: "particle-1",
+		capabilities: caps(true, false, true, 1_048_576),
+		pricing: pricing(0.07, 0.50, 0.07, 0.03),
+	},
+	ReferenceModelEntry {
+		// Prism ML Ternary Bonsai 2 9B: 262K context, text+image input.
+		// Baseline from OpenRouter.
+		pattern: "ternary-bonsai-2-9b",
+		capabilities: caps(true, false, true, 262_144),
+		pricing: pricing(0.08, 0.13, 0.08, 0.04),
+	},
+	ReferenceModelEntry {
+		// ScaleDown prompt-compression routes: input-only billing. Baseline from
+		// OpenRouter. The vendor path keeps the generic verbs from matching.
+		pattern: "scaledown/summarize",
+		capabilities: caps(true, false, false, 1_000_000),
+		pricing: pricing(0.04, 0.00, 0.04, 0.04),
+	},
+	ReferenceModelEntry {
+		pattern: "scaledown/extract",
+		capabilities: caps(true, false, false, 1_000_000),
+		pricing: pricing(0.04, 0.00, 0.04, 0.04),
+	},
+	ReferenceModelEntry {
+		// Meituan LongCat 2.5 (Nov 2026): 1M context, text+image input; OpenCode
+		// Go catalogue lists structured output nowhere, so it stays false.
+		pattern: "longcat-2.5",
+		capabilities: caps(true, false, false, 1_000_000),
+		pricing: pricing(0.30, 1.20, 0.30, 0.006),
+	},
 	// Oct 2026 additions: Meta Model API and OpenRouter's public model catalog.
 	ReferenceModelEntry {
 		pattern: "muse-wonder-1.0",
@@ -777,14 +900,14 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// Baseline from OpenRouter. Must precede hy4.
 		pattern: "hy4-flash",
 		capabilities: caps(true, false, true, 1_048_576),
-		pricing: pricing(0.04375, 0.175625, 0.04375, 0.001875),
+		pricing: pricing(0.07, 0.281, 0.07, 0.003),
 	},
 	ReferenceModelEntry {
 		// Tencent Hunyuan 4 (Nov 2026): 1M context, text+image input.
 		// Baseline from OpenRouter.
 		pattern: "hy4",
 		capabilities: caps(true, false, true, 1_048_576),
-		pricing: pricing(0.417, 1.2505, 0.417, 0.021),
+		pricing: pricing(0.834, 2.501, 0.834, 0.042),
 	},
 	ReferenceModelEntry {
 		// IBM Granite 4.2 8B (Aug 2026): 131K-context text model.
@@ -793,11 +916,11 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(0.06, 0.25, 0.06, 0.015),
 	},
 	ReferenceModelEntry {
-		// InclusionAI Ling 3.1 Flash (Oct 2026): 262K-context text model.
+		// InclusionAI Ling 3.1 Flash (Oct 2026): 1M-context text model.
 		// Baseline from OpenRouter.
 		pattern: "ling-3.1-flash",
-		capabilities: caps(false, false, true, 262_144),
-		pricing: pricing(0.075, 0.225, 0.075, 0.015),
+		capabilities: caps(false, false, true, 1_048_576),
+		pricing: pricing(0.30, 0.90, 0.30, 0.06),
 	},
 	ReferenceModelEntry {
 		// InclusionAI Ling 3.2 Flash (Nov 2026): 1M context, text+image input.
@@ -818,7 +941,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// Baseline from OpenRouter.
 		pattern: "ripple-65b-preview",
 		capabilities: caps(false, false, true, 1_048_576),
-		pricing: pricing(0.10, 0.30, 0.10, 0.025),
+		pricing: pricing(0.20, 0.60, 0.20, 0.02),
 	},
 	ReferenceModelEntry {
 		// Motif Technologies Motif 3 (Nov 2026): 262K-context text model.
@@ -885,7 +1008,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// Baseline from OpenRouter. Must precede ling-3.0-flash.
 		pattern: "ling-3.0-flash-vl",
 		capabilities: caps(true, true, true, 262_144),
-		pricing: pricing(0.021, 0.0616, 0.021, 0.0042),
+		pricing: pricing(0.06, 0.18, 0.06, 0.012),
 	},
 	ReferenceModelEntry {
 		// InclusionAI Ling 3.0 Flash: 262K-context MoE, no structured outputs.
@@ -1020,7 +1143,8 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	ReferenceModelEntry {
 		pattern: "gpt-5.6-sol",
 		capabilities: caps(true, false, true, 1_050_000),
-		pricing: pricing(4.00, 20.00, 5.00, 0.40),
+		// OpenAI's launch promo ended; standard rates per developers.openai.com/api/docs/pricing.
+		pricing: pricing(5.00, 30.00, 6.25, 0.50),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.6-cyber",
@@ -1478,12 +1602,13 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		// Mistral Large 4 (Oct 2026 public preview): text+image input, 1M context
-		// on Ollama Cloud (`mistral-large-4:cloud`). Mistral lists 1.36/4.18 and
-		// publishes no cache rates, so those follow the Small 4 row. Must precede
-		// the generic `mistral-large` row, which bills Large 2's 2.00/6.00.
+		// on Ollama Cloud (`mistral-large-4:cloud`). docs.mistral.ai/models/mistral-large-4-0
+		// lists 0.70 in / 0.07 cached / 2.10 out (verified Dec 5, 2026) and no cache
+		// write rate. Must precede the generic `mistral-large` row, which bills
+		// Large 2's 2.00/6.00.
 		pattern: "mistral-large-4",
 		capabilities: caps(true, false, true, 1_000_000),
-		pricing: pricing(1.36, 4.18, 1.36, 0.136),
+		pricing: pricing(0.70, 2.10, 0.70, 0.07),
 	},
 	ReferenceModelEntry {
 		pattern: "mistral-large-3",
@@ -2483,8 +2608,8 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		// GLM-5.4 (Nov 23, 2026): video/image/text/file input, 1M context per
-		// Z.ai's model guide. Coding Plan only, no per-token price yet: placeholder
-		// at GLM-5.3 rates, matching the zai PRICING row.
+		// Z.ai's model guide. Official price (docs.z.ai pricing, 2026-12-05), cache
+		// storage limited-time free; matches the zai PRICING row.
 		pattern: "glm-5.4",
 		capabilities: caps(true, true, true, 1_000_000),
 		pricing: pricing(1.40, 4.40, 0.00, 0.26),
@@ -2494,7 +2619,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// baseline from OpenRouter. Must precede glm-5.3.
 		pattern: "glm-5.3-prime",
 		capabilities: caps(false, false, false, 1_000_000),
-		pricing: pricing(2.80, 8.80, 0.00, 0.56),
+		pricing: pricing(1.68, 5.28, 0.00, 0.336),
 	},
 	ReferenceModelEntry {
 		// GLM-5.3-FlashX-Legal: the legal-tuned FlashX variant, listed at the
@@ -2623,7 +2748,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// OpenAI routes the bare alias to gpt-5.6-sol.
 		pattern: "gpt-5.6",
 		capabilities: caps(true, false, true, 1_050_000),
-		pricing: pricing(4.00, 20.00, 5.00, 0.40),
+		pricing: pricing(5.00, 30.00, 6.25, 0.50),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.4",

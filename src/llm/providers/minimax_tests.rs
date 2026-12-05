@@ -26,14 +26,9 @@ fn test_model_support() {
 	assert!(provider.supports_model("MiniMax-M3.1-Flash"));
 	assert!(provider.supports_model("MiniMax-M3.1-Flash-Preview"));
 	assert!(provider.supports_model("MiniMax-M3"));
-	assert!(provider.supports_model("MiniMax-M2.7"));
-	assert!(provider.supports_model("MiniMax-M2.7-highspeed"));
-	assert!(provider.supports_model("MiniMax-M2.5"));
-	assert!(provider.supports_model("MiniMax-M2.5-highspeed"));
-	assert!(provider.supports_model("MiniMax-M2.1"));
-	assert!(provider.supports_model("MiniMax-M2.1-highspeed"));
-	assert!(provider.supports_model("MiniMax-M2"));
-	// Not on the official pricing page
+	// Retired on the official model list (2026-12-05)
+	assert!(!provider.supports_model("MiniMax-M2.7"));
+	assert!(!provider.supports_model("MiniMax-M2"));
 	assert!(!provider.supports_model("M2-her"));
 	assert!(!provider.supports_model("gpt-4"));
 	assert!(!provider.supports_model("claude-3"));
@@ -45,32 +40,18 @@ fn test_context_windows_follow_model_table() {
 	assert_eq!(provider.get_max_input_tokens("MiniMax-M3"), 1_000_000);
 	assert_eq!(provider.get_max_input_tokens("MiniMax-M3.1-Flash-Preview"), 1_000_000);
 	assert_eq!(provider.get_max_input_tokens("MiniMax-M3.1-Flash"), 1_000_000);
-	for model in [
-		"MiniMax-M2.7",
-		"MiniMax-M2.7-highspeed",
-		"MiniMax-M2.5",
-		"MiniMax-M2.1",
-		"MiniMax-M2",
-	] {
-		assert_eq!(provider.get_max_input_tokens(model), 204_800, "{model}");
-	}
 }
 
 #[test]
 fn test_model_support_case_insensitive() {
 	let provider = MinimaxProvider::new();
 	// Test lowercase
-	assert!(provider.supports_model("minimax-m2.5"));
-	assert!(provider.supports_model("minimax-m2.5-highspeed"));
-	assert!(provider.supports_model("minimax-m2.1"));
-	assert!(provider.supports_model("minimax-m2"));
+	assert!(provider.supports_model("minimax-m3"));
+	assert!(provider.supports_model("minimax-m3.1-flash"));
 	// Test uppercase
-	assert!(provider.supports_model("MINIMAX-M2.5"));
-	assert!(provider.supports_model("MINIMAX-M2.1"));
-	assert!(provider.supports_model("MINIMAX-M2"));
+	assert!(provider.supports_model("MINIMAX-M3"));
 	// Test mixed case
-	assert!(provider.supports_model("Minimax-M2.5"));
-	assert!(provider.supports_model("MINIMAX-m2.1"));
+	assert!(provider.supports_model("Minimax-M3.1-Flash"));
 }
 
 #[test]
@@ -82,37 +63,6 @@ fn test_cost_calculation() {
 	// Test MiniMax-M3 above 512k: $0.60 input, $2.40 output
 	let cost = calculate_minimax_cost("MiniMax-M3", 1_000_000, 1_000_000, 0, 0);
 	assert_eq!(cost, Some(3.00)); // 0.60 + 2.40
-
-	// Test MiniMax-M2.7: $0.30 input, $1.20 output
-	let cost = calculate_minimax_cost("MiniMax-M2.7", 1_000_000, 1_000_000, 0, 0);
-	assert_eq!(cost, Some(1.50)); // 0.30 + 1.20
-
-	// Test MiniMax-M2.7-highspeed: $0.60 input, $2.40 output
-	let cost = calculate_minimax_cost("MiniMax-M2.7-highspeed", 1_000_000, 1_000_000, 0, 0);
-	assert_eq!(cost, Some(3.00)); // 0.60 + 2.40
-
-	// Test MiniMax-M2.5: $0.30 input, $1.20 output (Feb 2026)
-	let cost = calculate_minimax_cost("MiniMax-M2.5", 1_000_000, 1_000_000, 0, 0);
-	assert_eq!(cost, Some(1.50)); // 0.30 + 1.20
-
-	// Test MiniMax-M2.5-highspeed: $0.60 input, $2.40 output (Feb 2026)
-	let cost = calculate_minimax_cost("MiniMax-M2.5-highspeed", 1_000_000, 1_000_000, 0, 0);
-	assert_eq!(cost, Some(3.00)); // 0.60 + 2.40
-
-	// Test MiniMax-M2.1: $0.30 input, $1.20 output
-	let cost = calculate_minimax_cost("MiniMax-M2.1", 1_000_000, 1_000_000, 0, 0);
-	assert_eq!(cost, Some(1.50)); // 0.30 + 1.20
-
-	// Test MiniMax-M2.1-highspeed: $0.60 input, $2.40 output — must resolve to
-	// its own row, not the base M2.1 substring match; cache read/write shared
-	let cost = calculate_minimax_cost("MiniMax-M2.1-highspeed", 1_000_000, 1_000_000, 0, 0);
-	assert_eq!(cost, Some(3.00)); // 0.60 + 2.40
-	let cost = calculate_minimax_cost("MiniMax-M2.1-highspeed", 0, 0, 1_000_000, 1_000_000);
-	assert!((cost.unwrap() - 0.405).abs() < 1e-9); // 0.375 write + 0.03 read
-
-	// Test MiniMax-M2: $0.30 input, $1.20 output
-	let cost = calculate_minimax_cost("MiniMax-M2", 1_000_000, 1_000_000, 0, 0);
-	assert_eq!(cost, Some(1.50)); // 0.30 + 1.20
 }
 
 #[test]
@@ -131,10 +81,6 @@ fn test_m3_long_context_tier_boundary() {
 	assert!((cached_short - 0.5 * 0.06).abs() < 1e-9);
 	let cached_long = calculate_minimax_cost("MiniMax-M3", 0, 0, 0, 600_000).unwrap();
 	assert!((cached_long - 0.6 * 0.12).abs() < 1e-9);
-
-	// Only M3 is tiered: M2.7 keeps its flat rate above 512k
-	let m27 = calculate_minimax_cost("MiniMax-M2.7", 1_000_000, 0, 0, 0).unwrap();
-	assert!((m27 - 0.30).abs() < 1e-9);
 }
 
 #[test]
@@ -169,7 +115,6 @@ fn test_effort_only_for_m3_1_flash_preview() {
 	assert_eq!(effort_value(model, ReasoningEffort::Max), Some("max"));
 
 	assert_eq!(effort_value("MiniMax-M3", ReasoningEffort::High), None);
-	assert_eq!(effort_value("MiniMax-M2.7", ReasoningEffort::High), None);
 }
 
 #[test]
@@ -187,22 +132,17 @@ fn test_m3_thinking_enabled_by_any_effort_except_none() {
 	// Thinking is off by default on M3, so None sends nothing
 	assert_eq!(thinking_value("MiniMax-M3", ReasoningEffort::None), None);
 
-	// Flash-Preview always thinks; M2.x cannot toggle thinking
+	// Flash-Preview always thinks
 	assert_eq!(
 		thinking_value("MiniMax-M3.1-Flash-Preview", ReasoningEffort::High),
 		None
 	);
-	assert_eq!(thinking_value("MiniMax-M2.7", ReasoningEffort::High), None);
 }
 
 #[test]
 fn test_provider_capabilities() {
 	let provider = MinimaxProvider::new();
-	assert!(provider.supports_caching("MiniMax-M2.1"));
-	assert!(!provider.supports_vision("MiniMax-M2.1"));
-	assert!(!provider.supports_video("MiniMax-M2.1"));
-	assert!(!provider.supports_structured_output("MiniMax-M2.1"));
-
+	assert!(!provider.supports_structured_output("MiniMax-M3"));
 	// MiniMax-M3 is natively multimodal (image + video)
 	assert!(provider.supports_vision("MiniMax-M3"));
 	assert!(provider.supports_video("MiniMax-M3"));
@@ -219,7 +159,7 @@ async fn chat_completion_via_mock_http_splits_text_thinking_tools_and_cache() {
 	let _env = EnvGuard::new().set("MINIMAX_API_URL", format!("{}/v1/messages", mock.base_url()));
 
 	let provider = MinimaxProvider::new();
-	let params = ChatCompletionParams::new(&[], "MiniMax-M2.7", 10).with_api_key("mock-key".to_owned());
+	let params = ChatCompletionParams::new(&[], "MiniMax-M3.1-Flash", 10).with_api_key("mock-key".to_owned());
 	let response = provider.chat_completion(params).await.expect("mock completion");
 
 	// Only text parts become content; thinking rides its own block.
@@ -242,9 +182,9 @@ async fn chat_completion_via_mock_http_splits_text_thinking_tools_and_cache() {
 	// "pondering deeply" is 16 chars, estimated at 4 tokens and carved out of the 30.
 	assert_eq!(usage.output_tokens, 26);
 	assert_eq!(usage.reasoning_tokens, 4);
-	// MiniMax-M2.7 per 1M: 0.30 input, 0.375 cache write, 0.06 cache read, 1.20
+	// MiniMax-M3.1-Flash per 1M: 0.15 input, 0.0 cache write (free), 0.015 cache read, 0.60
 	// output. Thinking bills as output, so all 30 completion tokens are priced.
-	let expected = (10.0 * 0.30 + 2.0 * 0.375 + 4.0 * 0.06 + 30.0 * 1.20) / 1_000_000.0;
+	let expected = (10.0 * 0.15 + 2.0 * 0.0 + 4.0 * 0.015 + 30.0 * 0.60) / 1_000_000.0;
 	assert!(
 		(usage.cost.expect("cost computed from the pricing table") - expected).abs() < 1e-12,
 		"unexpected cost: {:?}",
@@ -255,7 +195,7 @@ async fn chat_completion_via_mock_http_splits_text_thinking_tools_and_cache() {
 	// Request targeted the mock with the priced model.
 	let requests = mock.requests();
 	let req_body: serde_json::Value = serde_json::from_str(&requests[0].body).expect("request json");
-	assert_eq!(req_body["model"], "MiniMax-M2.7");
+	assert_eq!(req_body["model"], "MiniMax-M3.1-Flash");
 	for field in ["temperature", "top_p", "top_k"] {
 		assert!(req_body.get(field).is_none(), "{field} must not be sent");
 	}
@@ -271,7 +211,7 @@ async fn chat_completion_via_mock_http_surfaces_http_error() {
 	let _env = EnvGuard::new().set("MINIMAX_API_URL", format!("{}/v1/messages", mock.base_url()));
 
 	let provider = MinimaxProvider::new();
-	let params = ChatCompletionParams::new(&[], "MiniMax-M2.7", 10).with_api_key("mock-key".to_owned());
+	let params = ChatCompletionParams::new(&[], "MiniMax-M3.1-Flash", 10).with_api_key("mock-key".to_owned());
 	let err = provider.chat_completion(params).await.expect_err("http error surfaces");
 	assert!(err.to_string().contains("minimax API error"), "unexpected error: {err}");
 }
@@ -280,12 +220,7 @@ async fn chat_completion_via_mock_http_surfaces_http_error() {
 fn thinking_knobs_follow_the_model() {
 	let mut request = serde_json::json!({});
 	configure_thinking("MiniMax-M3", None, &mut request);
-	configure_thinking("MiniMax-M2.7", Some(ReasoningEffort::High), &mut request);
-	assert_eq!(
-		request,
-		serde_json::json!({}),
-		"no effort, or a model without knobs, sends nothing"
-	);
+	assert_eq!(request, serde_json::json!({}), "no effort sends nothing");
 
 	let mut request = serde_json::json!({});
 	configure_thinking("MiniMax-M3", Some(ReasoningEffort::Low), &mut request);
@@ -299,7 +234,7 @@ fn thinking_knobs_follow_the_model() {
 #[test]
 fn openai_thinking_follows_the_documented_switches() {
 	// With no effort requested nothing is sent: the endpoint thinks by default.
-	for model in ["MiniMax-M3", "MiniMax-M3.1-Flash", "MiniMax-M2.7"] {
+	for model in ["MiniMax-M3", "MiniMax-M3.1-Flash"] {
 		let mut request = serde_json::json!({});
 		openai_thinking(model, None, &mut request);
 		assert_eq!(request, serde_json::json!({}), "{model}");
@@ -326,11 +261,6 @@ fn openai_thinking_follows_the_documented_switches() {
 	let mut request = serde_json::json!({});
 	openai_thinking("MiniMax-M3", Some(ReasoningEffort::None), &mut request);
 	assert_eq!(request, serde_json::json!({ "thinking": { "type": "disabled" } }));
-
-	// M2.x documents neither knob.
-	let mut request = serde_json::json!({});
-	openai_thinking("MiniMax-M2.7", Some(ReasoningEffort::Max), &mut request);
-	assert_eq!(request, serde_json::json!({}));
 }
 
 #[test]
@@ -493,7 +423,7 @@ async fn an_unknown_mode_is_refused_before_any_request() {
 
 #[tokio::test]
 #[serial_test::serial]
-async fn m3_reads_inline_images_and_m2_refuses_them() {
+async fn m3_reads_inline_images() {
 	use crate::llm::types::{ImageAttachment, ImageData, Message, SourceType};
 	let image = Message::user("what is this?").with_images(vec![ImageAttachment {
 		data: ImageData::Base64("aW1hZ2U=".into()),
@@ -517,20 +447,6 @@ async fn m3_reads_inline_images_and_m2_refuses_them() {
 	assert_eq!(request["messages"][0]["content"][0]["type"], "text");
 	assert_eq!(request["messages"][0]["content"][1]["type"], "image");
 	assert_eq!(request["messages"][0]["content"][1]["source"]["data"], "aW1hZ2U=");
-
-	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
-	let params = ChatCompletionParams::new(&[image], "MiniMax-M2.7", 10).with_api_key("mock-key".to_owned());
-	let error = provider
-		.chat_completion(params)
-		.await
-		.expect_err("M2.x has no image input");
-	assert!(
-		error
-			.to_string()
-			.contains("minimax model MiniMax-M2.7 does not accept image input"),
-		"unexpected error: {error}"
-	);
-	assert!(mock.requests().is_empty(), "a refused request is not sent");
 }
 
 #[test]

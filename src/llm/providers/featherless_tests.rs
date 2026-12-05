@@ -50,8 +50,8 @@ fn test_current_developer_pricing() {
 	assert_eq!(pricing.output_price_per_1m, 0.28);
 
 	let kimi = provider.get_model_pricing("moonshotai/Kimi-K3").unwrap();
-	assert_eq!(kimi.input_price_per_1m, 2.00);
-	assert_eq!(kimi.output_price_per_1m, 10.00);
+	assert_eq!(kimi.input_price_per_1m, 3.00);
+	assert_eq!(kimi.output_price_per_1m, 15.00);
 
 	let glm = provider.get_model_pricing("zai-org/GLM-5.2").unwrap();
 	assert_eq!(glm.input_price_per_1m, 1.40);
@@ -174,4 +174,21 @@ fn october_listed_models_resolve_their_own_rows() {
 	assert_eq!(gemma.input_price_per_1m, 0.12);
 	assert!(!provider.supports_caching("tencent/Hy3"));
 	assert!(provider.supports_caching("zai-org/GLM-5.1"));
+}
+
+#[test]
+fn december_listed_models_resolve_their_own_rows() {
+	let provider = FeatherlessProvider::new();
+
+	// https://api.featherless.ai/v1/models (2026-12-05), no cached rate listed.
+	let snapshot = provider
+		.get_model_pricing("deepseek-ai/DeepSeek-V4.1-Flash-1017")
+		.unwrap();
+	assert_eq!(snapshot.input_price_per_1m, 0.225);
+	assert_eq!(snapshot.output_price_per_1m, 0.90);
+
+	let qwen4 = provider.get_model_pricing("Qwen/Qwen4-35B-A3B").unwrap();
+	assert_eq!(qwen4.input_price_per_1m, 0.06);
+	assert_eq!(qwen4.output_price_per_1m, 0.36);
+	assert_eq!(provider.get_max_input_tokens("Qwen/Qwen4-35B-A3B"), 1_048_576);
 }

@@ -51,19 +51,19 @@ fn test_pricing_gpt_oss() {
 	let provider = GroqProvider::new();
 
 	let p = provider.get_model_pricing("openai/gpt-oss-120b").unwrap();
-	assert_eq!(p.input_price_per_1m, 0.15);
-	assert_eq!(p.output_price_per_1m, 0.60);
-	assert_eq!(p.cache_read_price_per_1m, 0.075);
+	assert_eq!(p.input_price_per_1m, 0.33);
+	assert_eq!(p.output_price_per_1m, 0.71);
+	assert_eq!(p.cache_read_price_per_1m, 0.17);
 
 	let p = provider.get_model_pricing("openai/gpt-oss-20b").unwrap();
-	assert_eq!(p.input_price_per_1m, 0.075);
-	assert_eq!(p.output_price_per_1m, 0.30);
-	assert_eq!(p.cache_read_price_per_1m, 0.0375);
+	assert_eq!(p.input_price_per_1m, 0.17);
+	assert_eq!(p.output_price_per_1m, 0.36);
+	assert_eq!(p.cache_read_price_per_1m, 0.09);
 
 	let p = provider.get_model_pricing("openai/gpt-oss-safeguard-20b").unwrap();
-	assert_eq!(p.input_price_per_1m, 0.075);
-	assert_eq!(p.output_price_per_1m, 0.30);
-	assert_eq!(p.cache_read_price_per_1m, 0.0375);
+	assert_eq!(p.input_price_per_1m, 0.17);
+	assert_eq!(p.output_price_per_1m, 0.36);
+	assert_eq!(p.cache_read_price_per_1m, 0.09);
 }
 
 #[test]
@@ -127,12 +127,12 @@ fn test_cost_calculation_cached_input() {
 
 	// 1M regular input + 500K output, no cache
 	let cost = pricing.calculate_cost(1_000_000, 0, 0, 500_000);
-	let expected = 0.15 + 0.5 * 0.60; // $0.45
+	let expected = 0.33 + 0.5 * 0.71; // $0.685
 	assert!((cost - expected).abs() < 0.001);
 
 	// 500K regular + 500K cache_read + 500K output → cached saves money
 	let cost_cached = pricing.calculate_cost(500_000, 0, 500_000, 500_000);
-	let expected_cached = 0.5 * 0.15 + 0.5 * 0.075 + 0.5 * 0.60; // $0.4125
+	let expected_cached = 0.5 * 0.33 + 0.5 * 0.17 + 0.5 * 0.71; // $0.605
 	assert!((cost_cached - expected_cached).abs() < 0.001);
 	assert!(cost_cached < cost);
 }

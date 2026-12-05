@@ -404,6 +404,11 @@ impl AiProvider for OpenRouterProvider {
 				| "~google/gemini-carbon-latest"
 				| "~google/gemini-neon-latest"
 				| "~moonshotai/kimi-pro-latest"
+				| "~openai/gpt-astra-latest"
+				| "~openai/gpt-sol-latest"
+				| "~openai/gpt-terra-latest"
+				| "~openai/gpt-luna-latest"
+				| "~deepseek/deepseek-pro-latest"
 		) {
 			return crate::llm::reference_models::get_reference_pricing(model);
 		}
@@ -437,8 +442,12 @@ impl AiProvider for OpenRouterProvider {
 
 		// DeepSeek models
 		if normalized.starts_with("deepseek") {
+			// OpenRouter lists DeepSeek routes (`-1017`, `v4.1-flash`) that the
+			// maker's own table does not price.
 			let deepseek = crate::llm::providers::DeepSeekProvider::new();
-			return deepseek.get_model_pricing(model);
+			return deepseek
+				.get_model_pricing(model)
+				.or_else(|| crate::llm::reference_models::get_reference_pricing(model));
 		}
 
 		// Google models (gemini)

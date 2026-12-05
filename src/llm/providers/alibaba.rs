@@ -429,6 +429,9 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	// Must precede qwen-plus; covers qwen-plus-character-ja too.
 	("qwen-plus-character", 0.50, 1.40, 0.50, 0.10),
 	("qwen-plus", 0.40, 1.20, 0.40, 0.08),
+	// International list price (model-pricing page, 2026-12-05); session-cache hits
+	// bill at the implicit-cache rate (model-studio/role-play). Must precede qwen-flash.
+	("qwen-flash-character", 0.05, 0.40, 0.05, 0.01),
 	("qwen-flash", 0.05, 0.40, 0.05, 0.01),
 	("qwen-turbo", 0.05, 0.20, 0.05, 0.01),
 	// Open-weight Qwen checkpoints; the 3.5/3.6 ones have no context caching.
@@ -445,6 +448,9 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("qwen3-235b-a22b", 0.70, 2.80, 0.70, 0.70),
 	("qwen3-32b", 0.16, 0.64, 0.16, 0.16),
 	("qwen3-8b", 0.18, 0.70, 0.18, 0.18),
+	// International list price, 0<Token<=1M (model-pricing page, 2026-12-05); the
+	// page says context cache is discounted but lists no rate, so hits bill at the input rate.
+	("qwen4-35b-a3b", 0.06, 0.36, 0.06, 0.06),
 	// Third-party models resold by Model Studio at Alibaba's own rates.
 	// V4.1 Flash and the dated V4 snapshots bill busy/idle; the moving V4
 	// aliases have flat rates. V4.1 Flash cache hits bill a fixed $0.006 at
@@ -469,6 +475,9 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("kimi-k2.7-code", 0.95, 4.00, 0.95, 0.19),
 	// Macaron models from `mindlab` (model pages, Nov 2026): pay-as-you-go in
 	// Singapore only. One published cache rate covers implicit and explicit hits.
+	// venti-pro $2 / $10 (model-pricing page, 2026-12-05); no cache rate listed, so
+	// hits bill at the input rate. Must precede macaron-v1.1-venti.
+	("macaron-v1.1-venti-pro", 2.00, 10.00, 2.00, 2.00),
 	("macaron-v1.1-coding-venti", 1.19, 3.74, 1.19, 0.22),
 	("macaron-v1.1-venti", 1.19, 3.74, 1.19, 0.22),
 	("macaron-v1-tall", 0.45, 2.60, 0.45, 0.08),

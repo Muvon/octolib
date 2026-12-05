@@ -90,8 +90,9 @@ impl AiProvider for WebWrightProvider {
 	}
 
 	fn supports_vision(&self, _model: &str) -> bool {
-		// Text-only chat completions; the API documents no image input.
-		false
+		// https://webwright.ai/models documents image input for both models
+		// (url or base64; png, jpeg, webp, gif; up to 20 MiB), read 2026-12-05.
+		true
 	}
 
 	fn supports_video(&self, _model: &str) -> bool {

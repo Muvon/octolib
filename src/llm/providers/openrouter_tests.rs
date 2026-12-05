@@ -309,12 +309,12 @@ fn november_2026_models_are_priced_on_the_aggregator_route() {
 		("google/gemini-omni-1.2-flash", 1.50, 9.00, 1.50),
 		("google/gemini-nano-banana-2.1", 1.50, 7.50, 1.50),
 		("google/gemini-2.5-flash-image", 0.30, 2.50, 0.30),
-		("tencent/hy4", 0.417, 1.2505, 0.021),
-		("tencent/hy4-flash", 0.04375, 0.175625, 0.001875),
+		("tencent/hy4", 0.834, 2.501, 0.042),
+		("tencent/hy4-flash", 0.07, 0.281, 0.003),
 		("nex-agi/nex-n2.6", 0.12, 0.40, 0.024),
 		("liquid/lfm-3-1.7b", 0.08, 0.20, 0.02),
 		("kt/midm-k-3.0-pro", 0.20, 0.80, 0.04),
-		("ricursiveai/ripple-65b-preview", 0.10, 0.30, 0.025),
+		("ricursiveai/ripple-65b-preview", 0.20, 0.60, 0.02),
 		("motif-technologies/motif-3", 0.30, 1.20, 0.06),
 		("baidu/ernie-light-dt-1.0-intl", 1.13, 3.94, 0.113),
 		("z-ai/glm-5.4", 1.40, 4.40, 0.26),
@@ -449,11 +449,11 @@ fn test_models_without_a_maker_table_price_from_the_reference_table() {
 	assert_eq!(ember.input_price_per_1m, 0.10);
 	assert_eq!(ember.output_price_per_1m, 0.50);
 	assert_eq!(ember.cache_read_price_per_1m, 0.004);
-	// Rates from OpenRouter's /api/v1/models on 2026-11-30.
+	// Rates from OpenRouter's /api/v1/models on 2026-12-05.
 	let ripple = provider.get_model_pricing("ricursiveai/ripple-65b-preview").unwrap();
-	assert_eq!(ripple.input_price_per_1m, 0.10);
-	assert_eq!(ripple.output_price_per_1m, 0.30);
-	assert_eq!(ripple.cache_read_price_per_1m, 0.025);
+	assert_eq!(ripple.input_price_per_1m, 0.20);
+	assert_eq!(ripple.output_price_per_1m, 0.60);
+	assert_eq!(ripple.cache_read_price_per_1m, 0.02);
 	let lfm = provider.get_model_pricing("liquid/lfm-3-1.7b").unwrap();
 	assert_eq!(lfm.input_price_per_1m, 0.08);
 	assert_eq!(lfm.output_price_per_1m, 0.20);
@@ -899,4 +899,47 @@ fn cache_lifetime_is_known_only_on_claude_routes() {
 	);
 	assert_eq!(provider.cache_lifetime("openai/gpt-6-luna", false), None);
 	assert!(provider.keepalive_policy("openai/gpt-6-luna", false).is_none());
+}
+
+/// Rates from OpenRouter's /api/v1/models and the makers' price pages on 2026-12-05.
+/// `~` aliases and DeepSeek routes the maker's table does not list must reach the
+/// reference table instead of returning no price.
+#[test]
+fn december_5_2026_routes_are_priced_on_the_aggregator_route() {
+	let provider = OpenRouterProvider::new();
+	for (model, input, output, cache_write, cache_read) in [
+		("~openai/gpt-astra-latest", 8.00, 40.00, 10.00, 0.40),
+		("~openai/gpt-sol-latest", 2.00, 10.00, 2.50, 0.10),
+		("~openai/gpt-terra-latest", 1.00, 5.00, 1.25, 0.05),
+		("~openai/gpt-luna-latest", 0.10, 0.50, 0.125, 0.01),
+		("~deepseek/deepseek-pro-latest", 0.1307, 4.40, 0.1307, 0.13),
+		("deepseek/deepseek-v4.1-flash-1017", 0.02, 0.20, 0.02, 0.001),
+		("deepseek/deepseek-v4.1-flash", 0.30, 1.20, 0.30, 0.006),
+		("openai/gpt-6-cyber", 20.00, 100.00, 25.00, 2.00),
+		("openai/gpt-6-rosalind", 10.00, 50.00, 12.50, 1.00),
+		("openai/gpt-6.2-astra-law", 8.00, 40.00, 10.00, 0.40),
+		("openai/gpt-6-astra-law", 10.00, 50.00, 10.00, 1.00),
+		("openai/gpt-6.2-astra-healthcare", 8.00, 40.00, 10.00, 0.40),
+		("openai/gpt-6.2-sol-healthcare", 2.00, 10.00, 2.50, 0.10),
+		("openai/gpt-6-astra-healthcare", 10.00, 50.00, 10.00, 1.00),
+		("openai/gpt-6.1-sol-healthcare", 2.00, 10.00, 2.00, 0.10),
+		("openai/gpt-5.6-sol", 5.00, 30.00, 6.25, 0.50),
+		("qwen/qwen4-35b-a3b", 0.06, 0.36, 0.06, 0.003),
+		("particle-ai/particle-1", 0.07, 0.50, 0.07, 0.03),
+		("prism-ml/ternary-bonsai-2-9b", 0.08, 0.13, 0.08, 0.04),
+		("scaledown/summarize", 0.04, 0.00, 0.04, 0.04),
+		("scaledown/extract", 0.04, 0.00, 0.04, 0.04),
+		("mistralai/mistral-large-4-0", 0.70, 2.10, 0.70, 0.07),
+		("z-ai/glm-5.3-prime", 1.68, 5.28, 0.00, 0.336),
+		("inclusionai/ling-3.1-flash", 0.30, 0.90, 0.30, 0.06),
+		("inclusionai/ling-3.0-flash-vl", 0.06, 0.18, 0.06, 0.012),
+	] {
+		let pricing = provider
+			.get_model_pricing(model)
+			.unwrap_or_else(|| panic!("{model} must be priced"));
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, cache_write, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+	}
 }

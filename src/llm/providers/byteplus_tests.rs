@@ -134,6 +134,11 @@ fn test_pricing_third_party_models() {
 	assert_eq!(p.output_price_per_1m, 4.40);
 	assert_eq!(p.cache_read_price_per_1m, 0.26);
 
+	let p = provider.get_model_pricing("glm-5-4-261123").unwrap();
+	assert_eq!(p.input_price_per_1m, 1.40);
+	assert_eq!(p.output_price_per_1m, 4.40);
+	assert_eq!(p.cache_read_price_per_1m, 0.26);
+
 	let p = provider.get_model_pricing("glm-5-3-flash-260828").unwrap();
 	assert_eq!(p.input_price_per_1m, 0.15);
 	assert_eq!(p.output_price_per_1m, 0.50);

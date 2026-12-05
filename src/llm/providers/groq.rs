@@ -56,15 +56,15 @@ pub(crate) const GROQ_API_KEY_ENV: &str = "GROQ_API_KEY";
 const GROQ_API_URL_ENV: &str = "GROQ_API_URL";
 const GROQ_API_URL: &str = "https://api.groq.com/openai/v1/chat/completions";
 
-// Groq pricing (per 1M tokens in USD) - Sep 2026
-// Source: https://console.groq.com/docs/models and the per-model pages under it
+// Groq pricing (per 1M tokens in USD) - Dec 2026
+// Source: https://console.groq.com/docs/models and the per-model pages under it (read 2026-12-05)
 // Format: (model, input, output, cache_write, cache_read)
 // cache_write priced at input rate (Groq does not bill a separate write fee)
 pub(crate) const PRICING: &[PricingTuple] = &[
-	// GPT-OSS — cached input billed at 50% of input
-	("openai/gpt-oss-120b", 0.15, 0.60, 0.15, 0.075),
-	("openai/gpt-oss-20b", 0.075, 0.30, 0.075, 0.0375),
-	("openai/gpt-oss-safeguard-20b", 0.075, 0.30, 0.075, 0.0375),
+	// GPT-OSS — cached input per the per-model pages: 120b $0.17, 20b and safeguard-20b $0.09
+	("openai/gpt-oss-120b", 0.33, 0.71, 0.33, 0.17),
+	("openai/gpt-oss-20b", 0.17, 0.36, 0.17, 0.09),
+	("openai/gpt-oss-safeguard-20b", 0.17, 0.36, 0.17, 0.09),
 	// Qwen3.8-27B (Aug 2026) — multimodal; no cached-input discount published
 	("qwen/qwen3.8-27b", 0.80, 4.00, 0.80, 0.80),
 	// Minimax M2.7 (Oct 2026) — Enterprise-only on Groq, no Groq rate card;

@@ -17,10 +17,8 @@
 //! PRICING VERIFIED: September 22, 2026 (from <https://docs.z.ai/guides/overview/pricing>)
 //!
 //! GLM-5.4 (Nov 23, 2026, Coding Plan only):
-//! - GLM-5.4: placeholder at GLM-5.3 rates (Input $1.40/1M, Cached $0.26/1M,
-//!   Output $4.40/1M). Z.ai has not published a per-token price yet; its Coding
-//!   Plan charges GLM-5.4 about 2/3 of GLM-5.3's credits, so this overstates cost.
-//!   Replace once the pricing page lists it.
+//! - GLM-5.4: Input $1.40/1M, Cached $0.26/1M, Output $4.40/1M; cache storage is
+//!   limited-time free (https://docs.z.ai/guides/overview/pricing.md, read 2026-12-05).
 //!
 //! GLM-5.3 series (added Aug 2026):
 //! - GLM-5.3: Input $1.40/1M, Cached $0.26/1M, Output $4.40/1M (official pricing
@@ -97,8 +95,8 @@ use std::env;
 /// Source: https://docs.z.ai/guides/overview/pricing (verified Sep 22, 2026)
 /// Format: (model, input, output, cache_write, cache_read)
 pub(crate) const PRICING: &[PricingTuple] = &[
-	// GLM-5.4 — placeholder at GLM-5.3 rates until Z.ai publishes a per-token
-	// price (Coding Plan only as of Nov 23, 2026; see module docs)
+	// GLM-5.4 — official price; cache storage limited-time free
+	// (https://docs.z.ai/guides/overview/pricing.md, read 2026-12-05)
 	("glm-5.4", 1.40, 4.40, 0.00, 0.26),
 	// GLM-5.3-FlashX-Legal — the legal-tuned FlashX variant, listed at the
 	// same rates; must precede glm-5.3-flashx since that pattern is a

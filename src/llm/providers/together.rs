@@ -34,41 +34,39 @@ const TOGETHER_API_URL_ENV: &str = "TOGETHER_API_URL";
 const TOGETHER_API_URL: &str = "https://api.together.xyz/v1/chat/completions";
 
 /// Together serverless prices per 1M tokens from https://www.together.ai/pricing,
-/// verified Oct 2, 2026. The docs catalog lists $0.50 cached for Qwen3.7-Max and
-/// Qwen3.8-2.4T-A95B; the pricing page's cached rates are used here.
+/// verified Oct 2, 2026; rows below re-checked against the pricing page on
+/// 2026-12-05. Cached rates from the pricing page are used where the docs differ.
 /// Format: (model pattern, input, output, cache write, cached input).
 /// Models without a listed cache discount use the normal input rate.
 pub(crate) const PRICING: &[PricingTuple] = &[
-	("Qwen/Qwen3.8-2.4T-A95B", 2.00, 6.00, 2.00, 0.25),
-	("Qwen/Qwen3.8-Flash", 0.09, 0.28, 0.09, 0.09),
-	("Qwen/Qwen3.7-Max", 1.50, 4.50, 1.50, 0.30),
+	("Qwen/Qwen3.8-Flash", 0.15, 0.47, 0.15, 0.15),
+	("Qwen/Qwen3.7-Max", 2.50, 7.50, 2.50, 0.50),
 	("Qwen/Qwen3.7-Plus", 0.32, 1.28, 0.32, 0.32),
 	("Qwen/Qwen3.6-Plus", 0.50, 3.00, 0.50, 0.50),
 	("Qwen/Qwen3.5-9B", 0.17, 0.25, 0.17, 0.17),
 	// https://docs.together.ai/docs/serverless/models (2026-12-04), standard tier.
 	("MiniMaxAI/MiniMax-M3.1-Flash", 0.15, 0.60, 0.15, 0.015),
 	("MiniMaxAI/MiniMax-M3", 0.30, 1.20, 0.30, 0.06),
+	("moonshotai/Kimi-K3.1-Pro", 2.00, 10.00, 2.00, 0.20),
 	("moonshotai/Kimi-K3", 3.00, 15.00, 3.00, 0.30),
 	("zai-org/GLM-5.3-Flash", 0.15, 0.50, 0.15, 0.03),
 	("zai-org/GLM-5.3", 1.40, 4.40, 1.40, 0.26),
 	("zai-org/GLM-5.2", 1.40, 4.40, 1.40, 0.26),
 	// The 1017 snapshot carries the same rate card as the moving alias; the
 	// longer id must precede it, since lookups are substring matches.
+	("deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", 0.60, 2.40, 0.60, 0.012),
 	("deepseek-ai/DeepSeek-V4.1-Flash-1017", 0.30, 1.20, 0.30, 0.006),
 	("deepseek-ai/DeepSeek-V4.1-Flash", 0.30, 1.20, 0.30, 0.006),
 	("deepseek-ai/DeepSeek-V4-Pro-0813", 1.32, 3.96, 1.32, 0.13),
-	("deepseek-ai/DeepSeek-V4-Flash-0731", 0.14, 0.28, 0.14, 0.03),
 	("openai/gpt-oss-120b", 0.15, 0.60, 0.15, 0.15),
-	("meta-llama/Llama-3.3-70B-Instruct-Turbo", 1.04, 1.04, 1.04, 1.04),
-	("google/gemma-4-31B-it", 0.39, 0.97, 0.39, 0.39),
+	("thinkingmachines/Inkling-2-Small", 0.30, 1.00, 0.30, 0.03),
 	("thinkingmachines/Inkling", 1.00, 4.05, 1.00, 0.17),
 	("meta-models/Muse-Glimmer-30B", 0.35, 1.50, 0.35, 0.04),
 	// Muse Spark Open 816B-A42B (Oct 2026): reference-baseline prices, need
 	// confirmation once a Together rate card is published.
 	("meta-models/Muse-Spark-Open-816B-A42B", 1.25, 4.25, 1.25, 0.15),
-	// Beam 1.0 501B-A23B (Oct 2026): reference-baseline prices, need
-	// confirmation once a Together rate card is published.
-	("reflection/Beam-1.0-501B-A23B", 0.30, 1.00, 0.30, 0.04),
+	// Beam 1.0 501B-A23B: together.ai/pricing (2026-12-05)
+	("reflection/Beam-1.0-501B-A23B", 0.40, 1.20, 0.40, 0.04),
 	// Nemotron 3.5 Super VL (Oct 2026): reference-baseline prices, need
 	// confirmation once a Together rate card is published.
 	("nvidia/NVIDIA-Nemotron-3.5-Super-VL", 0.15, 0.50, 0.15, 0.02),
@@ -93,7 +91,9 @@ fn together_model_context(model: &str) -> Option<usize> {
 	let normalized = model.to_ascii_lowercase();
 	if normalized.contains("tev1-4b-experimental") {
 		Some(32_768)
-	} else if normalized.contains("minimaxai/minimax-m3.1-flash") {
+	} else if normalized.contains("minimaxai/minimax-m3.1-flash")
+		|| normalized.contains("thinkingmachines/inkling-2-small")
+	{
 		Some(1_048_576)
 	} else if normalized.contains("thinkingmachines/inkling") || normalized.contains("minimaxai/minimax-m3") {
 		Some(524_288)
@@ -107,23 +107,16 @@ fn together_model_context(model: &str) -> Option<usize> {
 	{
 		// Reference-baseline context, needs confirmation.
 		Some(1_048_576)
-	} else if normalized.contains("google/gemma-4-31b-it")
-		|| normalized.contains("qwen/qwen3.5-9b")
-		|| normalized.contains("prism-ml/ternary-bonsai-27b")
-	{
+	} else if normalized.contains("qwen/qwen3.5-9b") || normalized.contains("prism-ml/ternary-bonsai-27b") {
 		Some(262_144)
 	} else if normalized.contains("qwen/qwen3.8-flash")
 		|| normalized.contains("qwen/qwen3.7-plus")
 		|| normalized.contains("qwen/qwen3.6-plus")
 		|| normalized.contains("zai-org/glm-5.2")
 		|| normalized.contains("deepseek-ai/deepseek-v4.1-flash")
-		|| normalized.contains("deepseek-ai/deepseek-v4-flash-0731")
 	{
 		Some(1_000_000)
-	} else if normalized.contains("openai/gpt-oss-120b")
-		|| normalized.contains("meta-llama/llama-3.3-70b-instruct-turbo")
-		|| normalized.contains("meta-models/muse-glimmer-30b")
-	{
+	} else if normalized.contains("openai/gpt-oss-120b") || normalized.contains("meta-models/muse-glimmer-30b") {
 		Some(131_072)
 	} else {
 		None

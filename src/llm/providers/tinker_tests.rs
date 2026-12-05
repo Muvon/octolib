@@ -127,8 +127,8 @@ fn test_pricing_ordering() {
 	let peft = provider
 		.get_model_pricing("thinkingmachines/Inkling:peft:262144")
 		.unwrap();
-	assert_eq!(peft.input_price_per_1m, 3.74);
-	assert_eq!(peft.output_price_per_1m, 9.36);
+	assert_eq!(peft.input_price_per_1m, 1.87);
+	assert_eq!(peft.output_price_per_1m, 4.68);
 
 	// Base IDs
 	let base = provider.get_model_pricing("thinkingmachines/Inkling").unwrap();
@@ -143,8 +143,8 @@ fn test_pricing_ordering() {
 	// Inkling-2-Small must not be captured by the Inkling pattern on any of its ids
 	for (model, context) in [
 		("thinkingmachines/Inkling-2-Small:peft:262144:sampling-nvfp4", 262_144),
-		("thinkingmachines/Inkling-2-Small:peft:262144", 262_144),
-		("thinkingmachines/Inkling-2-Small", 65_536),
+		("thinkingmachines/Inkling-2-Small:peft:262144", 1_048_576),
+		("thinkingmachines/Inkling-2-Small", 1_048_576),
 	] {
 		let pricing = provider.get_model_pricing(model).unwrap();
 		assert_eq!(pricing.input_price_per_1m, 0.30, "{model}");
@@ -155,8 +155,8 @@ fn test_pricing_ordering() {
 
 	// Inkling-2-Mini must not be captured by the Inkling pattern either
 	for (model, context) in [
-		("thinkingmachines/Inkling-2-Mini:peft:262144", 262_144),
-		("thinkingmachines/Inkling-2-Mini", 65_536),
+		("thinkingmachines/Inkling-2-Mini:peft:262144", 1_048_576),
+		("thinkingmachines/Inkling-2-Mini", 1_048_576),
 	] {
 		let pricing = provider.get_model_pricing(model).unwrap();
 		assert_eq!(pricing.input_price_per_1m, 0.15, "{model}");
@@ -167,7 +167,32 @@ fn test_pricing_ordering() {
 
 	// `-base` suffix must not be captured by the instruct pattern
 	let base_suffix = provider.get_model_pricing("Qwen/Qwen3.5-9B-Base").unwrap();
-	assert_eq!(base_suffix.input_price_per_1m, 0.66);
+	assert_eq!(base_suffix.input_price_per_1m, 0.30);
+
+	// The free id wins over the paid Inkling 2 Mini ids
+	let free = provider
+		.get_model_pricing("thinkingmachines/Inkling-2-Mini:peft:65536:free")
+		.unwrap();
+	assert_eq!(free.input_price_per_1m, 0.0);
+	assert_eq!(free.output_price_per_1m, 0.0);
+	assert_eq!(
+		provider.get_max_input_tokens("thinkingmachines/Inkling-2-Mini:peft:65536:free"),
+		65_536
+	);
+
+	// Kimi K3.1 Pro (2026-12-05 models page)
+	let kimi = provider
+		.get_model_pricing("moonshotai/Kimi-K3.1-Pro:peft:262144")
+		.unwrap();
+	assert_eq!(kimi.input_price_per_1m, 6.00);
+	assert_eq!(kimi.output_price_per_1m, 25.00);
+	assert_eq!(kimi.cache_read_price_per_1m, 1.20);
+
+	// Retired from the models page
+	assert!(provider.get_model_pricing("deepseek-ai/DeepSeek-V3.1").is_none());
+	assert!(provider
+		.get_model_pricing("nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16")
+		.is_none());
 
 	// Unknown checkpoint paths carry no pricing
 	assert!(provider

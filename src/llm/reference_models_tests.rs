@@ -603,7 +603,7 @@ fn september_2026_additions_resolve() {
 		("inclusionai/ling-3.0-tiny", 0.015, 0.045),
 		("inclusionai/ling-3.0-flash", 0.021, 0.063),
 		("inclusionai/ling-3.0-flash-fin", 0.06, 0.18),
-		("inclusionai/ling-3.1-flash", 0.075, 0.225),
+		("inclusionai/ling-3.1-flash", 0.30, 0.90),
 		("reflection/beam-1.0-501b-a23b", 0.30, 1.00),
 		("elorian/glimpse", 0.60, 3.00),
 		("minimax/minimax-m3.1-flash", 0.15, 0.60),
@@ -642,8 +642,8 @@ fn specific_patterns_win_over_the_broader_rows_they_extend() {
 		("qwen3.5-omni-flash", "qwen-3.5-omni-flash", 0.40, 2.20),
 		("qwen3.5-omni-plus", "qwen-3.5-omni-plus", 1.40, 8.30),
 		("hy4-preview", "hy4-preview", 0.834, 2.501),
-		("hy4-flash", "hy4-flash", 0.04375, 0.175625),
-		("hy4", "hy4", 0.417, 1.2505),
+		("hy4-flash", "hy4-flash", 0.07, 0.281),
+		("hy4", "hy4", 0.834, 2.501),
 	] {
 		let props = get_reference_model_properties(model)
 			.unwrap_or_else(|| panic!("{model} must resolve to a reference entry"));
@@ -680,12 +680,12 @@ fn november_2026_additions_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"tencent/hy4",
 			caps(true, false, true, 1_048_576),
-			pricing(0.417, 1.2505, 0.417, 0.021),
+			pricing(0.834, 2.501, 0.834, 0.042),
 		),
 		(
 			"tencent/hy4-flash",
 			caps(true, false, true, 1_048_576),
-			pricing(0.04375, 0.175625, 0.04375, 0.001875),
+			pricing(0.07, 0.281, 0.07, 0.003),
 		),
 		(
 			"nex-agi/nex-n2.6",
@@ -705,7 +705,7 @@ fn november_2026_additions_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"ricursiveai/ripple-65b-preview",
 			caps(false, false, true, 1_048_576),
-			pricing(0.10, 0.30, 0.10, 0.025),
+			pricing(0.20, 0.60, 0.20, 0.02),
 		),
 		(
 			"motif-technologies/motif-3",
@@ -909,9 +909,9 @@ fn late_september_2026_additions_resolve() {
 		("openai/gpt-chat-latest", 5.00, 30.00),
 		// Variants that fell through to their cheaper base row.
 		("qwen/qwen3.8-max-prime", 4.00, 12.00),
-		("z-ai/glm-5.3-prime", 2.80, 8.80),
+		("z-ai/glm-5.3-prime", 1.68, 5.28),
 		("z-ai/glm-5.3-flashx", 0.37, 1.25),
-		("inclusionai/ling-3.0-flash-vl", 0.021, 0.0616),
+		("inclusionai/ling-3.0-flash-vl", 0.06, 0.18),
 		("mistralai/mistral-medium-3-5", 1.50, 7.50),
 		("unbiased/pareto-26.10-preview", 0.80, 3.20),
 	] {
@@ -990,11 +990,168 @@ fn late_september_2026_additions_resolve() {
 #[test]
 fn mistral_large_4_resolves_to_its_own_row() {
 	let pricing = get_reference_pricing("mistral-large-4:cloud").unwrap();
-	assert_eq!(pricing.input_price_per_1m, 1.36);
-	assert_eq!(pricing.output_price_per_1m, 4.18);
+	assert_eq!(pricing.input_price_per_1m, 0.70);
+	assert_eq!(pricing.output_price_per_1m, 2.10);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.07);
 	let caps = get_reference_capabilities("mistral-large-4:cloud").unwrap();
 	assert!(caps.vision);
 	assert_eq!(caps.max_input_tokens, 1_000_000);
+
+	// OpenRouter's id spells the version with a trailing `-0`.
+	let props = get_reference_model_properties("mistralai/mistral-large-4-0").unwrap();
+	assert_eq!(props.pricing_pattern, Some("mistral-large-4"));
+}
+
+/// OpenAI's launch promo on GPT-5.6 Sol ended; the bare alias follows it.
+#[test]
+fn gpt_5_6_sol_reference_uses_standard_rates() {
+	for model in ["gpt-5.6-sol", "gpt-5.6"] {
+		assert_same_pricing(
+			get_reference_pricing(model).unwrap(),
+			pricing(5.00, 30.00, 6.25, 0.50).unwrap(),
+		);
+	}
+}
+
+/// December 5, 2026 additions: OpenAI vertical models, OpenRouter ~ aliases and
+/// catalog models. Variants must beat the base rows they extend.
+#[test]
+fn december_5_2026_additions_resolve_with_documented_capabilities_and_pricing() {
+	let gpt = caps(true, false, true, 1_050_000);
+	for (model, pattern, capabilities, pricing) in [
+		(
+			"openai/gpt-6-cyber",
+			"gpt-6-cyber",
+			gpt,
+			pricing(20.00, 100.00, 25.00, 2.00),
+		),
+		(
+			"openai/gpt-6-rosalind",
+			"gpt-6-rosalind",
+			gpt,
+			pricing(10.00, 50.00, 12.50, 1.00),
+		),
+		(
+			"openai/gpt-6.2-astra-law",
+			"gpt-6.2-astra-law",
+			gpt,
+			pricing(8.00, 40.00, 10.00, 0.40),
+		),
+		(
+			"openai/gpt-6-astra-law",
+			"gpt-6-astra-law",
+			gpt,
+			pricing(10.00, 50.00, 10.00, 1.00),
+		),
+		(
+			"openai/gpt-6.2-astra-healthcare",
+			"gpt-6.2-astra-healthcare",
+			gpt,
+			pricing(8.00, 40.00, 10.00, 0.40),
+		),
+		(
+			"openai/gpt-6.2-sol-healthcare",
+			"gpt-6.2-sol-healthcare",
+			gpt,
+			pricing(2.00, 10.00, 2.50, 0.10),
+		),
+		(
+			"openai/gpt-6-astra-healthcare",
+			"gpt-6-astra-healthcare",
+			gpt,
+			pricing(10.00, 50.00, 10.00, 1.00),
+		),
+		(
+			"openai/gpt-6.1-sol-healthcare",
+			"gpt-6.1-sol-healthcare",
+			gpt,
+			pricing(2.00, 10.00, 2.00, 0.10),
+		),
+		(
+			"~openai/gpt-astra-latest",
+			"gpt-astra-latest",
+			gpt,
+			pricing(8.00, 40.00, 10.00, 0.40),
+		),
+		(
+			"~openai/gpt-sol-latest",
+			"gpt-sol-latest",
+			gpt,
+			pricing(2.00, 10.00, 2.50, 0.10),
+		),
+		(
+			"~openai/gpt-terra-latest",
+			"gpt-terra-latest",
+			gpt,
+			pricing(1.00, 5.00, 1.25, 0.05),
+		),
+		(
+			"~openai/gpt-luna-latest",
+			"gpt-luna-latest",
+			gpt,
+			pricing(0.10, 0.50, 0.125, 0.01),
+		),
+		(
+			"~deepseek/deepseek-pro-latest",
+			"deepseek-pro-latest",
+			caps(false, false, true, 1_048_576),
+			pricing(0.1307, 4.40, 0.1307, 0.13),
+		),
+		(
+			"deepseek/deepseek-v4.1-flash-1017",
+			"deepseek-v4.1-flash-1017",
+			caps(true, false, true, 1_048_576),
+			pricing(0.02, 0.20, 0.02, 0.001),
+		),
+		(
+			"qwen/qwen4-35b-a3b",
+			"qwen4-35b-a3b",
+			caps(true, false, true, 1_048_576),
+			pricing(0.06, 0.36, 0.06, 0.003),
+		),
+		(
+			"qwen-flash-character",
+			"qwen-flash-character",
+			caps(false, false, false, 32_768),
+			pricing(0.05, 0.40, 0.05, 0.01),
+		),
+		(
+			"particle-ai/particle-1",
+			"particle-1",
+			caps(true, false, true, 1_048_576),
+			pricing(0.07, 0.50, 0.07, 0.03),
+		),
+		(
+			"prism-ml/ternary-bonsai-2-9b",
+			"ternary-bonsai-2-9b",
+			caps(true, false, true, 262_144),
+			pricing(0.08, 0.13, 0.08, 0.04),
+		),
+		(
+			"scaledown/summarize",
+			"scaledown/summarize",
+			caps(true, false, false, 1_000_000),
+			pricing(0.04, 0.00, 0.04, 0.04),
+		),
+		(
+			"scaledown/extract",
+			"scaledown/extract",
+			caps(true, false, false, 1_000_000),
+			pricing(0.04, 0.00, 0.04, 0.04),
+		),
+		(
+			"meituan/longcat-2.5",
+			"longcat-2.5",
+			caps(true, false, false, 1_000_000),
+			pricing(0.30, 1.20, 0.30, 0.006),
+		),
+	] {
+		let props = get_reference_model_properties(model).unwrap_or_else(|| panic!("{model} must resolve"));
+		assert_eq!(props.pricing_pattern, Some(pattern), "{model}");
+		assert_eq!(props.capability_pattern, Some(pattern), "{model}");
+		assert_same_capabilities(props.capabilities.unwrap(), capabilities.unwrap());
+		assert_same_pricing(props.pricing.unwrap(), pricing.unwrap());
+	}
 }
 #[test]
 fn openai_chat_latest_reference_matches_native_and_host_alias() {
@@ -1050,36 +1207,6 @@ fn openai_rosalind_reference_has_verified_pricing_only() {
 		let cost =
 			crate::llm::reference_pricing::calculate_reference_cost(model, 1_000_000, 1_000_000, 1_000_000).unwrap();
 		assert_eq!(cost, 30.50);
-	}
-}
-
-#[test]
-fn openai_chat_snapshots_reference_matches_native() {
-	use crate::llm::providers::{NvidiaProvider, OpenAiProvider};
-	use crate::llm::traits::AiProvider;
-
-	let native = OpenAiProvider::new();
-	let proxy = NvidiaProvider::new();
-	for model in [
-		"gpt-5.3-chat-latest",
-		"gpt-5.2-chat-latest",
-		"gpt-5.1-chat-latest",
-		"gpt-5-chat-latest",
-	] {
-		let capabilities = crate::llm::reference_capabilities::get_reference_capabilities(model)
-			.expect("Chat snapshots must have reference capabilities");
-		assert!(capabilities.vision, "{model}");
-		assert_eq!(capabilities.max_input_tokens, 128_000, "{model}");
-		assert_eq!(capabilities.vision, native.supports_vision(model), "{model}");
-		assert_eq!(
-			proxy.get_max_input_tokens(model),
-			native.get_max_input_tokens(model),
-			"{model}"
-		);
-		assert_same_pricing(
-			proxy.get_model_pricing(model).unwrap(),
-			native.get_model_pricing(model).unwrap(),
-		);
 	}
 }
 

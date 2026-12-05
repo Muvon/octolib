@@ -28,8 +28,7 @@
 //! **Supported Models:**
 //! - MiniMax-M4: Multimodal reasoning, 1M context ($0.80/$3.10 per 1M input/output tokens)
 //! - MiniMax-M3: Frontier coding, 1M context, natively multimodal ($0.6/$2.4 per 1M tokens)
-//! - MiniMax-M2.1: Powerful multi-language programming capabilities ($0.3/$1.2 per 1M tokens)
-//! - MiniMax-M2: Agentic capabilities, advanced reasoning ($0.3/$1.2 per 1M tokens)
+//! - MiniMax-M3.1-Flash: Low-cost multimodal reasoning, 1M context ($0.15/$0.60 per 1M tokens)
 //!
 //! **Features:**
 //! - Multimodal (M3): native image and video input
@@ -65,10 +64,8 @@ async fn main() -> anyhow::Result<()> {
 			eprintln!("   export MINIMAX_API_KEY=\"your-api-key-here\"");
 			eprintln!("\nSupported models:");
 			eprintln!("   - minimax:MiniMax-M4 (recommended - latest, multimodal)");
-			eprintln!("   - minimax:MiniMax-M2.5");
-			eprintln!("   - minimax:MiniMax-M2.5-highspeed (faster)");
-			eprintln!("   - minimax:MiniMax-M2.1");
-			eprintln!("   - minimax:MiniMax-M2");
+			eprintln!("   - minimax:MiniMax-M3");
+			eprintln!("   - minimax:MiniMax-M3.1-Flash (cheaper)");
 			std::process::exit(1);
 		}
 	}
@@ -184,7 +181,7 @@ async fn main() -> anyhow::Result<()> {
 	println!("\n✨ MiniMax example completed successfully!");
 	println!("\n💡 Tips:");
 	println!("   - MiniMax shows thinking process in [Thinking] blocks");
-	println!("   - Use MiniMax-M2.5-highspeed for faster responses");
+	println!("   - Use MiniMax-M3.1-Flash for lower cost");
 	println!("   - Temperature must be in range (0.0, 1.0]");
 	println!("   - Supports prompt caching to reduce costs");
 	println!("   - 1M token context window for long conversations");

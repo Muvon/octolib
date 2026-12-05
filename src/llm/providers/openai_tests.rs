@@ -68,9 +68,7 @@ fn test_supports_model_gpt5() {
 	assert!(provider.supports_model("gpt-5.6-sol"));
 	assert!(provider.supports_model("gpt-5.6-terra"));
 	assert!(provider.supports_model("gpt-5.6-luna"));
-	assert!(provider.supports_model("gpt-5.2-codex"));
 	assert!(provider.supports_model("gpt-5.3-codex"));
-	assert!(provider.supports_model("gpt-5.2-chat-latest"));
 	assert!(provider.supports_model("gpt-5-search-api"));
 
 	// Specialized and alias models
@@ -82,10 +80,7 @@ fn test_supports_model_gpt5() {
 	// Other models should still be supported
 	assert!(provider.supports_model("gpt-4o"));
 	assert!(provider.supports_model("gpt-audio-mini"));
-	assert!(provider.supports_model("gpt-4"));
-	assert!(provider.supports_model("gpt-3.5-turbo"));
-	assert!(provider.supports_model("o1"));
-	assert!(provider.supports_model("o4-mini"));
+	assert!(provider.supports_model("o3"));
 
 	// Unsupported models
 	assert!(!provider.supports_model("claude-3"));
@@ -104,12 +99,11 @@ fn test_supports_model_case_insensitive() {
 	// Test uppercase
 	assert!(provider.supports_model("GPT-5"));
 	assert!(provider.supports_model("GPT-4O"));
-	assert!(provider.supports_model("GPT-4"));
+	assert!(provider.supports_model("O3"));
 	// Test mixed case
 	assert!(provider.supports_model("Gpt-5"));
 	assert!(provider.supports_model("gPT-4o"));
-	assert!(provider.supports_model("O1"));
-	assert!(provider.supports_model("o3-mini"));
+	assert!(provider.supports_model("O3-pro"));
 }
 
 #[test]
@@ -138,14 +132,7 @@ fn test_get_max_input_tokens_gpt5() {
 	assert_eq!(provider.get_max_input_tokens("gpt-5-2025-08-07"), 400_000);
 	assert_eq!(provider.get_max_input_tokens("gpt-5-mini"), 400_000);
 	assert_eq!(provider.get_max_input_tokens("gpt-5-nano"), 400_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.2-codex"), 400_000);
 	assert_eq!(provider.get_max_input_tokens("gpt-5.3-codex"), 400_000);
-
-	// GPT-5.x chat-latest snapshots are 128K
-	assert_eq!(provider.get_max_input_tokens("gpt-5.3-chat-latest"), 128_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.2-chat-latest"), 128_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.1-chat-latest"), 128_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5-chat-latest"), 128_000);
 
 	// Specialized and alias models
 	assert_eq!(provider.get_max_input_tokens("chat-latest"), 400_000);
@@ -155,21 +142,13 @@ fn test_get_max_input_tokens_gpt5() {
 	// GPT-4.1 family is 1,047,576
 	assert_eq!(provider.get_max_input_tokens("gpt-4.1"), 1_047_576);
 	assert_eq!(provider.get_max_input_tokens("gpt-4.1-mini"), 1_047_576);
-	assert_eq!(provider.get_max_input_tokens("gpt-4.1-nano"), 1_047_576);
-	assert_eq!(provider.get_max_input_tokens("gpt-4-turbo"), 128_000);
 
 	// O-series models are 200K
-	assert_eq!(provider.get_max_input_tokens("o1"), 200_000);
-	assert_eq!(provider.get_max_input_tokens("o1-pro"), 200_000);
 	assert_eq!(provider.get_max_input_tokens("o3"), 200_000);
-	assert_eq!(provider.get_max_input_tokens("o3-mini"), 200_000);
 	assert_eq!(provider.get_max_input_tokens("o3-pro"), 200_000);
-	assert_eq!(provider.get_max_input_tokens("o4-mini"), 200_000);
 
 	// Other models should maintain their existing limits
 	assert_eq!(provider.get_max_input_tokens("gpt-4o"), 128_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-4"), 8_192);
-	assert_eq!(provider.get_max_input_tokens("gpt-3.5-turbo"), 16_384);
 }
 
 #[test]
@@ -179,12 +158,8 @@ fn test_supports_vision() {
 	// Models that should support vision
 	assert!(provider.supports_vision("gpt-4o"));
 	assert!(provider.supports_vision("gpt-4o-mini"));
-	assert!(provider.supports_vision("gpt-4o-2024-05-13"));
-	assert!(provider.supports_vision("gpt-4-turbo"));
-	assert!(provider.supports_vision("gpt-4-vision-preview"));
 	assert!(provider.supports_vision("gpt-4.1"));
 	assert!(provider.supports_vision("gpt-5-mini"));
-	assert!(provider.supports_vision("gpt-5.2-codex"));
 	assert!(provider.supports_vision("gpt-5.3-codex"));
 	assert!(provider.supports_vision("gpt-realtime"));
 	assert!(provider.supports_vision("chat-latest"));
@@ -869,20 +844,6 @@ fn test_messages_to_input_tool_result_then_user_after_cancel() {
 
 #[test]
 fn test_codex_pricing() {
-	// Test that codex models have pricing defined
-	let cost = calculate_cost("gpt-5-codex", 1000, 500);
-	assert!(cost.is_some());
-	let cost_value = cost.unwrap();
-	// Expected: (1000/1M * 1.25) + (500/1M * 10.0) = 0.00125 + 0.005 = 0.00625
-	assert!((cost_value - 0.00625).abs() < 0.0000001);
-
-	// Verify gpt-5.2-codex pricing path exists
-	let cost_52 = calculate_cost("gpt-5.2-codex", 1000, 500);
-	assert!(cost_52.is_some());
-	let cost_52_value = cost_52.unwrap();
-	// Expected: (1000/1M * 1.75) + (500/1M * 14.0) = 0.00175 + 0.007 = 0.00875
-	assert!((cost_52_value - 0.00875).abs() < 0.0000001);
-
 	// Verify gpt-5.3-codex pricing path exists
 	let cost_53 = calculate_cost("gpt-5.3-codex", 1000, 500);
 	assert!(cost_53.is_some());
@@ -891,9 +852,9 @@ fn test_codex_pricing() {
 }
 
 #[test]
-fn test_cache_pricing_for_gpt_5_2_codex() {
+fn test_cache_pricing_for_gpt_5_2() {
 	// (regular 1000 * 1.75 + cached 1000 * 0.175 + output 500 * 14) / 1M
-	let cost = calculate_cost_with_cache("gpt-5.2-codex", 1000, 0, 1000, 500).unwrap();
+	let cost = calculate_cost_with_cache("gpt-5.2", 1000, 0, 1000, 500).unwrap();
 	assert!((cost - 0.008925).abs() < 0.0000001);
 }
 
@@ -901,8 +862,8 @@ fn test_cache_pricing_for_gpt_5_2_codex() {
 fn test_gpt_5_6_pricing_and_alias() {
 	let provider = OpenAiProvider::new();
 	let cases = [
-		("gpt-5.6", 4.00, 20.00, 5.00, 0.40),
-		("gpt-5.6-sol", 4.00, 20.00, 5.00, 0.40),
+		("gpt-5.6", 5.00, 30.00, 6.25, 0.50),
+		("gpt-5.6-sol", 5.00, 30.00, 6.25, 0.50),
 		("gpt-5.6-terra", 2.00, 12.00, 2.50, 0.20),
 		("gpt-5.6-luna", 0.20, 1.20, 0.25, 0.02),
 	];
@@ -931,11 +892,8 @@ fn test_specialized_model_pricing() {
 		("gpt-rosalind-discovery", 5.00, 25.00, 5.00, 0.50),
 		("gpt-5-search-api", 1.25, 10.00, 1.25, 0.125),
 		// Daybreak aliases follow gpt-5.6-sol and gpt-5.6-cyber.
-		("gpt-daybreak-blue-latest", 4.00, 20.00, 5.00, 0.40),
+		("gpt-daybreak-blue-latest", 5.00, 30.00, 6.25, 0.50),
 		("gpt-daybreak-red-latest", 12.50, 75.00, 15.625, 1.25),
-		// `chat-latest` must not shadow the versioned chat snapshots.
-		("gpt-5.3-chat-latest", 1.75, 14.00, 1.75, 0.175),
-		("gpt-5-chat-latest", 1.25, 10.00, 1.25, 0.125),
 	];
 
 	for (model, input, output, cache_write, cache_read) in cases {
@@ -951,14 +909,7 @@ fn test_specialized_model_pricing() {
 fn test_o_series_pricing_specific_first() {
 	let provider = OpenAiProvider::new();
 	// Variant rows must win over their base name in the substring lookup.
-	let cases = [
-		("o1-pro", 150.00, 600.00, 150.00),
-		("o1", 15.00, 60.00, 7.50),
-		("o3-pro", 20.00, 80.00, 20.00),
-		("o3-mini", 1.10, 4.40, 0.55),
-		("o3", 2.00, 8.00, 0.50),
-		("o4-mini", 1.10, 4.40, 0.275),
-	];
+	let cases = [("o3-pro", 20.00, 80.00, 20.00), ("o3", 2.00, 8.00, 0.50)];
 
 	for (model, input, output, cache_read) in cases {
 		let pricing = provider.get_model_pricing(model).unwrap();
@@ -990,8 +941,8 @@ fn test_alias_capabilities_follow_underlying_model() {
 	// Long-context tier: sol and daybreak-blue are tiered; cyber and daybreak-red are not.
 	let sol = calculate_cost("gpt-5.6-sol", 300_000, 10_000).unwrap();
 	let blue = calculate_cost("gpt-daybreak-blue-latest", 300_000, 10_000).unwrap();
-	assert!((sol - 2.7).abs() < 0.0000001);
-	assert!((blue - 2.7).abs() < 0.0000001);
+	assert!((sol - 3.45).abs() < 0.0000001);
+	assert!((blue - 3.45).abs() < 0.0000001);
 	let cyber = calculate_cost("gpt-5.6-cyber", 300_000, 10_000).unwrap();
 	let red = calculate_cost("gpt-daybreak-red-latest", 300_000, 10_000).unwrap();
 	assert!((cyber - 4.5).abs() < 0.0000001);
@@ -1309,4 +1260,76 @@ fn cache_lifetime_is_the_documented_minimum_from_gpt_5_6_on() {
 	assert_eq!(provider.cache_lifetime("gpt-6-luna", false), minimum);
 	assert_eq!(provider.cache_lifetime("gpt-5.6-sol", true), minimum);
 	assert_eq!(provider.cache_lifetime("gpt-5.1", false), None);
+}
+
+#[test]
+fn gpt_5_6_sol_uses_standard_rates_after_promotion() {
+	// 100K input at $5.00 + 10K output at $30.00 per 1M
+	let cost = calculate_cost("gpt-5.6-sol", 100_000, 10_000).unwrap();
+	assert!((cost - 0.8).abs() < 0.0000001);
+}
+
+#[test]
+fn vertical_models_resolve_their_own_row_before_the_base_family() {
+	let position = |name: &str| PRICING.iter().position(|row| row.0 == name).unwrap();
+	for (vertical, base) in [
+		("gpt-6.2-astra-law", "gpt-6.2-astra"),
+		("gpt-6.2-astra-healthcare", "gpt-6.2-astra"),
+		("gpt-6.2-sol-healthcare", "gpt-6.2-sol"),
+		("gpt-6.1-sol-healthcare", "gpt-6.1-sol"),
+		("gpt-6-astra-law", "gpt-6-astra"),
+		("gpt-6-astra-healthcare", "gpt-6-astra"),
+	] {
+		assert!(position(vertical) < position(base), "{vertical} must precede {base}");
+	}
+
+	let provider = OpenAiProvider::new();
+	let cases = [
+		("gpt-6-cyber", 20.00, 100.00, 25.00, 2.00),
+		("gpt-6-rosalind", 10.00, 50.00, 12.50, 1.00),
+		("gpt-6.2-astra-law", 8.00, 40.00, 10.00, 0.40),
+		("gpt-6-astra-law", 10.00, 50.00, 10.00, 1.00),
+		("gpt-6.2-astra-healthcare", 8.00, 40.00, 10.00, 0.40),
+		("gpt-6.2-sol-healthcare", 2.00, 10.00, 2.50, 0.10),
+		("gpt-6-astra-healthcare", 10.00, 50.00, 10.00, 1.00),
+		("gpt-6.1-sol-healthcare", 2.00, 10.00, 2.00, 0.10),
+	];
+	for (model, input, output, cache_write, cache_read) in cases {
+		let pricing = provider.get_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, cache_write, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+		assert!(provider.supports_model(model), "{model}");
+		assert_eq!(provider.get_max_input_tokens(model), 1_050_000, "{model}");
+	}
+}
+
+#[test]
+fn gpt_6_cyber_long_context_doubles_input_and_raises_output_by_half() {
+	// 300K input at $40 + 10K output at $150 per 1M, above the 272K threshold
+	let long = calculate_cost("gpt-6-cyber", 300_000, 10_000).unwrap();
+	assert!((long - 13.5).abs() < 0.0000001);
+	// 100K input at $20 + 10K output at $100 per 1M
+	let short = calculate_cost("gpt-6-cyber", 100_000, 10_000).unwrap();
+	assert!((short - 3.0).abs() < 0.0000001);
+}
+
+#[test]
+fn shut_down_models_do_not_fall_through_to_a_shorter_row() {
+	let provider = OpenAiProvider::new();
+	for model in [
+		"gpt-4.1-nano",
+		"gpt-4.1-nano-2025-04-14",
+		"o3-mini",
+		"gpt-5.1-codex-mini",
+		"gpt-5-chat-latest",
+		"gpt-4o-2024-05-13",
+	] {
+		assert!(!provider.supports_model(model), "{model}");
+		assert!(provider.get_model_pricing(model).is_none(), "{model}");
+	}
+	for model in ["gpt-4.1", "o3", "gpt-5.1", "chat-latest", "gpt-4o"] {
+		assert!(provider.supports_model(model), "{model}");
+	}
 }

@@ -51,16 +51,8 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	// 0.60 / 2.40 / cache read 0.12 (tier applied in `calculate_cost_with_cache`).
 	// Cache writes are free (no cache-write column in official pricing).
 	("MiniMax-M3", 0.30, 1.20, 0.0, 0.06),
-	// MiniMax M2.7
-	("MiniMax-M2.7-highspeed", 0.60, 2.40, 0.375, 0.06),
-	("MiniMax-M2.7", 0.30, 1.20, 0.375, 0.06),
-	// Legacy models (still listed and priced on the official page)
-	("MiniMax-M2.5-highspeed", 0.60, 2.40, 0.375, 0.03),
-	("MiniMax-M2.5", 0.30, 1.20, 0.375, 0.03),
-	// highspeed must precede the base M2.1 entry (substring match, first wins)
-	("MiniMax-M2.1-highspeed", 0.60, 2.40, 0.375, 0.03),
-	("MiniMax-M2.1", 0.30, 1.20, 0.375, 0.03),
-	("MiniMax-M2", 0.30, 1.20, 0.375, 0.03),
+	// M2.x (M2, M2.1, M2.5, M2.7 and highspeed variants, M2-her) retired per
+	// https://platform.minimax.io/docs/faq/models.md (2026-12-05); rows removed.
 ];
 
 /// MiniMax M3: the permanent 50% discount applies only to ≤512k input tokens.
@@ -107,7 +99,7 @@ fn thinking_value(model: &str, effort: ReasoningEffort) -> Option<serde_json::Va
 /// With no effort requested nothing is sent: the API thinks by default. M4 and M3.1
 /// Flash take `reasoning_effort` (`none` is a 400 there, so it runs at
 /// `low`); M3 takes `thinking: {"type": "disabled"}` to skip thinking and its
-/// `adaptive` default otherwise; M2.x takes neither knob.
+/// `adaptive` default otherwise.
 pub(crate) fn openai_thinking(model: &str, effort: Option<ReasoningEffort>, request: &mut Value) {
 	let Some(effort) = effort else {
 		return;
@@ -353,8 +345,6 @@ impl AiProvider for MinimaxProvider {
 		// Anthropic API model table (M4 verified 2026-12-04)
 		if is_multimodal(model) {
 			1_000_000 // 1M context window
-		} else if normalize_model_name(model).contains("minimax-m2") {
-			204_800 // M2, M2.1, M2.5, M2.7 and their highspeed variants
 		} else {
 			128_000 // Default fallback
 		}

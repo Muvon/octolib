@@ -69,6 +69,10 @@ const PRICING: &[PricingTuple] = &[
 	// AWS model-card-amazon-ergo-1-0 (2026-12-04): cross-region only.
 	("global.amazon.ergo-1.0", 1.00, 3.00, 1.25, 0.03),
 	("us.amazon.ergo-1.0", 1.10, 3.30, 1.375, 0.033),
+	// Kimi K3.1 Pro Highspeed: Bedrock model card (2026-12-05), ID `moonshotai.kimi-k3.1`;
+	// cache write is the 30-minute rate. Must precede the kimi-k3 rows, which it contains.
+	("global.moonshotai.kimi-k3.1", 4.00, 20.00, 5.00, 0.20),
+	("moonshotai.kimi-k3.1", 4.40, 22.00, 5.50, 0.22),
 	("global.moonshotai.kimi-k3", 3.00, 15.00, 3.75, 0.30),
 	("moonshotai.kimi-k3", 3.30, 16.50, 4.125, 0.33),
 	("global.xai.grok-4.7", 2.00, 6.00, 2.00, 0.50),
@@ -96,6 +100,11 @@ const PRICING: &[PricingTuple] = &[
 	("google.gemma-4-31b", 0.14, 0.40, 0.14, 0.14),
 	("google.gemma-4-26b-a4b", 0.13, 0.40, 0.13, 0.13),
 	("google.gemma-4-e2b", 0.04, 0.08, 0.04, 0.04),
+	// Gemma 3 on-demand US East/West rates (aws.amazon.com/bedrock/pricing, 2026-12-05);
+	// no prompt caching. They differ from the maker's reference rows.
+	("google.gemma-3-27b-it", 0.23, 0.38, 0.23, 0.23),
+	("google.gemma-3-12b-it", 0.09, 0.29, 0.09, 0.09),
+	("google.gemma-3-4b-it", 0.04, 0.08, 0.04, 0.04),
 ];
 
 const QWEN3_235B_PATTERN: &str = "qwen.qwen3-235b-a22b-2507";

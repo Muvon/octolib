@@ -650,7 +650,7 @@ use octolib::{ProviderFactory, ChatCompletionParams, Message, ThinkingBlock};
 
 async fn thinking_example() -> anyhow::Result<()> {
     // Thinking-capable models: MiniMax, OpenAI o-series, Moonshot (K3), Z.ai (GLM hybrid thinking), xAI
-    let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M2")?;
+    let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M3")?;
 
     let messages = vec![
         Message::user("Solve this complex math problem step by step"),

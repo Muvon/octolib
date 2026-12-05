@@ -33,7 +33,7 @@ fn test_capabilities() {
 	let provider = WebWrightProvider::new();
 	assert_eq!(provider.name(), "webwright");
 	assert!(provider.supports_caching("wren-r1"));
-	assert!(!provider.supports_vision("wren-r1"));
+	assert!(provider.supports_vision("wren-r1"));
 	assert!(!provider.supports_video("wren-r1"));
 	assert!(!provider.supports_structured_output("wren-r1"));
 	assert!(!provider.supports_required_tool_choice("wren-r1"));

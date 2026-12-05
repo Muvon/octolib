@@ -67,6 +67,8 @@ const PRICING: &[PricingTuple] = &[
 	// Feather Developer /v1/models (2026-12-04); no cached rate listed.
 	("RadixArk/DaisyRose-27B", 0.40, 3.00, 0.40, 0.40),
 	("Amazon-FMR/Ergo", 1.00, 3.00, 1.00, 1.00),
+	// /v1/models (2026-12-05) lists no cached rate for these rows.
+	("deepseek-ai/DeepSeek-V4.1-Flash-1017", 0.225, 0.90, 0.225, 0.225),
 	("deepseek-ai/DeepSeek-V4.1-Flash", 0.30, 1.20, 0.30, 0.03),
 	("deepseek-ai/DeepSeek-V4-Flash-0731", 0.14, 0.28, 0.14, 0.03),
 	("deepseek-ai/DeepSeek-V4-Flash", 0.14, 0.28, 0.14, 0.03),
@@ -80,15 +82,16 @@ const PRICING: &[PricingTuple] = &[
 	("zai-org/GLM-5", 0.95, 3.15, 0.95, 0.19),
 	("zai-org/GLM-4.7-Flash", 0.0653, 0.40, 0.0653, 0.0131),
 	("zai-org/GLM-4.7", 0.55, 2.20, 0.55, 0.11),
-	// Pricing doc lists 3.00/15.00 while the model page still lists 2.00/10.00.
+	// Kimi-K3.1-Pro: the pricing doc lists 3.00/15.00 while the model page still lists 2.00/10.00.
 	("moonshotai/Kimi-K3.1-Pro", 2.00, 10.00, 2.00, 2.00),
-	("moonshotai/Kimi-K3", 2.00, 10.00, 2.00, 0.30),
+	("moonshotai/Kimi-K3", 3.00, 15.00, 3.00, 0.30),
 	("moonshotai/Kimi-K2.7-Code", 0.80, 3.40, 0.80, 0.154),
 	("moonshotai/Kimi-K2.6", 0.80, 3.40, 0.80, 0.154),
 	("moonshotai/Kimi-K2.5", 0.80, 3.40, 0.80, 0.154),
 	("MiniMaxAI/MiniMax-M3.1-Flash", 0.15, 0.60, 0.15, 0.15),
 	("MiniMaxAI/MiniMax-M3", 0.55, 2.20, 0.55, 0.06),
 	("MiniMaxAI/MiniMax-M2.7", 0.30, 1.20, 0.30, 0.06),
+	("Qwen/Qwen4-35B-A3B", 0.06, 0.36, 0.06, 0.06),
 	("Qwen/Qwen3.8-2.4T-A95B", 1.00, 4.00, 1.00, 1.00),
 	("Qwen/Qwen3.8-Flash-Next", 0.15, 0.50, 0.15, 0.03),
 	("Qwen/Qwen3.8-27B", 0.40, 3.00, 0.40, 0.15),
@@ -167,7 +170,7 @@ impl AiProvider for FeatherlessProvider {
 		// Context advertised by this host, not the maker's full window.
 		match model.to_ascii_lowercase().as_str() {
 			"radixark/daisyrose-27b" => 32_768,
-			"minimaxai/minimax-m3.1-flash" => 1_048_576,
+			"minimaxai/minimax-m3.1-flash" | "qwen/qwen4-35b-a3b" => 1_048_576,
 			"amazon-fmr/ergo"
 			| "tencent/hy4"
 			| "tencent/hy4-flash"

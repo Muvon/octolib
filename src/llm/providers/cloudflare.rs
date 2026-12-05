@@ -293,6 +293,11 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 		0.497,
 	),
 	("@cf/deepseek-ai/deepseek-v4-flash-0731", 0.440, 1.320, 0.440, 0.014),
+	// Rows below: pricing page and model pages, checked 2026-12-05.
+	("@cf/deepseek-ai/deepseek-v4.1-flash-1017", 0.300, 1.200, 0.300, 0.006),
+	("@cf/thinkingmachines/inkling-2-small", 0.300, 1.000, 0.300, 0.100),
+	// No cached rate is listed.
+	("@cf/daily-co/phonellm-mini-alpha-2", 0.060, 0.240, 0.060, 0.060),
 	("@cf/deepseek-ai/deepseek-v4-pro-0813", 1.320, 3.960, 1.320, 0.044),
 	("@cf/mistral/mistral-7b-instruct-v0.1", 0.110, 0.190, 0.110, 0.110),
 	(
@@ -346,6 +351,10 @@ const MODELS: &[ModelFacts] = &[
 		false,
 	),
 	("@cf/deepseek-ai/deepseek-v4-flash-0731", 1_048_576, false, true, true),
+	("@cf/deepseek-ai/deepseek-v4.1-flash-1017", 1_048_576, true, true, true),
+	("@cf/thinkingmachines/inkling-2-small", 1_048_576, true, true, true),
+	// Its page lists no reasoning_effort, so it is not marked OpenAI-shaped.
+	("@cf/daily-co/phonellm-mini-alpha-2", 262_140, false, true, false),
 	("@cf/deepseek-ai/deepseek-v4-pro-0813", 1_048_576, false, true, true),
 	(
 		"@cf/mistralai/mistral-small-3.1-24b-instruct",

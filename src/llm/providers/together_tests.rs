@@ -44,31 +44,10 @@ fn only_live_verified_models_enforce_a_response_schema() {
 fn current_serverless_pricing_uses_together_rates() {
 	let provider = TogetherProvider::new();
 
-	let qwen = provider.get_model_pricing("Qwen/Qwen3.8-2.4T-A95B").unwrap();
-	assert_eq!(qwen.input_price_per_1m, 2.00);
-	assert_eq!(qwen.cache_read_price_per_1m, 0.25);
-	assert_eq!(qwen.output_price_per_1m, 6.00);
-
 	let qwen_max = provider.get_model_pricing("Qwen/Qwen3.7-Max").unwrap();
-	assert_eq!(qwen_max.input_price_per_1m, 1.50);
-	assert_eq!(qwen_max.cache_read_price_per_1m, 0.30);
-	assert_eq!(qwen_max.output_price_per_1m, 4.50);
-
-	let deepseek = provider
-		.get_model_pricing("deepseek-ai/DeepSeek-V4-Flash-0731")
-		.unwrap();
-	assert_eq!(deepseek.input_price_per_1m, 0.14);
-	assert_eq!(deepseek.cache_read_price_per_1m, 0.03);
-	assert_eq!(deepseek.output_price_per_1m, 0.28);
-	assert_eq!(
-		provider.get_max_input_tokens("deepseek-ai/DeepSeek-V4-Flash-0731"),
-		1_000_000
-	);
-
-	let gemma = provider.get_model_pricing("google/gemma-4-31B-it").unwrap();
-	assert_eq!(gemma.input_price_per_1m, 0.39);
-	assert_eq!(gemma.output_price_per_1m, 0.97);
-	assert_eq!(provider.get_max_input_tokens("google/gemma-4-31B-it"), 262_144);
+	assert_eq!(qwen_max.input_price_per_1m, 2.50);
+	assert_eq!(qwen_max.cache_read_price_per_1m, 0.50);
+	assert_eq!(qwen_max.output_price_per_1m, 7.50);
 }
 
 #[test]
@@ -88,8 +67,8 @@ fn newly_listed_serverless_models_use_together_rates() {
 	assert_eq!(provider.get_max_input_tokens("zai-org/GLM-5.3-Flash"), 1_048_575);
 
 	let qwen_flash = provider.get_model_pricing("Qwen/Qwen3.8-Flash").unwrap();
-	assert_eq!(qwen_flash.input_price_per_1m, 0.09);
-	assert_eq!(qwen_flash.output_price_per_1m, 0.28);
+	assert_eq!(qwen_flash.input_price_per_1m, 0.15);
+	assert_eq!(qwen_flash.output_price_per_1m, 0.47);
 	assert_eq!(provider.get_max_input_tokens("Qwen/Qwen3.8-Flash"), 1_000_000);
 
 	let deepseek = provider.get_model_pricing("deepseek-ai/DeepSeek-V4.1-Flash").unwrap();
@@ -110,16 +89,6 @@ fn newly_listed_serverless_models_use_together_rates() {
 	assert_eq!(qwen_9b.input_price_per_1m, 0.17);
 	assert_eq!(qwen_9b.output_price_per_1m, 0.25);
 	assert_eq!(provider.get_max_input_tokens("Qwen/Qwen3.5-9B"), 262_144);
-
-	let llama = provider
-		.get_model_pricing("meta-llama/Llama-3.3-70B-Instruct-Turbo")
-		.unwrap();
-	assert_eq!(llama.input_price_per_1m, 1.04);
-	assert_eq!(llama.output_price_per_1m, 1.04);
-	assert_eq!(
-		provider.get_max_input_tokens("meta-llama/Llama-3.3-70B-Instruct-Turbo"),
-		131_072
-	);
 
 	let muse = provider.get_model_pricing("meta-models/Muse-Glimmer-30B").unwrap();
 	assert_eq!(muse.input_price_per_1m, 0.35);
@@ -146,6 +115,43 @@ fn deepseek_v4_1_flash_1017_snapshot_uses_together_rates() {
 	assert_eq!(
 		provider.get_max_input_tokens("deepseek-ai/DeepSeek-V4.1-Flash-1017"),
 		1_000_000
+	);
+}
+
+#[test]
+fn deepseek_v4_1_flash_1017_fast_costs_more_than_the_standard_snapshot() {
+	let provider = TogetherProvider::new();
+	// https://www.together.ai/pricing (2026-12-05)
+	let pricing = provider
+		.get_model_pricing("deepseek-ai/DeepSeek-V4.1-Flash-1017-fast")
+		.unwrap();
+	assert_eq!(pricing.input_price_per_1m, 0.60);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.012);
+	assert_eq!(pricing.output_price_per_1m, 2.40);
+}
+
+#[test]
+fn kimi_k3_1_pro_is_priced_below_kimi_k3() {
+	let provider = TogetherProvider::new();
+	// https://www.together.ai/pricing (2026-12-05)
+	let pricing = provider.get_model_pricing("moonshotai/Kimi-K3.1-Pro").unwrap();
+	assert_eq!(pricing.input_price_per_1m, 2.00);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.20);
+	assert_eq!(pricing.output_price_per_1m, 10.00);
+	assert_eq!(provider.get_max_input_tokens("moonshotai/Kimi-K3.1-Pro"), 1_048_576);
+}
+
+#[test]
+fn inkling_2_small_is_priced_below_inkling() {
+	let provider = TogetherProvider::new();
+	// https://www.together.ai/pricing (2026-12-05)
+	let pricing = provider.get_model_pricing("thinkingmachines/Inkling-2-Small").unwrap();
+	assert_eq!(pricing.input_price_per_1m, 0.30);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.03);
+	assert_eq!(pricing.output_price_per_1m, 1.00);
+	assert_eq!(
+		provider.get_max_input_tokens("thinkingmachines/Inkling-2-Small"),
+		1_048_576
 	);
 }
 
@@ -183,8 +189,9 @@ fn october_changelog_models_use_together_rates() {
 	);
 
 	let beam = provider.get_model_pricing("reflection/Beam-1.0-501B-A23B").unwrap();
-	assert_eq!(beam.input_price_per_1m, 0.30);
-	assert_eq!(beam.output_price_per_1m, 1.00);
+	assert_eq!(beam.input_price_per_1m, 0.40);
+	assert_eq!(beam.cache_read_price_per_1m, 0.04);
+	assert_eq!(beam.output_price_per_1m, 1.20);
 	assert_eq!(
 		provider.get_max_input_tokens("reflection/Beam-1.0-501B-A23B"),
 		1_048_576
@@ -335,10 +342,10 @@ fn effort_levels_follow_each_model_ladder() {
 
 #[test]
 fn test_together_model_pricing_known_and_unknown() {
-	let priced = together_model_pricing("Qwen/Qwen3.8-2.4T-A95B").unwrap();
-	assert!((priced.input_price_per_1m - 2.00).abs() < 1e-9);
-	assert!((priced.output_price_per_1m - 6.00).abs() < 1e-9);
-	assert!((priced.cache_read_price_per_1m - 0.25).abs() < 1e-9);
+	let priced = together_model_pricing("Qwen/Qwen3.7-Max").unwrap();
+	assert!((priced.input_price_per_1m - 2.50).abs() < 1e-9);
+	assert!((priced.output_price_per_1m - 7.50).abs() < 1e-9);
+	assert!((priced.cache_read_price_per_1m - 0.50).abs() < 1e-9);
 	// Free model prices at zero.
 	let free = together_model_pricing("Prism-ML/Ternary-Bonsai-27B").unwrap();
 	assert_eq!(free.input_price_per_1m, 0.0);
@@ -352,7 +359,10 @@ fn test_together_model_context_families() {
 	assert_eq!(together_model_context("MiniMaxAI/MiniMax-M3"), Some(524_288));
 	assert_eq!(together_model_context("moonshotai/kimi-k3"), Some(1_048_576));
 	assert_eq!(together_model_context("zai-org/glm-5.3"), Some(1_048_575));
-	assert_eq!(together_model_context("google/gemma-4-31b-it"), Some(262_144));
+	assert_eq!(
+		together_model_context("thinkingmachines/inkling-2-small"),
+		Some(1_048_576)
+	);
 	assert_eq!(together_model_context("qwen/qwen3.8-flash"), Some(1_000_000));
 	assert_eq!(together_model_context("openai/gpt-oss-120b"), Some(131_072));
 	assert_eq!(together_model_context("totally/unknown"), None);

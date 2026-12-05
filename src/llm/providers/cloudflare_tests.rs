@@ -61,6 +61,41 @@ fn current_workers_ai_models_use_cloudflare_prices() {
 }
 
 #[test]
+fn december_workers_ai_models_resolve_their_own_rows() {
+	let provider = CloudflareWorkersAiProvider::new();
+
+	// https://developers.cloudflare.com/workers-ai/platform/pricing/ (2026-12-05)
+	let flash = provider
+		.get_model_pricing("@cf/deepseek-ai/deepseek-v4.1-flash-1017")
+		.unwrap();
+	assert_eq!(flash.input_price_per_1m, 0.300);
+	assert_eq!(flash.cache_read_price_per_1m, 0.006);
+	assert_eq!(flash.output_price_per_1m, 1.200);
+	assert_eq!(
+		provider.get_max_input_tokens("@cf/deepseek-ai/deepseek-v4.1-flash-1017"),
+		1_048_576
+	);
+
+	let inkling = provider
+		.get_model_pricing("@cf/thinkingmachines/inkling-2-small")
+		.unwrap();
+	assert_eq!(inkling.input_price_per_1m, 0.300);
+	assert_eq!(inkling.cache_read_price_per_1m, 0.100);
+	assert_eq!(inkling.output_price_per_1m, 1.000);
+	assert!(provider.supports_vision("@cf/thinkingmachines/inkling-2-small"));
+
+	let phone = provider
+		.get_model_pricing("@cf/daily-co/phonellm-mini-alpha-2")
+		.unwrap();
+	assert_eq!(phone.input_price_per_1m, 0.060);
+	assert_eq!(phone.output_price_per_1m, 0.240);
+	assert_eq!(
+		provider.get_max_input_tokens("@cf/daily-co/phonellm-mini-alpha-2"),
+		262_140
+	);
+}
+
+#[test]
 fn legacy_models_use_cloudflare_prices_with_longest_id_first() {
 	let provider = CloudflareWorkersAiProvider::new();
 

@@ -21,7 +21,7 @@ use crate::llm::types::{
 	ChatCompletionParams, FunctionDefinition, ImageData, Message, ProviderExchange, ProviderResponse, ReasoningEffort,
 	StructuredOutputRequest, ThinkingBlock, TokenUsage, ToolCall, VideoData,
 };
-use crate::llm::utils::{get_model_pricing, is_model_in_pricing_table, normalize_model_name, PricingTuple};
+use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -30,12 +30,25 @@ use std::env;
 const FREEFORM_GRAMMAR: &str = "start: plain_source\nplain_source: SOURCE\nSOURCE: /[\\s\\S]+/\n";
 
 /// OpenAI pricing constants (per 1M tokens in USD)
-/// Source: https://developers.openai.com/api/docs/pricing (verified Sep 22, 2026)
+/// Source: https://developers.openai.com/api/docs/pricing (verified Dec 5, 2026)
 /// Format: (model, input, output, cache_write, cache_read)
 /// Note: For models without caching, cache_write = input and cache_read = input
 pub(crate) const PRICING: &[PricingTuple] = &[
 	// GPT-6 family. Cache writes cost 1.25x uncached input; cache reads 0.1x
 	// (0.05x for the gpt-6.1 and gpt-6.2 models).
+	// Trusted-access and vertical models verified Dec 5, 2026 against the official
+	// pricing page above. Law, Healthcare and Rosalind rates are promotional "at least
+	// through December 31, 2026". The page lists no cache-write rate for gpt-6-astra-law,
+	// gpt-6-astra-healthcare and gpt-6.1-sol-healthcare, so cache_write = input there.
+	// Each vertical row sits above the base row it contains as a substring.
+	("gpt-6-cyber", 20.00, 100.00, 25.00, 2.00),
+	("gpt-6-rosalind", 10.00, 50.00, 12.50, 1.00),
+	("gpt-6.2-astra-law", 8.00, 40.00, 10.00, 0.40),
+	("gpt-6.2-astra-healthcare", 8.00, 40.00, 10.00, 0.40),
+	("gpt-6.2-sol-healthcare", 2.00, 10.00, 2.50, 0.10),
+	("gpt-6-astra-law", 10.00, 50.00, 10.00, 1.00),
+	("gpt-6-astra-healthcare", 10.00, 50.00, 10.00, 1.00),
+	("gpt-6.1-sol-healthcare", 2.00, 10.00, 2.00, 0.10),
 	// gpt-6.2-astra and gpt-6.2-sol verified Nov 18, 2026 against
 	// https://developers.openai.com/api/docs/models/gpt-6.2-astra and
 	// https://developers.openai.com/api/docs/models/gpt-6.2-sol
@@ -52,15 +65,15 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("gpt-6-luna", 0.10, 0.50, 0.125, 0.01),
 	// GPT-5.6 family. The gpt-5.6 alias routes to gpt-5.6-sol.
 	// Cache writes cost 1.25x uncached input; cache reads cost 0.1x.
-	// Sol is on promotional pricing at least through Nov 21, 2026.
-	("gpt-5.6-sol", 4.00, 20.00, 5.00, 0.40),
+	// Sol's promotional pricing ended; standard rates verified Dec 5, 2026.
+	("gpt-5.6-sol", 5.00, 30.00, 6.25, 0.50),
 	("gpt-5.6-terra", 2.00, 12.00, 2.50, 0.20),
 	("gpt-5.6-luna", 0.20, 1.20, 0.25, 0.02),
 	("gpt-5.6-cyber", 12.50, 75.00, 15.625, 1.25),
-	("gpt-5.6", 4.00, 20.00, 5.00, 0.40),
+	("gpt-5.6", 5.00, 30.00, 6.25, 0.50),
 	// Daybreak aliases currently point to gpt-5.6-sol (blue) and gpt-5.6-cyber (red);
 	// pricing follows the underlying model.
-	("gpt-daybreak-blue-latest", 4.00, 20.00, 5.00, 0.40),
+	("gpt-daybreak-blue-latest", 5.00, 30.00, 6.25, 0.50),
 	("gpt-daybreak-red-latest", 12.50, 75.00, 15.625, 1.25),
 	// GPT-5.5 family. gpt-5.5-cyber has no long-context tier.
 	("gpt-5.5-cyber", 12.50, 75.00, 12.50, 1.25),
@@ -73,35 +86,25 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("gpt-5.4", 2.50, 15.00, 2.50, 0.25),
 	// GPT-5.3 family
 	("gpt-5.3-codex", 1.75, 14.00, 1.75, 0.175),
-	("gpt-5.3-chat-latest", 1.75, 14.00, 1.75, 0.175),
 	// GPT-5.2 family
 	("gpt-5.2-pro", 21.00, 168.00, 21.00, 21.00),
-	("gpt-5.2-codex", 1.75, 14.00, 1.75, 0.175),
-	("gpt-5.2-chat-latest", 1.75, 14.00, 1.75, 0.175),
 	("gpt-5.2", 1.75, 14.00, 1.75, 0.175),
 	// GPT-5.1 family
-	("gpt-5.1-codex-mini", 0.25, 2.00, 0.25, 0.025),
-	("gpt-5.1-codex-max", 1.25, 10.00, 1.25, 0.125),
-	("gpt-5.1-codex", 1.25, 10.00, 1.25, 0.125),
-	("gpt-5.1-chat-latest", 1.25, 10.00, 1.25, 0.125),
 	("gpt-5.1", 1.25, 10.00, 1.25, 0.125),
 	// GPT-5 family
 	("gpt-5-pro", 15.00, 120.00, 15.00, 15.00),
-	("gpt-5-codex", 1.25, 10.00, 1.25, 0.125),
-	("gpt-5-chat-latest", 1.25, 10.00, 1.25, 0.125),
 	("gpt-5-mini", 0.25, 2.00, 0.25, 0.025),
 	("gpt-5-nano", 0.05, 0.40, 0.05, 0.005),
 	("gpt-5-search-api", 1.25, 10.00, 1.25, 0.125),
 	("gpt-5", 1.25, 10.00, 1.25, 0.125),
-	// Specialized models. `chat-latest` must stay below every `gpt-5.x-chat-latest`
-	// row because lookups are substring matches in table order.
+	// Specialized models. The versioned gpt-5.x-chat-latest snapshots are shut down,
+	// so the generic `chat-latest` alias row has no more-specific rows to precede.
 	("chat-latest", 5.00, 30.00, 5.00, 0.50),
 	// Billing starts Oct 5, 2026; cache-write pricing does not apply.
 	("gpt-rosalind-research", 5.00, 25.00, 5.00, 0.50),
 	("gpt-rosalind-discovery", 5.00, 25.00, 5.00, 0.50),
 	// GPT-4.1 family
 	("gpt-4.1-mini", 0.40, 1.60, 0.40, 0.10),
-	("gpt-4.1-nano", 0.10, 0.40, 0.10, 0.025),
 	("gpt-4.1", 2.00, 8.00, 2.00, 0.50),
 	// GPT-4o / realtime / audio
 	("gpt-realtime-2.1-mini", 0.60, 2.40, 0.60, 0.06),
@@ -117,23 +120,37 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("gpt-4o-mini-realtime-preview", 0.60, 2.40, 0.60, 0.30),
 	("gpt-4o-realtime-preview", 5.00, 20.00, 5.00, 2.50),
 	("gpt-4o-mini", 0.15, 0.60, 0.15, 0.075),
-	("gpt-4o-2024-05-13", 5.00, 15.00, 5.00, 5.00),
 	("gpt-4o", 2.50, 10.00, 2.50, 1.25),
-	// Legacy/long-tail models retained for compatibility.
-	// Variants stay above their base name so the substring lookup hits them first.
-	("o1-pro", 150.00, 600.00, 150.00, 150.00),
-	("o1", 15.00, 60.00, 15.00, 7.50),
+	// o3 family: deprecated, shuts down Dec 11, 2026. The pro variant stays above its base name
+	// so the substring lookup hits it first.
 	("o3-pro", 20.00, 80.00, 20.00, 20.00),
-	("o3-mini", 1.10, 4.40, 1.10, 0.55),
 	("o3", 2.00, 8.00, 2.00, 0.50),
-	("o4-mini", 1.10, 4.40, 1.10, 0.275),
-	("gpt-4-turbo", 10.00, 30.00, 10.00, 10.00),
-	("gpt-4", 30.00, 60.00, 30.00, 30.00),
-	("gpt-3.5-turbo-instruct", 1.50, 2.00, 1.50, 1.50),
-	("gpt-3.5-turbo-1106", 1.00, 2.00, 1.00, 1.00),
-	("gpt-3.5-turbo", 0.50, 1.50, 0.50, 0.50),
 ];
 
+/// Shut-down ids that contain a live row's pattern, so a substring lookup would
+/// otherwise accept and bill them at that row (`gpt-4.1-nano` at `gpt-4.1`,
+/// `o3-mini` at `o3`, `gpt-5-chat-latest` at `chat-latest`). Source:
+/// https://developers.openai.com/api/docs/deprecations (checked Dec 5, 2026).
+const SHUT_DOWN_MODELS: &[&str] = &[
+	"gpt-5-codex",
+	"gpt-5-chat-latest",
+	"gpt-5.1-codex",
+	"gpt-5.1-chat-latest",
+	"gpt-5.2-codex",
+	"gpt-5.2-chat-latest",
+	"gpt-5.3-chat-latest",
+	"gpt-4.1-nano",
+	"gpt-4o-2024-05-13",
+	"o3-mini",
+];
+
+fn pricing_row(model: &str) -> Option<(f64, f64, f64, f64)> {
+	let normalized = normalize_model_name(model);
+	if SHUT_DOWN_MODELS.iter().any(|id| normalized.contains(id)) {
+		return None;
+	}
+	get_model_pricing(model, PRICING)
+}
 /// Tiered GPT-5 requests above this many input tokens use long-context pricing
 /// for the entire request: 2x input/cache rates and 1.5x output rates.
 const GPT_5_LONG_CONTEXT_THRESHOLD: u64 = 272_000;
@@ -146,7 +163,7 @@ fn is_gpt_5_6_or_later(normalized: &str) -> bool {
 }
 
 fn get_usage_pricing(model: &str, input_tokens: u64) -> Option<(f64, f64, f64, f64)> {
-	let (mut input, mut output, mut cache_write, mut cache_read) = get_model_pricing(model, PRICING)?;
+	let (mut input, mut output, mut cache_write, mut cache_read) = pricing_row(model)?;
 
 	let normalized = normalize_model_name(model);
 	// Cyber models and the daybreak-red alias have no long-context tier.
@@ -454,7 +471,7 @@ fn apply_explicit_cache_options(request_body: &mut serde_json::Value, breakpoint
 	Ok(())
 }
 
-/// Responses API `reasoning.effort` for reasoning models (o1/o3/o4/gpt-5/gpt-6/daybreak);
+/// Responses API `reasoning.effort` for reasoning models (o3/gpt-5/gpt-6/daybreak);
 /// `None` for models without one. GPT-5.6 and later additionally accept "max".
 /// An unset effort is omitted so the model's own default applies; defaults vary
 /// by model (gpt-5.1 "none", gpt-5.6 "medium", gpt-5.5-pro "high").
@@ -467,9 +484,7 @@ fn apply_explicit_cache_options(request_body: &mut serde_json::Value, breakpoint
 ///   - gpt-5.1: none, low, medium, high
 pub(super) fn reasoning_effort(model: &str, effort: Option<ReasoningEffort>) -> Option<&'static str> {
 	let effort = effort?;
-	let is_reasoning_model = model.starts_with("o1")
-		|| model.starts_with("o3")
-		|| model.starts_with("o4")
+	let is_reasoning_model = model.starts_with("o3")
 		|| model.starts_with("gpt-5")
 		|| model.starts_with("gpt-6")
 		|| model.starts_with("gpt-daybreak");
@@ -640,8 +655,8 @@ impl AiProvider for OpenAiProvider {
 	}
 
 	fn supports_model(&self, model: &str) -> bool {
-		// OpenAI models - check against pricing table (strict, if not in pricing = not supported)
-		is_model_in_pricing_table(model, PRICING)
+		// Strict: a model without a pricing row is not supported.
+		pricing_row(model).is_some()
 	}
 
 	fn get_api_key(&self) -> Result<String> {
@@ -681,10 +696,7 @@ impl AiProvider for OpenAiProvider {
 				|| model_lower.contains("chat-latest")
 				|| model_lower.contains("gpt-rosalind")
 				|| model_lower.contains("gpt-realtime")
-				|| model_lower.contains("o1-preview")
-				|| model_lower.contains("o1")
-				|| model_lower.contains("o3")
-				|| model_lower.contains("o4"))
+				|| model_lower.contains("o3"))
 	}
 
 	/// GPT-5.6 and later: "Minimum lifetime 30 minutes", and a read refreshes it
@@ -705,8 +717,6 @@ impl AiProvider for OpenAiProvider {
 		let normalized = normalize_model_name(model);
 		normalized.starts_with("gpt-4o")
 			|| normalized.starts_with("gpt-4.1")
-			|| normalized.starts_with("gpt-4-turbo")
-			|| normalized.starts_with("gpt-4-vision-preview")
 			|| normalized.starts_with("gpt-4o-")
 			|| normalized.starts_with("gpt-5")
 			|| normalized.starts_with("gpt-6")
@@ -735,10 +745,6 @@ impl AiProvider for OpenAiProvider {
 		// GPT-5.5 family: 1.05M context window.
 		if normalized.starts_with("gpt-5.5") {
 			return 1_050_000;
-		}
-		// GPT-5.x chat-latest snapshots: 128K context window
-		if normalized.starts_with("gpt-5") && normalized.contains("chat-latest") {
-			return 128_000;
 		}
 		// GPT-5.4 and GPT-5.4 Pro: 1.05M context window; mini/nano stay at 400K.
 		if normalized.starts_with("gpt-5.4")
@@ -782,24 +788,9 @@ impl AiProvider for OpenAiProvider {
 		if normalized.starts_with("gpt-4.1") {
 			return 1_047_576;
 		}
-		// GPT-4 Turbo: 128K context window
-		if normalized.starts_with("gpt-4-turbo") {
-			return 128_000;
-		}
-		if normalized.starts_with("gpt-4") && !normalized.starts_with("gpt-4o") {
-			return 8_192; // Old GPT-4: 8K context window
-		}
 		// O-series models: 200K context window
-		if normalized.starts_with("o1")
-			|| normalized.starts_with("o2")
-			|| normalized.starts_with("o3")
-			|| normalized.starts_with("o4")
-		{
+		if normalized.starts_with("o3") {
 			return 200_000;
-		}
-		// GPT-3.5: 16K context window
-		if normalized.starts_with("gpt-3.5") {
-			return 16_384;
 		}
 		// Default conservative limit
 		8_192
@@ -814,7 +805,7 @@ impl AiProvider for OpenAiProvider {
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
-		let (input_price, output_price, cache_write_price, cache_read_price) = get_model_pricing(model, PRICING)?;
+		let (input_price, output_price, cache_write_price, cache_read_price) = pricing_row(model)?;
 
 		Some(crate::llm::types::ModelPricing::new(
 			input_price,

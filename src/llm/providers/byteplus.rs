@@ -84,6 +84,9 @@ const PRICING: &[PricingTuple] = &[
 	("deepseek-v4-pro", 1.32, 3.96, 1.32, 0.044),
 	("deepseek-v4-flash", 0.44, 1.32, 0.44, 0.014),
 	(GLM_5_3_FLASH, 0.15, 0.50, 0.15, 0.03),
+	// GLM 5.4 (`glm-5-4-261123`, 1024K context, image input), ModelArk pricing
+	// page 2026-12-05.
+	("glm-5-4", 1.40, 4.40, 1.40, 0.26),
 	("glm-5-2", 1.40, 4.40, 1.40, 0.26),
 ];
 

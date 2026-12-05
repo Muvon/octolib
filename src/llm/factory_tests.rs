@@ -135,6 +135,8 @@ fn test_provider_setup_omits_pricing_patterns_and_remote_catalogs() {
 		[
 			"global.amazon.ergo-1.0",
 			"us.amazon.ergo-1.0",
+			"global.moonshotai.kimi-k3.1",
+			"moonshotai.kimi-k3.1",
 			"global.moonshotai.kimi-k3",
 			"moonshotai.kimi-k3",
 			"global.xai.grok-4.7",
@@ -151,6 +153,9 @@ fn test_provider_setup_omits_pricing_patterns_and_remote_catalogs() {
 			"google.gemma-4-31b",
 			"google.gemma-4-26b-a4b",
 			"google.gemma-4-e2b",
+			"google.gemma-3-27b-it",
+			"google.gemma-3-12b-it",
+			"google.gemma-3-4b-it",
 		]
 	);
 	assert_eq!(
@@ -345,11 +350,11 @@ fn test_get_provider_for_model() {
 	assert_eq!(model, "claude-sonnet-4-6");
 
 	// Test MiniMax provider
-	let result = ProviderFactory::get_provider_for_model("minimax:MiniMax-M2.1");
+	let result = ProviderFactory::get_provider_for_model("minimax:MiniMax-M3");
 	assert!(result.is_ok());
 	let (provider, model) = result.unwrap();
 	assert_eq!(provider.name(), "minimax");
-	assert_eq!(model, "MiniMax-M2.1");
+	assert_eq!(model, "MiniMax-M3");
 	assert!(provider.supports_caching(&model));
 	assert!(provider.supports_model(&model));
 
@@ -510,10 +515,10 @@ fn test_get_provider_for_model_case_insensitive() {
 	assert_eq!(model, "GPT-4O");
 	assert!(provider.supports_model(&model));
 
-	let result = ProviderFactory::get_provider_for_model("minimax:MINIMAX-M2.1");
+	let result = ProviderFactory::get_provider_for_model("minimax:MINIMAX-M3");
 	assert!(result.is_ok());
 	let (provider, model) = result.unwrap();
 	assert_eq!(provider.name(), "minimax");
-	assert_eq!(model, "MINIMAX-M2.1");
+	assert_eq!(model, "MINIMAX-M3");
 	assert!(provider.supports_model(&model));
 }

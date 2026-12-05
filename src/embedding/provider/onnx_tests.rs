@@ -15,6 +15,21 @@
 use super::*;
 
 #[test]
+fn length_order_puts_shortest_first_and_keeps_ties_stable() {
+	let texts: Vec<String> = ["ccc", "a", "bb", "d"].iter().map(|s| s.to_string()).collect();
+	assert_eq!(length_order(&texts), vec![1, 3, 2, 0]);
+}
+
+#[test]
+fn restore_order_returns_vectors_to_their_texts() {
+	let texts: Vec<String> = ["ccc", "a", "bb"].iter().map(|s| s.to_string()).collect();
+	let order = length_order(&texts);
+	// Each "vector" holds its text's length, computed in sorted order.
+	let sorted: Vec<Vec<f32>> = order.iter().map(|&i| vec![texts[i].len() as f32]).collect();
+	assert_eq!(restore_order(sorted, &order), vec![vec![3.0], vec![1.0], vec![2.0]]);
+}
+
+#[test]
 fn splits_bare_repo() {
 	let (repo, revision, file) = split_model_string("muvon/octomind-embed");
 	assert_eq!(repo, "muvon/octomind-embed");

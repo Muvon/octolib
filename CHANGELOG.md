@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.58.8] - 2026-12-05
+
+Provider model catalogs and pricing can now be refreshed.
+
+### ✨ New Features & Enhancements
+
+- **llm**: refresh provider model catalogs and pricing `fe8cc757`
+
 ## [0.58.7] - 2026-12-04
 
 Expanded the model catalog and provider support.

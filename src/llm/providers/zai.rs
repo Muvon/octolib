@@ -18,7 +18,7 @@
 //!
 //! GLM-5.4 (Nov 23, 2026, Coding Plan only):
 //! - GLM-5.4: Input $1.40/1M, Cached $0.26/1M, Output $4.40/1M; cache storage is
-//!   limited-time free (https://docs.z.ai/guides/overview/pricing.md, read 2026-12-05).
+//!   limited-time free (<https://docs.z.ai/guides/overview/pricing.md>, read 2026-12-05).
 //!
 //! GLM-5.3 series (added Aug 2026):
 //! - GLM-5.3: Input $1.40/1M, Cached $0.26/1M, Output $4.40/1M (official pricing

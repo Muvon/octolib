@@ -89,6 +89,9 @@ hex = "0.4"
 toml_edit = "0.25.19"
 fs4 = "0.8.4"
 uuid = { version = "1", features = ["v4"] }
+# Word lists for readable handles (utils::scoped_id); no RNG or CLI needed. Pinned exactly:
+# handles already handed out are recomputed from the lists, so the lists must never change.
+petname = { version = "=3.2.0", default-features = false, features = ["default-words"] }
 
 # Embedding dependencies
 tiktoken-rs = { version = "0.9.1", optional = true }

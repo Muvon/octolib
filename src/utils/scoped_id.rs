@@ -15,31 +15,29 @@
 //! Short, non-secret handles. The caller chooses the sequence file's lifetime and namespace.
 //!
 //! Handles that tools cite often stay `{prefix}{n}`: a short number is the cheapest to copy.
-//! Names of sessions and agent runs end in two words instead (`tap-writer-red-tree`), so names that
+//! Names of sessions and agent runs end in two words instead (`tap-writer-good-home`), so names that
 //! sit next to each other in a list share no word and are hard to mix up.
 use super::config_file::{atomic_write, with_lock};
 use anyhow::{Context, Result};
 use std::{fs, io::ErrorKind, path::Path};
 
-// Every word is one token after a dash in the GPT-4 and GPT-4o tokenizers (cl100k_base,
-// o200k_base), so `tap-writer-red-tree` costs what `tap-writer-run599` did. Words that read as
-// code or status (`error`, `ready`, `table`) are left out: in a name they would seem to mean
-// something.
-const ADJECTIVES: [&str; 23] = [
-	"black", "blue", "bold", "dark", "fast", "flat", "grand", "gray", "green", "heavy", "hot", "large", "old",
-	"orange", "purple", "red", "rich", "round", "small", "white", "wide", "wise", "yellow",
+// Each word is one token in the tokenizers of Claude Sonnet 5.5, GPT-6.2, DeepSeek V4.1 Flash and
+// GLM-5.3, measured after a dash (Claude spends one more token on the dash itself), so
+// `tap-writer-good-home` costs about what `tap-writer-run599` did. Words that read as code or
+// status (`error`, `ready`, `table`) are left out: in a name they would seem to mean something.
+const ADJECTIVES: [&str; 17] = [
+	"good", "high", "old", "small", "white", "black", "large", "light", "low", "red", "green", "square", "central",
+	"real", "best", "human", "common",
 ];
-const NOUNS: [&str; 56] = [
-	"acre", "anchor", "arrow", "art", "ball", "band", "bed", "book", "chair", "circle", "city", "clock", "cloud",
-	"country", "door", "earth", "eye", "face", "fire", "floor", "foot", "hand", "heart", "home", "house", "leg",
-	"metal", "mile", "mouth", "neck", "night", "paper", "pencil", "photo", "plane", "pocket", "ring", "road", "rock",
-	"room", "school", "seat", "shadow", "shirt", "shop", "song", "star", "town", "tree", "wall", "water", "wave",
-	"wheel", "wing", "world", "yard",
+const NOUNS: [&str; 46] = [
+	"life", "world", "home", "house", "place", "school", "game", "money", "city", "night", "family", "party", "water",
+	"car", "face", "book", "food", "office", "room", "art", "land", "door", "town", "road", "band", "star", "century",
+	"west", "east", "air", "song", "word", "market", "news", "power", "season", "country", "law", "team", "person",
+	"center", "player", "member", "era", "story", "track",
 ];
-// Walking the word pairs with a prime step puts neighbouring names far apart in both lists.
-// A test checks that every pair of a round is used once, which holds while the step shares no
-// factor with the pair count.
-const PAIR_STEP: u64 = 7919;
+// Walking the word pairs with this prime step puts neighbouring names far apart in both lists.
+// Tests check that every pair of a round is used once and that neighbours share no word.
+const PAIR_STEP: u64 = 1753;
 // The scope of a sequence file is its directory: the file name and the directory name identify it.
 const SCOPE_NAME_PARTS: usize = 2;
 

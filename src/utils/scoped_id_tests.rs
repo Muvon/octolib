@@ -116,10 +116,10 @@ fn next_name_reserves_across_reopens_and_strip_name_returns_the_stem() {
 		"261129-cointrapper-1257-0188",
 		"tap-writer-run599",
 		"tap-writer-quiet-lark",
-		"tap-writer-tree-tree",
-		"tap-writer-red-tree-1",
-		"tap-writer-red-tree-02",
-		"red-tree",
+		"tap-writer-home-home",
+		"tap-writer-red-door-1",
+		"tap-writer-red-door-02",
+		"red-door",
 	] {
 		assert_eq!(strip_name(old), None, "{old}");
 	}

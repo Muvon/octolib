@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.59.0] - 2026-12-06
+
+Scoped IDs now use fixed word pairs to generate stable, readable names.
+
+### ✨ New Features & Enhancements
+
+- **scoped-id**: generate stable readable scoped IDs `f8754a99`
+
+### 🔧 Improvements & Optimizations
+
+- **scoped-id**: revise scoped name generation `f3fe3188`
+
+### 🐛 Bug Fixes & Stability
+
+- **scoped-id**: generate scoped IDs from fixed word pairs `8497f343`
+
 ## [0.58.9] - 2026-12-05
 
 ONNX embeddings are batched by text length.

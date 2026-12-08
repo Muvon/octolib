@@ -910,6 +910,14 @@ struct ResponsesApiResponse {
 	id: Option<String>,
 	output: Vec<ResponseOutput>,
 	usage: ResponseUsage,
+	#[serde(default)]
+	incomplete_details: Option<IncompleteDetails>,
+}
+
+#[derive(Deserialize, Debug)]
+struct IncompleteDetails {
+	#[serde(default)]
+	reason: Option<String>,
 }
 #[derive(Deserialize, Debug)]
 struct ResponseOutput {
@@ -1122,6 +1130,11 @@ pub(super) fn parse_responses_api_response(
 	rate_limit_headers: std::collections::HashMap<String, String>,
 	tools: Option<&[FunctionDefinition]>,
 ) -> Result<ProviderResponse> {
+	// A failed response arrives over HTTP 200 and may carry no usage.
+	if response_json["status"] == "failed" {
+		anyhow::bail!("{provider_name} response failed: {}", response_json["error"]);
+	}
+
 	let api_response: ResponsesApiResponse = serde_json::from_value(response_json.clone())?;
 
 	// Extract content from output array
@@ -1321,12 +1334,21 @@ pub(super) fn parse_responses_api_response(
 	// Try to parse structured output if it was requested
 	let structured_output = shared::parse_structured_output_from_text(&content);
 
+	// Responses has no finish_reason; a cut-off response says why here instead.
+	let finish_reason = api_response
+		.incomplete_details
+		.and_then(|details| details.reason)
+		.map(|reason| match reason.as_str() {
+			"max_output_tokens" => "length".to_string(),
+			_ => reason,
+		});
+
 	Ok(ProviderResponse {
 		content,
 		thinking,
 		exchange,
 		tool_calls,
-		finish_reason: None, // Responses API doesn't have finish_reason
+		finish_reason,
 		structured_output,
 		id: api_response.id,
 	})

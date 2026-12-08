@@ -363,3 +363,39 @@ fn structured_output_is_parsed_from_message_text() {
 
 	assert_eq!(parsed.structured_output, Some(json!({"answer": 42})));
 }
+
+#[test]
+fn incomplete_status_sets_finish_reason() {
+	for (reason, expected) in [("max_output_tokens", "length"), ("content_filter", "content_filter")] {
+		let response = json!({
+			"status": "incomplete",
+			"incomplete_details": {"reason": reason},
+			"output": [{"type": "message", "content": [{"type": "output_text", "text": "partial"}]}],
+			"usage": usage_json(10, 5, 15)
+		});
+
+		let parsed =
+			parse_responses_api_response(json!({"model": "gpt-4o"}), response, "openai", 0, HashMap::new(), None)
+				.unwrap();
+
+		assert_eq!(parsed.content, "partial");
+		assert_eq!(parsed.finish_reason.as_deref(), Some(expected));
+	}
+}
+
+#[test]
+fn failed_status_returns_the_upstream_error() {
+	let response = json!({
+		"status": "failed",
+		"error": {"code": "server_error", "message": "The model failed to generate a response."},
+		"output": [],
+		"usage": null
+	});
+
+	let error = parse_responses_api_response(json!({"model": "gpt-4o"}), response, "openai", 0, HashMap::new(), None)
+		.unwrap_err()
+		.to_string();
+
+	assert!(error.contains("server_error"), "{error}");
+	assert!(error.contains("The model failed to generate a response."), "{error}");
+}

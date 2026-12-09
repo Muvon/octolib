@@ -64,7 +64,10 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	// Claude 4.6
 	("claude-sonnet-4-6", 3.00, 15.00, 3.75, 0.30),
 	("claude-opus-4-6", 5.00, 25.00, 6.25, 0.50),
-	// Claude 4.5
+	// Claude 4.5. claude-opus-4-5-20251101 and the alias below were deprecated
+	// Nov 23, 2026 and retire Jan 22, 2027 (replacement claude-opus-5-5), per
+	// https://platform.claude.com/docs/en/about-claude/model-deprecations
+	// (re-checked Dec 9, 2026); they stay priced until then.
 	("claude-opus-4-5-20251101", 5.00, 25.00, 6.25, 0.50),
 	("claude-haiku-4-5-20251001", 1.00, 5.00, 1.25, 0.10),
 	// Official API aliases (hyphenated)

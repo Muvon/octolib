@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::test_support::env::EnvGuard;
 
 #[test]
 fn tool_choice_is_explicitly_mapped() {
@@ -835,10 +836,18 @@ fn test_alibaba_thinking_only_models_never_send_the_off_switch() {
 }
 
 #[test]
+#[serial_test::serial]
 fn test_openai_compat_transport_drops_thinking_by_default() {
 	// The shared transport family (Alibaba except GLM, Ollama minus Kimi,
 	// OpenRouter, OctoHub, ...) never replays historical reasoning, so callers
-	// must not count it towards the prompt.
+	// must not count it towards the prompt. An ambient Token Plan URL or API mode
+	// switches Alibaba to its Messages transport, so clear the endpoint variables
+	// for the duration of the test; the guard restores them when it drops.
+	let _env = EnvGuard::new()
+		.remove("ALIBABA_API_URL")
+		.remove("ALIBABA_API_MODE")
+		.remove("ALIBABA_WORKSPACE_ID");
+
 	let provider = crate::llm::providers::alibaba::AlibabaProvider::new();
 	assert!(!provider.replays_thinking("deepseek-v4-flash-0731"));
 }

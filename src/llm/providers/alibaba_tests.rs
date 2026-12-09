@@ -216,6 +216,14 @@ fn test_pricing_qwen() {
 	let p = provider.get_model_pricing("deepseek-v4.1-flash").unwrap();
 	assert_eq!(p.input_price_per_1m, 0.30);
 	assert_eq!(p.output_price_per_1m, 1.20);
+	assert_eq!(p.cache_write_price_per_1m, 0.30);
+	assert_eq!(p.cache_read_price_per_1m, 0.006);
+
+	// The 1017 snapshot shares the alias's International-scope rate (2026-12-09).
+	let p = provider.get_model_pricing("deepseek-v4.1-flash-1017").unwrap();
+	assert_eq!(p.input_price_per_1m, 0.30);
+	assert_eq!(p.output_price_per_1m, 1.20);
+	assert_eq!(p.cache_write_price_per_1m, 0.30);
 	assert_eq!(p.cache_read_price_per_1m, 0.006);
 
 	// Unversioned aliases must not shadow more specific entries

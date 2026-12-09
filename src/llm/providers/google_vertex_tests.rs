@@ -155,6 +155,11 @@ fn test_max_input_tokens_fallback() {
 	assert_eq!(provider.get_max_input_tokens("gemini-2.5-pro"), 1_048_576);
 	assert_eq!(provider.get_max_input_tokens("gemini-1.5-pro"), 1_000_000);
 	assert_eq!(provider.get_max_input_tokens("text-bison"), 8_192);
+	assert_eq!(provider.get_max_input_tokens("gemini-3-pro-image"), 65_536);
+	assert_eq!(provider.get_max_input_tokens("gemini-3-pro-image-preview"), 65_536);
+	assert_eq!(provider.get_max_input_tokens("gemini-3.1-flash-image"), 131_072);
+	assert_eq!(provider.get_max_input_tokens("gemini-3.1-flash-lite-image"), 65_536);
+	assert_eq!(provider.get_max_input_tokens("gemini-nano-banana-3"), 131_072);
 }
 
 #[test]
@@ -170,4 +175,53 @@ fn gemini_4_defaults_to_a_supported_vertex_location() {
 		"https://aiplatform.googleapis.com/v1/projects/project/locations/global/endpoints/openapi/chat/completions"
 	);
 	assert!(default_vertex_api_url("project", "eu").contains("/locations/eu/"));
+}
+
+/// Rates from the AI Studio and Vertex pricing pages on Dec 9, 2026.
+#[test]
+fn december_2026_rows_are_priced_without_shadowing_existing_rows() {
+	let provider = GoogleVertexProvider::new();
+
+	// Vertex-only allowlisted id at the standard rates: the introductory
+	// discount on gemini-3.8-flash does not apply to it.
+	let p = provider.get_model_pricing("gemini-3.8-flash-cyber").unwrap();
+	assert_eq!(p.input_price_per_1m, 1.50);
+	assert_eq!(p.output_price_per_1m, 7.50);
+	assert_eq!(p.cache_write_price_per_1m, 1.50);
+	assert_eq!(p.cache_read_price_per_1m, 0.15);
+
+	// Image-generation models: text-token rates only, no context caching, so
+	// both cache rates equal the input rate.
+	for (model, input, output) in [
+		("gemini-3-pro-image", 2.00, 12.00),
+		("gemini-3.1-flash-image", 0.50, 3.00),
+		("gemini-nano-banana-3", 1.50, 7.50),
+	] {
+		let p = provider.get_model_pricing(model).unwrap();
+		assert_eq!(p.input_price_per_1m, input, "{model}");
+		assert_eq!(p.output_price_per_1m, output, "{model}");
+		assert_eq!(p.cache_write_price_per_1m, input, "{model}");
+		assert_eq!(p.cache_read_price_per_1m, input, "{model}");
+	}
+
+	// The rows the new entries sit next to keep their rates.
+	for (model, input, output, cache_read) in [
+		("gemini-3.8-flash", 0.75, 3.75, 0.075),
+		("gemini-3.1-pro", 2.00, 12.00, 0.20),
+		("gemini-3.1-flash-lite", 0.25, 1.50, 0.025),
+		("gemini-3-flash", 0.50, 3.00, 0.05),
+		("gemini-nano-banana-2.1", 1.50, 7.50, 1.50),
+		("gemini-2.5-flash-image", 0.30, 2.50, 0.30),
+		// Still priced as the flash-lite text row, as before.
+		("gemini-3.1-flash-lite-image", 0.25, 1.50, 0.025),
+	] {
+		let p = provider.get_model_pricing(model).unwrap();
+		assert_eq!(p.input_price_per_1m, input, "{model}");
+		assert_eq!(p.output_price_per_1m, output, "{model}");
+		assert_eq!(p.cache_read_price_per_1m, cache_read, "{model}");
+	}
+
+	// Models removed from the live pricing page still resolve to nothing.
+	assert!(provider.get_model_pricing("gemini-3-pro").is_none());
+	assert!(provider.get_model_pricing("gemini-3.1-flash").is_none());
 }

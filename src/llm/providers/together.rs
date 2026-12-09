@@ -15,6 +15,13 @@
 //! Together.ai provider implementation
 //!
 //! Together.ai provides access to open-source models via OpenAI-compatible API.
+//!
+//! No longer in the serverless catalog as of Dec 9, 2026
+//! (<https://docs.together.ai/docs/serverless-models>): `deepseek-ai/DeepSeek-V4-Pro-0813`,
+//! `thinkingmachines/Inkling`, `openai/gpt-oss-120b`, `Tev1-4B-experimental` and
+//! `MiniMaxAI/MiniMax-M3`. Their `PRICING` rows stay so an id that still resolves
+//! on a legacy or dedicated endpoint can be costed; `thinkingmachines/Inkling-2-Small`
+//! is still served and keeps its own row.
 
 use super::shared;
 use crate::errors::ToolCallError;

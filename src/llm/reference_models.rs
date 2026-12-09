@@ -301,6 +301,15 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(4.00, 20.00, 4.00, 0.20),
 	},
 	ReferenceModelEntry {
+		// Flat at every context length: Muse Ember 1.1 has no long-context rates.
+		// Rates: https://dev.meta.ai/docs/pricing-rate-limits (verified Dec 9, 2026).
+		// Context window 1,048,576 tokens: https://dev.meta.ai/docs/muse-ember
+		// (verified Dec 9, 2026).
+		pattern: "muse-ember-1.1",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(0.07, 0.35, 0.07, 0.002),
+	},
+	ReferenceModelEntry {
 		// Base rate for prompts up to 200K tokens; MetaProvider applies the
 		// long-context tier above that.
 		pattern: "muse-ember-1.0",
@@ -813,11 +822,15 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(1.25, 4.25, 1.25, 0.15),
 	},
 	ReferenceModelEntry {
-		// Meta Muse Glimmer 30B (Aug 2026): open-weight agentic model hosted on
-		// Together and OpenRouter; text+image input, 128K context.
+		// Meta Muse Glimmer 30B (Aug 2026): open-weight agentic model, text+image
+		// input, 128K context. Together's pricing page lists $0.35 input, $0.04
+		// cached input and $1.50 output per 1M (https://www.together.ai/pricing,
+		// read Dec 9, 2026). OpenRouter's catalog lists the route at 0.30 / 1.20,
+		// which is one endpoint's rate; its other endpoints differ (explicit route
+		// in openrouter.rs).
 		pattern: "muse-glimmer",
 		capabilities: caps(true, false, false, 131_072),
-		pricing: pricing(0.30, 1.10, 0.30, 0.04),
+		pricing: pricing(0.35, 1.50, 0.35, 0.04),
 	},
 	ReferenceModelEntry {
 		// Fireworks' Qwen 3.8 serverless path is text-only with 262K context.
@@ -1228,6 +1241,15 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pattern: "gemini-3.1-flash",
 		capabilities: caps(true, true, true, 1_048_576),
 		pricing: pricing(0.50, 3.00, 0.50, 0.05),
+	},
+	ReferenceModelEntry {
+		// Nano Banana 3: listed with the "New" badge on the AI Studio models page
+		// (checked Dec 9, 2026). Text-token rates only (images bill $30.00 per 1M
+		// tokens), no context caching. Rates: input $1.50, text and thinking output
+		// $7.50 (https://ai.google.dev/gemini-api/docs/pricing, verified Dec 9, 2026).
+		pattern: "gemini-nano-banana-3",
+		capabilities: caps(true, true, false, 131_072),
+		pricing: pricing(1.50, 7.50, 1.50, 1.50),
 	},
 	ReferenceModelEntry {
 		// Nano Banana 2.1 (GA Oct 6, 2026): text-token rates only (images bill

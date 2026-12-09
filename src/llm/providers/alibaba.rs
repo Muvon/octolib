@@ -455,6 +455,10 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	// V4.1 Flash and the dated V4 snapshots bill busy/idle; the moving V4
 	// aliases have flat rates. V4.1 Flash cache hits bill a fixed $0.006 at
 	// busy hours ($0.003 idle), the same in every region.
+	// The 1017 snapshot shares the alias's International-scope rate (Peak $0.30 /
+	// $1.20, Off-peak $0.15 / $0.60); the Global scope lists $0.283 / $1.131, which
+	// the default dashscope-intl endpoint does not use (model-pricing page, 2026-12-09).
+	// A caller on a China or Global-scope endpoint is billed that Global rate.
 	("deepseek-v4.1-flash", 0.30, 1.20, 0.30, 0.006),
 	("deepseek-v4-pro-0813", 1.32, 3.96, 1.32, 0.132),
 	("deepseek-v4-pro", 2.40, 4.80, 2.40, 0.20),

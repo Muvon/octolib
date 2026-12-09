@@ -64,18 +64,32 @@ pub(super) const PRICING: &[PricingTuple] = &[
 	// Gemini 4 Argon — standard rates from Dec 1, 2026, after the introductory
 	// $2.00 / $10.00 (cache read $0.10) that ran through Nov 30 (pricing page,
 	// verified Nov 30, 2026). Implicit caching only; flat rates at every context length.
+	// Deprecated: effective Dec 15, 2026 AI Studio requests to Argon route to
+	// gemini-4-carbon at Carbon rates
+	// (https://ai.google.dev/gemini-api/docs/deprecations, verified Dec 9, 2026).
 	("gemini-4-argon", 4.00, 20.00, 4.00, 0.20),
 	// Gemini 4 Carbon — the same rates and dates as Argon (pricing page, verified
 	// Nov 30, 2026). Implicit caching only; flat rates.
 	("gemini-4-carbon", 4.00, 20.00, 4.00, 0.20),
 	// Gemini 4 Hydrogen — no time-limited rate (verified Nov 17, 2026).
-	// Implicit caching only; flat rates at every context length.
+	// Implicit caching only; flat rates at every context length. Cache write
+	// becomes $1.875 effective Jan 12, 2027 (Vertex pricing page footnote
+	// "Pricing for cache write effective January 12, 2027", verified Dec 9, 2026).
 	("gemini-4-hydrogen", 1.50, 7.50, 1.50, 0.075),
 	// Gemini 4 Neon — GA Nov 18, 2026; flat rates at every context length, implicit
-	// caching only (pricing page, verified Nov 26, 2026).
+	// caching only (pricing page, verified Nov 26, 2026). Cache write becomes
+	// $3.75 effective Jan 12, 2027 (same footnote, verified Dec 9, 2026).
 	("gemini-4-neon", 3.00, 15.00, 3.00, 0.15),
 	// Gemini 3.8 / 3.7 / 3.6 series — introductory pricing through Dec 31, 2026;
 	// standard rates from Jan 1, 2027: input $1.50, output $7.50, cache read $0.15
+
+	// Gemini 3.8 Flash Cyber — Vertex-only allowlisted id at the standard rates;
+	// the introductory discount does not apply (Vertex pricing page: input $1.50,
+	// cached input $0.15, text output $7.50; verified Dec 9, 2026).
+	// It is absent from OpenRouter's catalog and from the AI Studio model list
+	// (both checked Dec 9, 2026), so it needs no reference_models.rs row:
+	// OpenRouter's `google/` branch delegates to this table.
+	("gemini-3.8-flash-cyber", 1.50, 7.50, 1.50, 0.15),
 	("gemini-3.8-flash", 0.75, 3.75, 0.75, 0.075),
 	("gemini-3.7-flash", 0.75, 3.75, 0.75, 0.075),
 	("gemini-3.6-flash", 0.75, 3.75, 0.75, 0.075),
@@ -97,6 +111,17 @@ pub(super) const PRICING: &[PricingTuple] = &[
 	// Gemini image-generation models: text-token rates only (image output bills
 	// separately), no context caching. Each must precede the text model whose
 	// name it extends (pricing and model pages, verified Nov 26, 2026).
+	// Gemini 3 Pro Image and Gemini 3.1 Flash Image: text-token rates only
+	// (image output bills $120.00 and $60.00 per 1M tokens), no context caching.
+	// Neither id matches an earlier row, so both resolve here
+	// (AI Studio pricing page, verified Dec 9, 2026).
+	("gemini-3-pro-image", 2.00, 12.00, 2.00, 2.00),
+	("gemini-3.1-flash-image", 0.50, 3.00, 0.50, 0.50),
+	// Nano Banana 3: listed with the "New" badge on the AI Studio models page
+	// (checked Dec 9, 2026). Input $1.50, text and thinking output $7.50, images
+	// bill $30.00 per 1M tokens; no context caching (AI Studio pricing page,
+	// verified Dec 9, 2026).
+	("gemini-nano-banana-3", 1.50, 7.50, 1.50, 1.50),
 	// Nano Banana 2.1 (GA Oct 6, 2026); images bill $30.00 per 1M tokens.
 	("gemini-nano-banana-2.1", 1.50, 7.50, 1.50, 1.50),
 	// Nano Banana, deprecated with shutdown on Mar 15, 2027; images bill $0.039 each.
@@ -273,9 +298,22 @@ pub(super) fn gemini_max_input_tokens(model: &str) -> usize {
 	let normalized = normalize_model_name(model);
 	// Image-generation models have smaller windows than the text models whose
 	// names they extend (model pages, verified Nov 26, 2026).
+	// The image ids priced in this change take their input token limits from
+	// Google's model pages (https://aistudio.google.com/docs/models/<id>, which
+	// ai.google.dev/gemini-api/docs/models/<id> redirects to), read Dec 9, 2026:
+	// gemini-3-pro-image 65,536 (also its -preview id), gemini-3.1-flash-image
+	// 131,072, gemini-3.1-flash-lite-image 65,536, gemini-nano-banana-3 131,072.
 	if normalized.contains("gemini-2.5-flash-image") {
 		32_768
 	} else if normalized.contains("gemini-nano-banana-2.1") {
+		131_072
+	} else if normalized.contains("gemini-3-pro-image") {
+		65_536
+	} else if normalized.contains("gemini-3.1-flash-image") {
+		131_072
+	} else if normalized.contains("gemini-3.1-flash-lite-image") {
+		65_536
+	} else if normalized.contains("gemini-nano-banana-3") {
 		131_072
 	} else if normalized.contains("gemini-4") || normalized.contains("gemini-3") || normalized.contains("gemini-2") {
 		1_048_576 // Gemini 2.x/3.x/4.x has ~1M context

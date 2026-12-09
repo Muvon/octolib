@@ -76,22 +76,29 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("gpt-daybreak-blue-latest", 5.00, 30.00, 6.25, 0.50),
 	("gpt-daybreak-red-latest", 12.50, 75.00, 15.625, 1.25),
 	// GPT-5.5 family. gpt-5.5-cyber has no long-context tier.
+	// Shutdown dates in this table come from
+	// https://developers.openai.com/api/docs/deprecations (re-checked Dec 9, 2026).
+	// The rows stay priced so a call that still resolves can be costed.
+	// The official id is gpt-5.5-cyber-preview, which this pattern matches: shut
+	// down Feb 1, 2027.
 	("gpt-5.5-cyber", 12.50, 75.00, 12.50, 1.25),
 	("gpt-5.5-pro", 30.00, 180.00, 30.00, 30.00),
 	("gpt-5.5", 5.00, 30.00, 5.00, 0.50),
 	// GPT-5.4 family
 	("gpt-5.4-pro", 30.00, 180.00, 30.00, 30.00),
 	("gpt-5.4-mini", 0.75, 4.50, 0.75, 0.075),
+	// gpt-5.4-nano shuts down Apr 1, 2027.
 	("gpt-5.4-nano", 0.20, 1.25, 0.20, 0.02),
 	("gpt-5.4", 2.50, 15.00, 2.50, 0.25),
-	// GPT-5.3 family
+	// GPT-5.3 family. gpt-5.3-codex shuts down Apr 1, 2027.
 	("gpt-5.3-codex", 1.75, 14.00, 1.75, 0.175),
 	// GPT-5.2 family
 	("gpt-5.2-pro", 21.00, 168.00, 21.00, 21.00),
 	("gpt-5.2", 1.75, 14.00, 1.75, 0.175),
-	// GPT-5.1 family
+	// GPT-5.1 family. gpt-5.1 shuts down Apr 1, 2027.
 	("gpt-5.1", 1.25, 10.00, 1.25, 0.125),
-	// GPT-5 family
+	// GPT-5 family. gpt-5-pro, gpt-5-mini, gpt-5-nano and gpt-5 shut down
+	// Dec 11, 2026.
 	("gpt-5-pro", 15.00, 120.00, 15.00, 15.00),
 	("gpt-5-mini", 0.25, 2.00, 0.25, 0.025),
 	("gpt-5-nano", 0.05, 0.40, 0.05, 0.005),
@@ -104,7 +111,9 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("gpt-rosalind-research", 5.00, 25.00, 5.00, 0.50),
 	("gpt-rosalind-discovery", 5.00, 25.00, 5.00, 0.50),
 	// GPT-4.1 family
+	// gpt-4.1-mini shuts down Jan 14, 2027.
 	("gpt-4.1-mini", 0.40, 1.60, 0.40, 0.10),
+	// gpt-4.1 shuts down Jan 14, 2027.
 	("gpt-4.1", 2.00, 8.00, 2.00, 0.50),
 	// GPT-4o / realtime / audio
 	("gpt-realtime-2.1-mini", 0.60, 2.40, 0.60, 0.06),
@@ -119,7 +128,9 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("gpt-audio", 2.50, 10.00, 2.50, 2.50),
 	("gpt-4o-mini-realtime-preview", 0.60, 2.40, 0.60, 0.30),
 	("gpt-4o-realtime-preview", 5.00, 20.00, 5.00, 2.50),
+	// gpt-4o-mini shuts down Jan 14, 2027.
 	("gpt-4o-mini", 0.15, 0.60, 0.15, 0.075),
+	// gpt-4o shuts down Jan 14, 2027.
 	("gpt-4o", 2.50, 10.00, 2.50, 1.25),
 	// o3 family: deprecated, shuts down Dec 11, 2026. The pro variant stays above its base name
 	// so the substring lookup hits it first.

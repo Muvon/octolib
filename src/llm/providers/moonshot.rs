@@ -30,6 +30,9 @@
 //! moonshot-v1-{8k,32k,128k} (2026-08-31); kimi-k2-0905-preview,
 //! kimi-k2-0711-preview, kimi-k2-turbo-preview, kimi-k2-thinking and
 //! kimi-k2-thinking-turbo (2026-05-25).
+//! Deprecated but still served (<https://platform.kimi.ai/docs/models>, checked
+//! 2026-12-09): kimi-k2.7-code, kimi-k2.7-code-highspeed and kimi-k2.6 are closed
+//! to users registered after November 1; deprecation expected in late December 2026.
 //!
 //! Caching: Kimi uses AUTOMATIC context caching (no `cache_control` markers).
 //! Response usage carries `cached_tokens` (top-level) and/or

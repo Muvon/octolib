@@ -308,7 +308,10 @@ fn november_2026_models_are_priced_on_the_aggregator_route() {
 		("google/gemini-4-neon", 3.00, 15.00, 0.15),
 		("google/gemini-omni-1.2-flash", 1.50, 9.00, 1.50),
 		("google/gemini-nano-banana-2.1", 1.50, 7.50, 1.50),
-		("google/gemini-2.5-flash-image", 0.30, 2.50, 0.30),
+		// Cache read and write are OpenRouter's own rates for the route ($0.03 and
+		// $0.0833 per 1M, catalog verified Dec 9, 2026), not the Vertex table's
+		// cache-free image rate.
+		("google/gemini-2.5-flash-image", 0.30, 2.50, 0.03),
 		("tencent/hy4", 0.834, 2.501, 0.042),
 		("tencent/hy4-flash", 0.07, 0.281, 0.003),
 		("nex-agi/nex-n2.6", 0.12, 0.40, 0.024),
@@ -326,6 +329,11 @@ fn november_2026_models_are_priced_on_the_aggregator_route() {
 		assert_eq!(pricing.output_price_per_1m, output, "{model}");
 		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
 	}
+
+	// OpenRouter's own cache-write rate for the route ($0.0833 per 1M, catalog
+	// verified Dec 9, 2026); the Vertex table publishes none for the image model.
+	let image = provider.get_model_pricing("google/gemini-2.5-flash-image").unwrap();
+	assert_eq!(image.cache_write_price_per_1m, 0.0833333333333333);
 }
 
 #[test]
@@ -942,4 +950,231 @@ fn december_5_2026_routes_are_priced_on_the_aggregator_route() {
 		assert_eq!(pricing.cache_write_price_per_1m, cache_write, "{model}");
 		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
 	}
+}
+
+/// Rates from OpenRouter's /api/v1/models on 2026-12-09 for routes whose catalog
+/// price differs from what the maker's table returns.
+/// google/gemini-3-pro-image and its -preview id carry the catalog's own cache
+/// rates (write $0.375, read $0.20 per 1M); google/gemini-2.5-flash-image has a
+/// catalog cache-write rate; the remaining three publish none, so their write
+/// rate is the input rate.
+#[test]
+fn december_9_2026_catalog_routes_are_priced_before_maker_delegation() {
+	let provider = OpenRouterProvider::new();
+	for (model, input, output, cache_write, cache_read) in [
+		("openai/gpt-5-image", 10.00, 10.00, 10.00, 1.25),
+		("openai/gpt-5.4-image-2", 8.00, 15.00, 8.00, 2.00),
+		("google/gemini-2.5-flash-image", 0.30, 2.50, 0.0833333333333333, 0.03),
+		("meta/muse-glimmer-30b", 0.30, 1.20, 0.30, 0.04),
+		("google/gemini-3-pro-image", 2.00, 12.00, 0.375, 0.20),
+		("google/gemini-3-pro-image-preview", 2.00, 12.00, 0.375, 0.20),
+	] {
+		let pricing = provider
+			.get_model_pricing(model)
+			.unwrap_or_else(|| panic!("{model} must be priced"));
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, cache_write, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+	}
+
+	// The route match runs on the lowercased id, so casing cannot bypass it.
+	let upper = provider.get_model_pricing("OpenAI/GPT-5-Image").unwrap();
+	assert_eq!(upper.input_price_per_1m, 10.00);
+	assert_eq!(upper.cache_read_price_per_1m, 1.25);
+}
+
+/// Every `:batch` and `:free` id in OpenRouter's catalog, pinned to the rates the
+/// catalog published on 2026-12-09 (92 `:batch` and 12 `:free` ids): a later catalog
+/// change or a dropped row fails here. The rows are embedded rather than read from
+/// `SUFFIXED_PRICING`, so the table and this expectation can drift apart.
+#[test]
+fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
+	let provider = OpenRouterProvider::new();
+	for (model, input, output, cache_write, cache_read) in [
+		("anthropic/claude-fable-5.1:batch", 5.0, 25.0, 6.25, 0.125),
+		("anthropic/claude-fable-5.2:batch", 4.0, 20.0, 5.0, 0.1),
+		("anthropic/claude-fable-5:batch", 5.0, 25.0, 6.25, 0.5),
+		("anthropic/claude-haiku-4.5:batch", 0.5, 2.5, 0.625, 0.05),
+		("anthropic/claude-haiku-5.5:batch", 0.05, 0.25, 0.0625, 0.005),
+		("anthropic/claude-opus-4.1:batch", 7.5, 37.5, 9.375, 0.75),
+		("anthropic/claude-opus-4.5:batch", 2.5, 12.5, 3.125, 0.25),
+		("anthropic/claude-opus-4.6:batch", 2.5, 12.5, 3.125, 0.25),
+		("anthropic/claude-opus-4.7:batch", 2.5, 12.5, 3.125, 0.25),
+		("anthropic/claude-opus-4.8:batch", 2.5, 12.5, 3.125, 0.25),
+		("anthropic/claude-opus-5.5:batch", 2.0, 10.0, 2.5, 0.1),
+		("anthropic/claude-opus-5:batch", 2.5, 12.5, 3.125, 0.25),
+		("anthropic/claude-sonnet-4.6:batch", 1.5, 7.5, 1.875, 0.15),
+		("anthropic/claude-sonnet-5.5:batch", 1.0, 5.0, 1.25, 0.05),
+		("anthropic/claude-sonnet-5:batch", 1.0, 5.0, 1.25, 0.1),
+		("deepseek/deepseek-v4-flash-0731:batch", 0.048, 0.144, 0.048, 0.012),
+		("deepseek/deepseek-v4.1-flash-1017:batch", 0.035, 0.149, 0.035, 0.0029),
+		("deepseek/deepseek-v4.1-flash:batch", 0.05, 0.15, 0.05, 0.004),
+		("google/gemini-3-flash-preview:batch", 0.25, 1.5, 0.25, 0.25),
+		("google/gemini-3.1-flash-lite-image:batch", 0.125, 0.75, 0.0, 0.0125),
+		("google/gemini-3.1-flash-lite:batch", 0.125, 0.75, 0.125, 0.0125),
+		("google/gemini-3.1-pro-preview:batch", 1.0, 6.0, 1.0, 1.0),
+		("google/gemini-3.5-flash-lite:batch", 0.15, 1.25, 0.15, 0.015),
+		("google/gemini-3.5-flash:batch", 0.75, 4.5, 0.75, 0.075),
+		(
+			"google/gemini-3.6-flash:batch",
+			0.375,
+			1.875,
+			0.0416666666666667,
+			0.0375,
+		),
+		(
+			"google/gemini-3.7-flash:batch",
+			0.375,
+			1.875,
+			0.0416666666666667,
+			0.0375,
+		),
+		(
+			"google/gemini-3.8-flash:batch",
+			0.375,
+			1.875,
+			0.0416666666666667,
+			0.0375,
+		),
+		("google/gemini-4-argon:batch", 2.0, 10.0, 0.375, 0.1),
+		("google/gemini-4-carbon:batch", 2.0, 10.0, 0.375, 0.1),
+		("google/gemini-4-hydrogen:batch", 0.75, 3.75, 0.0833333333333333, 0.0375),
+		// 1/12: the catalog prints the same rate rounded to 15 digits.
+		("google/gemini-4-neon:batch", 1.5, 7.5, 0.08333333333333333, 0.075),
+		("google/gemini-nano-banana-2.1:batch", 0.75, 3.75, 0.0, 0.075),
+		("google/gemma-4-26b-a4b-it:free", 0.0, 0.0, 0.0, 0.0),
+		("google/gemma-4-31b-it:free", 0.0, 0.0, 0.0, 0.0),
+		("liquid/lfm-3-1.7b:free", 0.0, 0.0, 0.0, 0.0),
+		("meta/muse-ember-1.1:free", 0.0, 0.0, 0.0, 0.0),
+		("meta/muse-glimmer-30b:batch", 0.24, 0.96, 0.24, 0.032),
+		("minimax/minimax-m3:batch", 0.224, 0.88, 0.224, 0.0448),
+		("mistralai/codestral-2508:batch", 0.15, 0.45, 0.15, 0.015),
+		("mistralai/ministral-8b-2512:batch", 0.075, 0.075, 0.075, 0.0075),
+		("mistralai/mistral-large-2512:batch", 0.25, 0.75, 0.25, 0.025),
+		("mistralai/mistral-medium-3-5:batch", 0.75, 3.75, 0.75, 0.75),
+		("mistralai/mistral-small-2603:batch", 0.075, 0.3, 0.075, 0.0075),
+		("moonshotai/kimi-k3.1-pro:batch", 0.372, 5.583, 0.372, 0.1),
+		("moonshotai/kimi-k3:batch", 2.28, 11.4, 2.28, 0.228),
+		("morph/morph-v3-fast:batch", 0.4, 0.6, 0.4, 0.4),
+		("morph/morph-v3-large:batch", 0.45, 0.95, 0.45, 0.45),
+		("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", 0.0, 0.0, 0.0, 0.0),
+		("nvidia/nemotron-3-ultra-550b-a55b:free", 0.0, 0.0, 0.0, 0.0),
+		("nvidia/nemotron-3.5-lightning:free", 0.0, 0.0, 0.0, 0.0),
+		("nvidia/nemotron-3.5-super-vl:free", 0.0, 0.0, 0.0, 0.0),
+		("openai/gpt-4.1-mini:batch", 0.2, 0.8, 0.2, 0.05),
+		("openai/gpt-4.1:batch", 1.0, 4.0, 1.0, 0.25),
+		("openai/gpt-4o-mini:batch", 0.075, 0.3, 0.075, 0.0375),
+		("openai/gpt-4o:batch", 1.25, 5.0, 1.25, 0.625),
+		("openai/gpt-5-mini:batch", 0.125, 1.0, 0.125, 0.0125),
+		("openai/gpt-5-nano:batch", 0.025, 0.2, 0.025, 0.0025),
+		("openai/gpt-5-pro:batch", 7.5, 60.0, 7.5, 7.5),
+		("openai/gpt-5.1:batch", 0.625, 5.0, 0.625, 0.0625),
+		("openai/gpt-5.2-pro:batch", 10.5, 84.0, 10.5, 10.5),
+		("openai/gpt-5.2:batch", 0.875, 7.0, 0.875, 0.0875),
+		("openai/gpt-5.4-mini:batch", 0.375, 2.25, 0.375, 0.0375),
+		("openai/gpt-5.4-nano:batch", 0.1, 0.625, 0.1, 0.01),
+		("openai/gpt-5.4-pro:batch", 15.0, 90.0, 15.0, 15.0),
+		("openai/gpt-5.4:batch", 1.25, 7.5, 1.25, 0.125),
+		("openai/gpt-5.5-pro:batch", 15.0, 90.0, 15.0, 15.0),
+		("openai/gpt-5.5:batch", 2.5, 15.0, 2.5, 0.25),
+		("openai/gpt-5.6-luna-pro:batch", 0.1, 0.6, 0.1, 0.01),
+		("openai/gpt-5.6-luna:batch", 0.1, 0.6, 0.1, 0.01),
+		("openai/gpt-5.6-sol-pro:batch", 2.5, 15.0, 3.125, 0.25),
+		("openai/gpt-5.6-sol:batch", 2.5, 15.0, 3.125, 0.25),
+		("openai/gpt-5.6-terra-pro:batch", 1.0, 6.0, 1.0, 0.1),
+		("openai/gpt-5.6-terra:batch", 1.0, 6.0, 1.0, 0.1),
+		("openai/gpt-5:batch", 0.625, 5.0, 0.625, 0.0625),
+		("openai/gpt-6-astra-pro:batch", 5.0, 25.0, 6.25, 0.5),
+		("openai/gpt-6-astra:batch", 5.0, 25.0, 6.25, 0.5),
+		("openai/gpt-6-luna-pro:batch", 0.05, 0.25, 0.0625, 0.005),
+		("openai/gpt-6-luna:batch", 0.05, 0.25, 0.0625, 0.005),
+		("openai/gpt-6-sol-pro:batch", 1.0, 5.0, 1.25, 0.1),
+		("openai/gpt-6-sol:batch", 1.0, 5.0, 1.25, 0.1),
+		("openai/gpt-6.1-sol-pro:batch", 1.0, 5.0, 1.25, 0.05),
+		("openai/gpt-6.1-sol:batch", 1.0, 5.0, 1.25, 0.05),
+		("openai/gpt-6.1-terra-pro:batch", 0.5, 2.5, 0.625, 0.025),
+		("openai/gpt-6.1-terra:batch", 0.5, 2.5, 0.625, 0.025),
+		("openai/gpt-6.2-astra-pro:batch", 4.0, 20.0, 5.0, 0.2),
+		("openai/gpt-6.2-astra:batch", 4.0, 20.0, 5.0, 0.2),
+		("openai/gpt-6.2-sol-pro:batch", 1.0, 5.0, 1.25, 0.05),
+		("openai/gpt-6.2-sol:batch", 1.0, 5.0, 1.25, 0.05),
+		("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0296),
+		("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
+		("openai/o3:batch", 1.0, 4.0, 1.0, 0.25),
+		("particle-ai/particle-1:free", 0.0, 0.0, 0.0, 0.0),
+		("qwen/qwen3.7-plus:batch", 0.23, 0.92, 0.23, 0.23),
+		("qwen/qwen3.8-27b:batch", 0.16, 2.0, 0.16, 0.04),
+		("qwen/qwen3.8-max-0902:batch", 1.15, 3.45, 1.15, 1.15),
+		("recursive/flint-v1.1:free", 0.0, 0.0, 0.0, 0.0),
+		("scaledown/toolcall:free", 0.0, 0.0, 0.0, 0.0),
+		("thinkingmachines/inkling-small:batch", 0.36, 0.96, 0.36, 0.08),
+		("x-ai/grok-4.3:batch", 1.0, 2.0, 1.0, 0.16),
+		("x-ai/grok-4.6:batch", 1.6, 4.8, 1.6, 0.4),
+		("x-ai/grok-4.7:batch", 1.6, 4.8, 1.6, 0.4),
+		("z-ai/glm-5.3-flash:batch", 0.023, 0.068, 0.023, 0.009),
+		("z-ai/glm-5.3:batch", 0.28, 1.249, 0.28, 0.061),
+		("~recursive/flint-latest:free", 0.0, 0.0, 0.0, 0.0),
+	] {
+		let pricing = provider
+			.get_model_pricing(model)
+			.unwrap_or_else(|| panic!("{model} must be priced"));
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, cache_write, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+	}
+
+	// The non-suffixed ids keep the price they had before the suffixed table.
+	for (model, input, output, cache_write, cache_read) in [
+		("meta/muse-glimmer-30b", 0.30, 1.20, 0.30, 0.04),
+		("meta/muse-ember-1.1", 0.07, 0.35, 0.07, 0.002),
+		("openai/gpt-6.2-astra", 8.00, 40.00, 10.00, 0.40),
+	] {
+		let pricing = provider
+			.get_model_pricing(model)
+			.unwrap_or_else(|| panic!("{model} must be priced"));
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, cache_write, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+	}
+}
+
+/// Ids OpenRouter serves that the maker's table does not price must reach the
+/// reference table instead of returning no price at all. Catalog ids as of
+/// 2026-12-09.
+#[test]
+fn maker_table_gaps_fall_back_to_the_reference_table() {
+	let provider = OpenRouterProvider::new();
+	for model in [
+		"anthropic/claude-sonnet-4.5",
+		"anthropic/claude-opus-4.1",
+		"openai/gpt-oss-120b",
+		"openai/gpt-oss-20b",
+		"openai/gpt-oss-safeguard-20b",
+		"openai/gpt-5.1-codex",
+		"openai/gpt-5.1-codex-mini",
+		"openai/gpt-5.1-codex-max",
+		"openai/gpt-5.2-codex",
+		"openai/gpt-4.1-nano",
+		"openai/gpt-4o-2024-05-13",
+		"google/gemma-4-26b-a4b-it",
+		"google/gemma-4-31b-it",
+		"google/gemma-3-4b-it",
+		"google/gemma-3-12b-it",
+		"google/gemma-3-27b-it",
+		"google/gemini-3-pro-image",
+		"google/gemini-3.1-flash-image",
+		"google/gemini-3.1-flash-lite-image",
+		"google/gemini-nano-banana-3",
+	] {
+		assert!(provider.get_model_pricing(model).is_some(), "{model} must be priced");
+	}
+
+	// A route the maker table prices keeps the maker's rate.
+	let sonnet = provider.get_model_pricing("anthropic/claude-sonnet-5").unwrap();
+	assert_eq!(sonnet.input_price_per_1m, 2.00);
+	assert_eq!(sonnet.output_price_per_1m, 10.00);
+	assert_eq!(sonnet.cache_read_price_per_1m, 0.20);
 }

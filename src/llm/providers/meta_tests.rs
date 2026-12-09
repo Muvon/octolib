@@ -140,3 +140,59 @@ fn test_cost_calculation_cached_input() {
 	assert!((cost_cached - expected_cached).abs() < 0.001);
 	assert!(cost_cached < cost);
 }
+
+/// Rates from https://dev.meta.ai/docs/pricing-rate-limits on Dec 9, 2026:
+/// Muse Ember 1.1 bills the same rate at any context length.
+#[test]
+fn muse_ember_1_1_is_supported_and_flat_at_every_context_length() {
+	let provider = MetaProvider::new();
+	assert!(provider.supports_model("muse-ember-1.1"));
+
+	let pricing = provider.get_model_pricing("muse-ember-1.1").unwrap();
+	assert_eq!(pricing.input_price_per_1m, 0.07);
+	assert_eq!(pricing.output_price_per_1m, 0.35);
+	assert_eq!(pricing.cache_write_price_per_1m, 0.07);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.002);
+
+	// 200K prompt tokens, cached ones included, and well past it: same rates.
+	let base = request_cost("muse-ember-1.1", &pricing, 150_000, 0, 50_000, 100_000);
+	assert!((base - (0.15 * 0.07 + 0.05 * 0.002 + 0.1 * 0.35)).abs() < 1e-12);
+	let long = request_cost("muse-ember-1.1", &pricing, 300_000, 0, 50_000, 100_000);
+	assert!((long - (0.30 * 0.07 + 0.05 * 0.002 + 0.1 * 0.35)).abs() < 1e-12);
+
+	// Muse Ember 1.0 keeps its 3x long-context tier and its own rates.
+	let ember = provider.get_model_pricing("muse-ember-1.0").unwrap();
+	assert_eq!(ember.input_price_per_1m, 0.10);
+	assert_eq!(ember.output_price_per_1m, 0.50);
+	assert_eq!(ember.cache_write_price_per_1m, 0.10);
+	assert_eq!(ember.cache_read_price_per_1m, 0.004);
+	let tiered = request_cost("muse-ember-1.0", &ember, 300_000, 0, 0, 100_000);
+	assert!((tiered - 3.0 * (0.30 * 0.10 + 0.1 * 0.50)).abs() < 1e-12);
+
+	// The 200K boundary itself is unchanged: one token past it starts the tier
+	// on 1.0 and changes nothing on 1.1.
+	let at_threshold = request_cost("muse-ember-1.0", &ember, 200_000, 0, 0, 0);
+	assert!((at_threshold - 0.20 * 0.10).abs() < 1e-12);
+	let past_threshold = request_cost("muse-ember-1.0", &ember, 200_001, 0, 0, 0);
+	assert!((past_threshold - 3.0 * 0.200001 * 0.10).abs() < 1e-12);
+	let ember_past = request_cost("muse-ember-1.1", &pricing, 200_001, 0, 0, 0);
+	assert!((ember_past - 0.200001 * 0.07).abs() < 1e-12);
+}
+
+/// The unversioned `muse-ember` id is Muse Ember 1.0 (reference_models.rs maps it
+/// there), so it keeps the 3x tier above 200K prompt tokens; 1.1 stays flat.
+#[test]
+fn unversioned_muse_ember_keeps_the_long_context_tier() {
+	let provider = MetaProvider::new();
+	let ember = provider.get_model_pricing("muse-ember-1.0").unwrap();
+	let flat = provider.get_model_pricing("muse-ember-1.1").unwrap();
+
+	let unversioned = request_cost("muse-ember", &ember, 300_000, 0, 0, 100_000);
+	assert!((unversioned - 3.0 * (0.30 * 0.10 + 0.1 * 0.50)).abs() < 1e-12);
+
+	let versioned = request_cost("muse-ember-1.0", &ember, 300_000, 0, 0, 100_000);
+	assert!((versioned - unversioned).abs() < 1e-12);
+
+	let ember_flat = request_cost("muse-ember-1.1", &flat, 300_000, 0, 0, 100_000);
+	assert!((ember_flat - (0.30 * 0.07 + 0.1 * 0.35)).abs() < 1e-12);
+}

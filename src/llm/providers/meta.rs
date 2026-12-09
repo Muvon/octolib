@@ -68,6 +68,9 @@ const META_API_URL: &str = "https://api.meta.ai/v1/chat/completions";
 // stay before their base versions because matching is substring-based.
 pub(crate) const PRICING: &[PricingTuple] = &[
 	("muse-wonder-1.0", 4.00, 20.00, 4.00, 0.20),
+	// Flat at every context length: Muse Ember 1.1 has no long-context rates
+	// (https://dev.meta.ai/docs/pricing-rate-limits, verified Dec 9, 2026).
+	("muse-ember-1.1", 0.07, 0.35, 0.07, 0.002),
 	// Base tier, prompts up to 200K tokens; see MUSE_EMBER_LONG_CONTEXT_*.
 	("muse-ember-1.0", 0.10, 0.50, 0.10, 0.004),
 	// Contributor tier (1.3 / 1.2): $0.10 in / $0.20 out / $0.002 cached
@@ -82,10 +85,16 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 /// Context window shared by Muse Wonder, Muse Ember and every Muse Spark version.
 const MAX_INPUT_TOKENS: usize = 1_048_576;
 
-/// Muse Ember's long-context tier (pricing page above): a request whose input,
-/// cached tokens included, passes 200K tokens pays 3x every rate, and the
-/// higher rate applies to the whole request, not only the tokens past 200K.
+/// Every Muse Ember id, versioned or not: the unversioned `muse-ember` is the
+/// name OpenRouter uses for Muse Ember 1.0 (reference_models.rs maps it there),
+/// so it carries the same long-context tier as 1.0.
 const MUSE_EMBER_PATTERN: &str = "muse-ember";
+/// Muse Ember 1.0's long-context tier (pricing page above): a request whose
+/// input, cached tokens included, passes 200K tokens pays 3x every rate, and the
+/// higher rate applies to the whole request, not only the tokens past 200K.
+/// Muse Ember 1.1 has no long-context rates, so it is the one Muse Ember id the
+/// multiplier does not reach (pricing page, verified Dec 9, 2026).
+const MUSE_EMBER_FLAT_PATTERN: &str = "muse-ember-1.1";
 const MUSE_EMBER_LONG_CONTEXT_THRESHOLD: u64 = 200_000;
 const MUSE_EMBER_LONG_CONTEXT_MULTIPLIER: f64 = 3.0;
 
@@ -100,7 +109,11 @@ fn request_cost(
 ) -> f64 {
 	let cost = pricing.calculate_cost(input_tokens, cache_write_tokens, cache_read_tokens, output_tokens);
 	let prompt_tokens = input_tokens + cache_write_tokens + cache_read_tokens;
-	if normalize_model_name(model).contains(MUSE_EMBER_PATTERN) && prompt_tokens > MUSE_EMBER_LONG_CONTEXT_THRESHOLD {
+	let normalized = normalize_model_name(model);
+	if normalized.contains(MUSE_EMBER_PATTERN)
+		&& !normalized.contains(MUSE_EMBER_FLAT_PATTERN)
+		&& prompt_tokens > MUSE_EMBER_LONG_CONTEXT_THRESHOLD
+	{
 		cost * MUSE_EMBER_LONG_CONTEXT_MULTIPLIER
 	} else {
 		cost

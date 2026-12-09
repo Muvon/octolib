@@ -523,8 +523,8 @@ fn august_2026_additions_resolve() {
 	assert_eq!(p.input_price_per_1m, 1.25);
 	assert_eq!(p.cache_read_price_per_1m, 0.15);
 	let p = get_reference_pricing("meta-models/Muse-Glimmer-30B").unwrap();
-	assert_eq!(p.input_price_per_1m, 0.30);
-	assert_eq!(p.output_price_per_1m, 1.10);
+	assert_eq!(p.input_price_per_1m, 0.35);
+	assert_eq!(p.output_price_per_1m, 1.50);
 	assert!(proxy_route_enforces_response_schema("meta/muse-spark-1.2"));
 }
 
@@ -1247,4 +1247,55 @@ fn haiku_5_5_reference_metadata_and_aliases() {
 		let long = pricing.calculate_cost(10_000, 90_001, 0, 20_000) * 5.0;
 		assert!((calculate_reference_cost_with_cache(model, 10_000, 90_001, 0, 20_000).unwrap() - long).abs() < 1e-12);
 	}
+}
+
+/// Rows added from the Meta and Google pricing pages on Dec 9, 2026.
+#[test]
+fn december_9_2026_reference_rows_resolve() {
+	use crate::llm::providers::OpenRouterProvider;
+	use crate::llm::traits::AiProvider;
+
+	let ember = get_reference_pricing("muse-ember-1.1").unwrap();
+	assert_eq!(ember.input_price_per_1m, 0.07);
+	assert_eq!(ember.output_price_per_1m, 0.35);
+	assert_eq!(ember.cache_write_price_per_1m, 0.07);
+	assert_eq!(ember.cache_read_price_per_1m, 0.002);
+	let ember_caps = get_reference_capabilities("muse-ember-1.1").unwrap();
+	assert!(ember_caps.vision);
+	assert!(ember_caps.video);
+	assert!(ember_caps.structured_output);
+	assert_eq!(ember_caps.max_input_tokens, 1_048_576);
+
+	// 1.0 and its unversioned alias keep their own row and rates.
+	assert_eq!(
+		get_reference_pricing("muse-ember-1.0").unwrap().input_price_per_1m,
+		0.10
+	);
+	assert_eq!(
+		get_reference_pricing("meta/muse-ember").unwrap().input_price_per_1m,
+		0.10
+	);
+
+	let banana = get_reference_pricing("gemini-nano-banana-3").unwrap();
+	assert_eq!(banana.input_price_per_1m, 1.50);
+	assert_eq!(banana.output_price_per_1m, 7.50);
+	assert_eq!(banana.cache_write_price_per_1m, 1.50);
+	assert_eq!(banana.cache_read_price_per_1m, 1.50);
+	let banana_caps = get_reference_capabilities("gemini-nano-banana-3").unwrap();
+	assert!(banana_caps.vision);
+	assert!(banana_caps.video);
+	assert!(!banana_caps.structured_output);
+	assert_eq!(banana_caps.max_input_tokens, 131_072);
+	// Nano Banana 2.1 is untouched.
+	assert_eq!(
+		get_reference_pricing("gemini-nano-banana-2.1")
+			.unwrap()
+			.output_price_per_1m,
+		7.50
+	);
+
+	// The OpenRouter routes of both models are priced.
+	let openrouter = OpenRouterProvider::new();
+	assert!(openrouter.get_model_pricing("meta/muse-ember-1.1").is_some());
+	assert!(openrouter.get_model_pricing("google/gemini-nano-banana-3").is_some());
 }

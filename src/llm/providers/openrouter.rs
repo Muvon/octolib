@@ -116,6 +116,140 @@ where
 	Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 
+/// Every `:batch` and `:free` id in OpenRouter's catalog, priced from the catalog
+/// itself: <https://openrouter.ai/api/v1/models>, read Dec 9, 2026 - 92 `:batch` and
+/// 12 `:free` ids. Rows are copied, never derived: batch is not a uniform
+/// discount - the catalog lists `moonshotai/kimi-k3.1-pro` at $0.253 per 1M input
+/// and `moonshotai/kimi-k3.1-pro:batch` at $0.372, so a batch rate cannot be
+/// derived from the base route. A `null` cache rate falls back to the prompt rate;
+/// `:free` ids are 0 on all four rates.
+const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
+	("anthropic/claude-fable-5.1:batch", 5.0, 25.0, 6.25, 0.125),
+	("anthropic/claude-fable-5.2:batch", 4.0, 20.0, 5.0, 0.1),
+	("anthropic/claude-fable-5:batch", 5.0, 25.0, 6.25, 0.5),
+	("anthropic/claude-haiku-4.5:batch", 0.5, 2.5, 0.625, 0.05),
+	("anthropic/claude-haiku-5.5:batch", 0.05, 0.25, 0.0625, 0.005),
+	("anthropic/claude-opus-4.1:batch", 7.5, 37.5, 9.375, 0.75),
+	("anthropic/claude-opus-4.5:batch", 2.5, 12.5, 3.125, 0.25),
+	("anthropic/claude-opus-4.6:batch", 2.5, 12.5, 3.125, 0.25),
+	("anthropic/claude-opus-4.7:batch", 2.5, 12.5, 3.125, 0.25),
+	("anthropic/claude-opus-4.8:batch", 2.5, 12.5, 3.125, 0.25),
+	("anthropic/claude-opus-5.5:batch", 2.0, 10.0, 2.5, 0.1),
+	("anthropic/claude-opus-5:batch", 2.5, 12.5, 3.125, 0.25),
+	("anthropic/claude-sonnet-4.6:batch", 1.5, 7.5, 1.875, 0.15),
+	("anthropic/claude-sonnet-5.5:batch", 1.0, 5.0, 1.25, 0.05),
+	("anthropic/claude-sonnet-5:batch", 1.0, 5.0, 1.25, 0.1),
+	("deepseek/deepseek-v4-flash-0731:batch", 0.048, 0.144, 0.048, 0.012),
+	("deepseek/deepseek-v4.1-flash-1017:batch", 0.035, 0.149, 0.035, 0.0029),
+	("deepseek/deepseek-v4.1-flash:batch", 0.05, 0.15, 0.05, 0.004),
+	("google/gemini-3-flash-preview:batch", 0.25, 1.5, 0.25, 0.25),
+	("google/gemini-3.1-flash-lite-image:batch", 0.125, 0.75, 0.0, 0.0125),
+	("google/gemini-3.1-flash-lite:batch", 0.125, 0.75, 0.125, 0.0125),
+	("google/gemini-3.1-pro-preview:batch", 1.0, 6.0, 1.0, 1.0),
+	("google/gemini-3.5-flash-lite:batch", 0.15, 1.25, 0.15, 0.015),
+	("google/gemini-3.5-flash:batch", 0.75, 4.5, 0.75, 0.075),
+	(
+		"google/gemini-3.6-flash:batch",
+		0.375,
+		1.875,
+		0.0416666666666667,
+		0.0375,
+	),
+	(
+		"google/gemini-3.7-flash:batch",
+		0.375,
+		1.875,
+		0.0416666666666667,
+		0.0375,
+	),
+	(
+		"google/gemini-3.8-flash:batch",
+		0.375,
+		1.875,
+		0.0416666666666667,
+		0.0375,
+	),
+	("google/gemini-4-argon:batch", 2.0, 10.0, 0.375, 0.1),
+	("google/gemini-4-carbon:batch", 2.0, 10.0, 0.375, 0.1),
+	("google/gemini-4-hydrogen:batch", 0.75, 3.75, 0.0833333333333333, 0.0375),
+	// The catalog prints this write rate rounded to 15 digits (0.0833333333333333);
+	// 1/12 is the same rate and is what the December route test has always pinned.
+	("google/gemini-4-neon:batch", 1.5, 7.5, 0.08333333333333333, 0.075),
+	("google/gemini-nano-banana-2.1:batch", 0.75, 3.75, 0.0, 0.075),
+	("google/gemma-4-26b-a4b-it:free", 0.0, 0.0, 0.0, 0.0),
+	("google/gemma-4-31b-it:free", 0.0, 0.0, 0.0, 0.0),
+	("liquid/lfm-3-1.7b:free", 0.0, 0.0, 0.0, 0.0),
+	("meta/muse-ember-1.1:free", 0.0, 0.0, 0.0, 0.0),
+	("meta/muse-glimmer-30b:batch", 0.24, 0.96, 0.24, 0.032),
+	("minimax/minimax-m3:batch", 0.224, 0.88, 0.224, 0.0448),
+	("mistralai/codestral-2508:batch", 0.15, 0.45, 0.15, 0.015),
+	("mistralai/ministral-8b-2512:batch", 0.075, 0.075, 0.075, 0.0075),
+	("mistralai/mistral-large-2512:batch", 0.25, 0.75, 0.25, 0.025),
+	("mistralai/mistral-medium-3-5:batch", 0.75, 3.75, 0.75, 0.75),
+	("mistralai/mistral-small-2603:batch", 0.075, 0.3, 0.075, 0.0075),
+	("moonshotai/kimi-k3.1-pro:batch", 0.372, 5.583, 0.372, 0.1),
+	("moonshotai/kimi-k3:batch", 2.28, 11.4, 2.28, 0.228),
+	("morph/morph-v3-fast:batch", 0.4, 0.6, 0.4, 0.4),
+	("morph/morph-v3-large:batch", 0.45, 0.95, 0.45, 0.45),
+	("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", 0.0, 0.0, 0.0, 0.0),
+	("nvidia/nemotron-3-ultra-550b-a55b:free", 0.0, 0.0, 0.0, 0.0),
+	("nvidia/nemotron-3.5-lightning:free", 0.0, 0.0, 0.0, 0.0),
+	("nvidia/nemotron-3.5-super-vl:free", 0.0, 0.0, 0.0, 0.0),
+	("openai/gpt-4.1-mini:batch", 0.2, 0.8, 0.2, 0.05),
+	("openai/gpt-4.1:batch", 1.0, 4.0, 1.0, 0.25),
+	("openai/gpt-4o-mini:batch", 0.075, 0.3, 0.075, 0.0375),
+	("openai/gpt-4o:batch", 1.25, 5.0, 1.25, 0.625),
+	("openai/gpt-5-mini:batch", 0.125, 1.0, 0.125, 0.0125),
+	("openai/gpt-5-nano:batch", 0.025, 0.2, 0.025, 0.0025),
+	("openai/gpt-5-pro:batch", 7.5, 60.0, 7.5, 7.5),
+	("openai/gpt-5.1:batch", 0.625, 5.0, 0.625, 0.0625),
+	("openai/gpt-5.2-pro:batch", 10.5, 84.0, 10.5, 10.5),
+	("openai/gpt-5.2:batch", 0.875, 7.0, 0.875, 0.0875),
+	("openai/gpt-5.4-mini:batch", 0.375, 2.25, 0.375, 0.0375),
+	("openai/gpt-5.4-nano:batch", 0.1, 0.625, 0.1, 0.01),
+	("openai/gpt-5.4-pro:batch", 15.0, 90.0, 15.0, 15.0),
+	("openai/gpt-5.4:batch", 1.25, 7.5, 1.25, 0.125),
+	("openai/gpt-5.5-pro:batch", 15.0, 90.0, 15.0, 15.0),
+	("openai/gpt-5.5:batch", 2.5, 15.0, 2.5, 0.25),
+	("openai/gpt-5.6-luna-pro:batch", 0.1, 0.6, 0.1, 0.01),
+	("openai/gpt-5.6-luna:batch", 0.1, 0.6, 0.1, 0.01),
+	("openai/gpt-5.6-sol-pro:batch", 2.5, 15.0, 3.125, 0.25),
+	("openai/gpt-5.6-sol:batch", 2.5, 15.0, 3.125, 0.25),
+	("openai/gpt-5.6-terra-pro:batch", 1.0, 6.0, 1.0, 0.1),
+	("openai/gpt-5.6-terra:batch", 1.0, 6.0, 1.0, 0.1),
+	("openai/gpt-5:batch", 0.625, 5.0, 0.625, 0.0625),
+	("openai/gpt-6-astra-pro:batch", 5.0, 25.0, 6.25, 0.5),
+	("openai/gpt-6-astra:batch", 5.0, 25.0, 6.25, 0.5),
+	("openai/gpt-6-luna-pro:batch", 0.05, 0.25, 0.0625, 0.005),
+	("openai/gpt-6-luna:batch", 0.05, 0.25, 0.0625, 0.005),
+	("openai/gpt-6-sol-pro:batch", 1.0, 5.0, 1.25, 0.1),
+	("openai/gpt-6-sol:batch", 1.0, 5.0, 1.25, 0.1),
+	("openai/gpt-6.1-sol-pro:batch", 1.0, 5.0, 1.25, 0.05),
+	("openai/gpt-6.1-sol:batch", 1.0, 5.0, 1.25, 0.05),
+	("openai/gpt-6.1-terra-pro:batch", 0.5, 2.5, 0.625, 0.025),
+	("openai/gpt-6.1-terra:batch", 0.5, 2.5, 0.625, 0.025),
+	("openai/gpt-6.2-astra-pro:batch", 4.0, 20.0, 5.0, 0.2),
+	("openai/gpt-6.2-astra:batch", 4.0, 20.0, 5.0, 0.2),
+	("openai/gpt-6.2-sol-pro:batch", 1.0, 5.0, 1.25, 0.05),
+	("openai/gpt-6.2-sol:batch", 1.0, 5.0, 1.25, 0.05),
+	("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0296),
+	("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
+	("openai/o3:batch", 1.0, 4.0, 1.0, 0.25),
+	("particle-ai/particle-1:free", 0.0, 0.0, 0.0, 0.0),
+	("qwen/qwen3.7-plus:batch", 0.23, 0.92, 0.23, 0.23),
+	("qwen/qwen3.8-27b:batch", 0.16, 2.0, 0.16, 0.04),
+	("qwen/qwen3.8-max-0902:batch", 1.15, 3.45, 1.15, 1.15),
+	("recursive/flint-v1.1:free", 0.0, 0.0, 0.0, 0.0),
+	("scaledown/toolcall:free", 0.0, 0.0, 0.0, 0.0),
+	("thinkingmachines/inkling-small:batch", 0.36, 0.96, 0.36, 0.08),
+	("x-ai/grok-4.3:batch", 1.0, 2.0, 1.0, 0.16),
+	("x-ai/grok-4.6:batch", 1.6, 4.8, 1.6, 0.4),
+	("x-ai/grok-4.7:batch", 1.6, 4.8, 1.6, 0.4),
+	("z-ai/glm-5.3-flash:batch", 0.023, 0.068, 0.023, 0.009),
+	("z-ai/glm-5.3:batch", 0.28, 1.249, 0.28, 0.061),
+	("~recursive/flint-latest:free", 0.0, 0.0, 0.0, 0.0),
+];
+
 static CATALOG: OnceCell<Vec<CatalogModel>> = OnceCell::const_new();
 
 async fn fetch_catalog(
@@ -384,17 +518,17 @@ impl AiProvider for OpenRouterProvider {
 		// Try to detect provider from model name and delegate to their pricing
 		let normalized = normalize_model_name(model);
 
-		// OpenRouter's November batch IDs sell the underlying model at a
-		// separate rate. Gemini cache storage is not halved. Do not apply a
-		// blanket discount to unlisted :batch routes.
-		let batch = match normalized.as_str() {
-			"openai/gpt-6.2-astra:batch" | "openai/gpt-6.2-astra-pro:batch" => Some((4.0, 20.0, 5.0, 0.20)),
-			"openai/gpt-6.2-sol:batch" | "openai/gpt-6.2-sol-pro:batch" => Some((1.0, 5.0, 1.25, 0.05)),
-			"google/gemini-4-neon:batch" => Some((1.5, 7.5, 1.0 / 12.0, 0.075)),
-			_ => None,
-		};
-		if let Some((input, output, write, read)) = batch {
-			return Some(crate::llm::types::ModelPricing::new(input, output, write, read));
+		// Suffixed catalog ids (`:batch` and `:free`) are priced from OpenRouter's own
+		// catalog, never from the maker's table: see `SUFFIXED_PRICING`.
+		if let Some(&(_, input, output, cache_write, cache_read)) =
+			SUFFIXED_PRICING.iter().find(|row| row.0 == normalized.as_str())
+		{
+			return Some(crate::llm::types::ModelPricing::new(
+				input,
+				output,
+				cache_write,
+				cache_read,
+			));
 		}
 
 		// ~ aliases belong to OpenRouter, not the maker's API catalogue.
@@ -413,13 +547,41 @@ impl AiProvider for OpenRouterProvider {
 			return crate::llm::reference_models::get_reference_pricing(model);
 		}
 
+		// Routes OpenRouter sells at rates the maker's table does not carry, priced
+		// from its own catalog on Dec 9, 2026 (<https://openrouter.ai/api/v1/models>).
+		// google/gemini-3-pro-image and google/gemini-3-pro-image-preview carry the
+		// catalog's own cache rates (write $0.375, read $0.20 per 1M) instead of the
+		// Vertex row's; google/gemini-2.5-flash-image uses its own catalog cache-write
+		// rate ($0.0833 per 1M); the remaining three publish none, so their write rate
+		// is the input rate.
+		if let Some((input, output, cache_write, cache_read)) = match normalized.as_str() {
+			"openai/gpt-5-image" => Some((10.00, 10.00, 10.00, 1.25)),
+			"openai/gpt-5.4-image-2" => Some((8.00, 15.00, 8.00, 2.00)),
+			"google/gemini-2.5-flash-image" => Some((0.30, 2.50, 0.0833333333333333, 0.03)),
+			"google/gemini-3-pro-image" => Some((2.00, 12.00, 0.375, 0.20)),
+			"google/gemini-3-pro-image-preview" => Some((2.00, 12.00, 0.375, 0.20)),
+			"meta/muse-glimmer-30b" => Some((0.30, 1.20, 0.30, 0.04)),
+			_ => None,
+		} {
+			return Some(crate::llm::types::ModelPricing::new(
+				input,
+				output,
+				cache_write,
+				cache_read,
+			));
+		}
+
 		// Anthropic models (claude)
 		if normalized.starts_with("anthropic/") || normalized.contains("claude") {
 			// Delegate to Anthropic provider pricing. OpenRouter spells versions
 			// with dots (`claude-sonnet-5.5`), Anthropic's table with dashes; a
 			// dotted id would substring-match the older `claude-sonnet-5` row.
 			let anthropic = crate::llm::providers::AnthropicProvider::new();
-			let pricing = anthropic.get_model_pricing(&normalized.replace('.', "-"))?;
+			let pricing = anthropic
+				.get_model_pricing(&normalized.replace('.', "-"))
+				// OpenRouter still lists Claude routes the maker's table dropped
+				// (`claude-sonnet-4.5`, `claude-opus-4.1`); the reference table prices them.
+				.or_else(|| crate::llm::reference_models::get_reference_pricing(model))?;
 			// Fast mode is a request option on the Claude API, but OpenRouter
 			// sells it as a separate `-fast` route. It doubles every rate:
 			// <https://platform.claude.com/docs/en/about-claude/pricing#fast-mode-pricing>
@@ -437,7 +599,11 @@ impl AiProvider for OpenRouterProvider {
 		// OpenAI models (gpt)
 		if normalized.starts_with("openai/") || normalized.contains("gpt-") {
 			let openai = crate::llm::providers::OpenAiProvider::new();
-			return openai.get_model_pricing(model);
+			// OpenRouter lists OpenAI routes the maker's table does not price
+			// (gpt-oss, the codex snapshots, gpt-4.1-nano, dated gpt-4o ids).
+			return openai
+				.get_model_pricing(model)
+				.or_else(|| crate::llm::reference_models::get_reference_pricing(model));
 		}
 
 		// DeepSeek models
@@ -453,7 +619,10 @@ impl AiProvider for OpenRouterProvider {
 		// Google models (gemini)
 		if normalized.starts_with("google/") || normalized.contains("gemini") {
 			let google = crate::llm::providers::GoogleVertexProvider::new();
-			return google.get_model_pricing(model);
+			// OpenRouter also serves Gemma and Gemini ids the Vertex table does not price.
+			return google
+				.get_model_pricing(model)
+				.or_else(|| crate::llm::reference_models::get_reference_pricing(model));
 		}
 
 		// Every other family (xiaomi/, x-ai/, qwen/, meta/, inception/, ...): the

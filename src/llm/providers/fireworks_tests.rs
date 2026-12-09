@@ -195,8 +195,8 @@ fn october_serverless_models_use_fireworks_pricing_and_context() {
 #[test]
 fn deepseek_v4p1_flash_1017_spot_snapshot_uses_fireworks_rates() {
 	let provider = FireworksProvider::new();
-	// https://docs.fireworks.ai/guides/spot-serverless — same rate card as the
-	// moving alias; needs confirmation if a dedicated spot rate is published.
+	// Standard rate card of the 1017 snapshot, unchanged since Oct 2026; its own
+	// Spot, Flex, US and Ultra-fast routes are priced separately.
 	let pricing = provider
 		.get_model_pricing("accounts/fireworks/models/deepseek-v4p1-flash-1017")
 		.unwrap();
@@ -263,6 +263,71 @@ fn on_demand_only_models_have_no_fireworks_rate() {
 		"accounts/fireworks/models/qwen3p7-max",
 	] {
 		assert!(fireworks_model_pricing(model).is_none(), "{model}");
+	}
+}
+
+/// Mode and US routes from https://docs.fireworks.ai/serverless/pricing.md
+/// (Dec 9, 2026): each has its own row, so none may fall through to the base
+/// model it shares a prefix with.
+#[test]
+fn mode_and_us_routes_use_their_own_rates() {
+	for (model, input, output, cached_input) in [
+		("accounts/fireworks/routers/kimi-k3p1-pro-us", 2.50, 12.50, 0.25),
+		("accounts/fireworks/routers/kimi-k3p1-pro-ultrafast", 5.00, 25.00, 0.50),
+		("accounts/fireworks/models/kimi-k3-spot", 1.50, 7.50, 0.15),
+		("accounts/fireworks/models/deepseek-v4p1-flash-spot", 0.15, 0.60, 0.003),
+		(
+			"accounts/fireworks/routers/deepseek-v4p1-flash-1017-us",
+			0.45,
+			1.80,
+			0.009,
+		),
+		(
+			"accounts/fireworks/routers/deepseek-v4p1-flash-1017-ultrafast",
+			1.20,
+			4.80,
+			0.024,
+		),
+		(
+			"accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex",
+			0.15,
+			0.60,
+			0.003,
+		),
+		(
+			"accounts/fireworks/models/deepseek-v4p1-flash-1017-spot",
+			0.15,
+			0.60,
+			0.003,
+		),
+		("accounts/fireworks/routers/glm-5p3-flex", 0.70, 2.20, 0.13),
+		("accounts/fireworks/routers/glm-5p3-flash-flex", 0.075, 0.25, 0.015),
+		("accounts/fireworks/models/glm-5p3-spot", 0.70, 2.20, 0.13),
+	] {
+		let pricing = fireworks_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, input, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cached_input, "{model}");
+	}
+}
+
+/// The rows the mode and US routes precede keep their own Standard rates.
+#[test]
+fn base_rows_keep_their_rates_under_the_new_routes() {
+	for (model, input, output, cached_input) in [
+		("accounts/fireworks/models/kimi-k3p1-pro", 2.00, 10.00, 0.20),
+		("accounts/fireworks/models/kimi-k3", 3.00, 15.00, 0.30),
+		("accounts/fireworks/models/deepseek-v4p1-flash-1017", 0.30, 1.20, 0.006),
+		("accounts/fireworks/models/deepseek-v4p1-flash", 0.30, 1.20, 0.006),
+		("accounts/fireworks/models/glm-5p3-flash", 0.15, 0.50, 0.03),
+		("accounts/fireworks/models/glm-5p3", 1.40, 4.40, 0.26),
+	] {
+		let pricing = fireworks_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, input, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cached_input, "{model}");
 	}
 }
 

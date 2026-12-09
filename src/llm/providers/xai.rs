@@ -47,6 +47,13 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("grok-4.20-multi-agent-0309", 1.25, 2.50, 1.25, 0.20),
 	("grok-4.20-0309-non-reasoning", 1.25, 2.50, 1.25, 0.20),
 	("grok-4.20-0309-reasoning", 1.25, 2.50, 1.25, 0.20),
+	// Unverified: absent from the official model list and its Text API pricing
+	// table at https://docs.grok.com/developers/models (docs.x.ai now redirects
+	// there; the old grok-build-0.1 page has no successor), checked Dec 9, 2026.
+	// The launch post (https://grok.com/news/grok-build-0-1, May 29, 2026) prices
+	// it at $1.00 in and $2.00 out per 1M, which these rates match; the $0.20
+	// cached-input rate has no current official source. Kept for callers already
+	// using the id.
 	("grok-build-0.1", 1.00, 2.00, 1.00, 0.20),
 	("grok-4.7", 2.00, 6.00, 2.00, 0.50),
 	("grok-4.6", 2.00, 6.00, 2.00, 0.50),

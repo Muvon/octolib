@@ -56,10 +56,10 @@ cudnn = ["candle-core?/cudnn", "candle-nn?/cudnn"]
 
 [dependencies]
 async-trait = "0.1.92"
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 httpdate = { version = "1", optional = true }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 reqwest = { version = "0.12", features = ["json", "multipart", "rustls-tls", "rustls-tls-native-roots", "gzip", "brotli", "zstd", "deflate", "http2", "charset"], default-features = false }
 # 0.5.x shares the existing reqwest 0.12 client and its TLS/proxy configuration.
 reqwest-websocket = { version = "0.5.1", optional = true }
@@ -86,7 +86,7 @@ hex = "0.4"
 # Configuration file handling (utils::config_migration / utils::config_file):
 # toml_edit preserves user comments and formatting across migrations, fs4 gives
 # the cross-platform advisory lock, uuid names the atomic-write temp file.
-toml_edit = "0.25.19"
+toml_edit = "0.25.21"
 fs4 = "0.8.4"
 uuid = { version = "1", features = ["v4"] }
 
@@ -244,12 +244,12 @@ strip = "symbols"
 # Keep Apple dependencies off other platforms without a separate helper crate.
 [target.'cfg(target_os = "macos")'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "api-24", "coreml"], optional = true }
-fastembed = { version = "7.7.0", default-features = false, features = ["hf-hub-rustls-tls", "ort-download-binaries-rustls-tls"], optional = true }
+fastembed = { version = "7.8.1", default-features = false, features = ["hf-hub-rustls-tls", "ort-download-binaries-rustls-tls"], optional = true }
 candle-core = { version = "0.11.1", features = ["metal"], optional = true }
 candle-nn = { version = "0.11.1", features = ["metal"], optional = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-fastembed = { version = "7.7.0", default-features = false, features = ["hf-hub-rustls-tls", "ort-download-binaries-rustls-tls"], optional = true }
+fastembed = { version = "7.8.1", default-features = false, features = ["hf-hub-rustls-tls", "ort-download-binaries-rustls-tls"], optional = true }
 candle-core = { version = "0.11.1", optional = true }
 candle-nn = { version = "0.11.1", optional = true }
 
@@ -259,4 +259,4 @@ tungstenite = { version = "0.27", default-features = false, optional = true }
 # Caches DNS answers for their TTL. Linux only: on macOS and Windows it would
 # skip per-domain DNS (VPN split DNS, /etc/resolver/*, .local names).
 [target.'cfg(target_os = "linux")'.dependencies]
-hickory-resolver = { version = "0.26.3", features = ["tokio"] }
+hickory-resolver = { version = "0.26.4", features = ["tokio"] }

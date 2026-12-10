@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.59.1] - 2026-12-10
+
+Messages errors without a type are handled, embeddings truncate on character boundaries, provider pricing is corrected, and OpenAI Responses reports incomplete or failed statuses.
+
+### 🔧 Improvements & Optimizations
+
+- **dependencies**: upgrade Rust dependencies `547ce241`
+
+### 🐛 Bug Fixes & Stability
+
+- **streaming**: handle Messages errors without a type `43518028`
+- **embedding**: truncate output on a char boundary `8b2eb3a0`
+- **llm**: correct model pricing across providers `8bb63ec5`
+- **openai**: report incomplete and failed Responses statuses `7a44d1c7`
+
 ## [0.59.0] - 2026-12-06
 
 Scoped IDs now use fixed word pairs to generate stable, readable names.

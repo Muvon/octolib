@@ -70,11 +70,11 @@ pub fn truncate_output(output: &str, max_tokens: usize) -> String {
 	// Simple truncation - cut at character boundary
 	// Estimate roughly where to cut (tokens are ~4 chars average)
 	let estimated_chars = max_tokens * 3; // Conservative estimate
-	let truncated = if output.len() > estimated_chars {
-		&output[..estimated_chars]
-	} else {
-		output
-	};
+	let mut end = estimated_chars.min(output.len());
+	while !output.is_char_boundary(end) {
+		end -= 1;
+	}
+	let truncated = &output[..end];
 
 	// Find last newline to avoid cutting mid-line
 	let last_newline = truncated.rfind('\n').unwrap_or(truncated.len());

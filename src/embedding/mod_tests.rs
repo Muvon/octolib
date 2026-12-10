@@ -49,6 +49,16 @@ fn test_truncate_output() {
 }
 
 #[test]
+fn test_truncate_output_multibyte_boundary() {
+	// Byte 150 (max_tokens * 3) falls inside a 3-byte character
+	let long_text = format!("a{}", "€".repeat(200));
+	let truncated = truncate_output(&long_text, 50);
+
+	assert!(truncated.starts_with(&format!("a{}\n", "€".repeat(49))));
+	assert!(truncated.contains("[Output truncated"));
+}
+
+#[test]
 fn test_truncate_output_no_limit() {
 	let text = "This is a test.";
 	let result = truncate_output(text, 0); // 0 means no limit

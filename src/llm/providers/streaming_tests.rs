@@ -259,6 +259,19 @@ fn null_error_code_falls_back_to_the_error_type() {
 }
 
 #[test]
+fn model_studio_messages_error_without_type_reports_its_message() {
+	// Captured from Alibaba's Token Plan Messages endpoint (glm-5.4, 2026-12-10).
+	let event = json!({"request_id":"a827416c","code":"InvalidParameter","message":"An error occurred in model serving, error message is: [Temporary multimodal download failure: timeout]"});
+	let error = accumulate(Format::Messages, &[event], false).unwrap_err();
+	assert!(
+		error.to_string().contains("Temporary multimodal download failure"),
+		"{error:#}"
+	);
+	let error = accumulate(Format::Messages, &[json!({"index":0})], false).unwrap_err();
+	assert_eq!(error.to_string(), "Messages event is missing type");
+}
+
+#[test]
 fn responses_keep_terminal_output_usage_and_encrypted_reasoning() {
 	let response = json!({"id":"r1","status":"completed","output":[{"type":"reasoning","encrypted_content":"opaque"},{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"}],"usage":{"input_tokens":10,"output_tokens":5}});
 	for event_type in ["response.completed", "response.incomplete"] {

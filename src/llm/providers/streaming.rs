@@ -299,7 +299,13 @@ impl Accumulator {
 	}
 
 	fn messages(&mut self, event: Value) -> Result<()> {
-		match event["type"].as_str().context("Messages event is missing type")? {
+		let Some(kind) = event["type"].as_str() else {
+			// Model Studio reports a mid-stream failure as `event:error` with its
+			// own envelope, `{"request_id", "code", "message"}`, and no `type`.
+			ensure!(event.get("code").is_some(), "Messages event is missing type");
+			return Err(upstream_error(&event));
+		};
+		match kind {
 			"message_start" => {
 				ensure!(self.response.get("type").is_none(), "Duplicate message_start");
 				object(&event["message"], "message_start.message")?;

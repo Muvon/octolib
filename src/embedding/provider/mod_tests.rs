@@ -14,6 +14,9 @@
 
 use crate::embedding::create_embedding_provider_from_parts;
 use crate::embedding::types::*;
+use serde_json::json;
+
+use super::embedding_rows;
 
 pub(crate) fn refresh_http_client() {
 	super::HTTP_CLIENT.store(std::sync::Arc::new(super::build_http_client()));
@@ -593,4 +596,63 @@ fn every_provider_declares_a_dimension_strategy() {
 		dimension_strategy(&EmbeddingProviderType::Onnx),
 		DimensionStrategy::StaticAtConstruction
 	);
+}
+
+/// The shared reply check accepts exactly one non-empty numeric vector per
+/// input and refuses every shape that would otherwise come back as missing
+/// rows, empty vectors or zeroes.
+#[test]
+fn a_reply_must_carry_one_nonempty_numeric_vector_per_input() {
+	let row = |embedding: serde_json::Value| json!({"index": 0, "embedding": embedding});
+	let check = |reply: &serde_json::Value, inputs: usize| embedding_rows("test", reply, inputs);
+
+	let valid = json!({"data": [row(json!([1.0, 2.5])), row(json!([3, -4]))]});
+	assert_eq!(check(&valid, 2).unwrap(), vec![vec![1.0_f32, 2.5], vec![3.0, -4.0]]);
+	assert_eq!(check(&json!({"data": []}), 0).unwrap(), Vec::<Vec<f32>>::new());
+
+	for (name, reply, expected) in [
+		(
+			"no data array",
+			json!({"error": "no model"}),
+			"Failed to get embeddings array from test response",
+		),
+		(
+			"fewer rows than inputs",
+			json!({"data": [row(json!([1.0]))]}),
+			"test returned 1 embeddings for 2 inputs",
+		),
+		(
+			"more rows than inputs",
+			json!({"data": [row(json!([1.0])), row(json!([2.0])), row(json!([3.0]))]}),
+			"test returned 3 embeddings for 2 inputs",
+		),
+		(
+			"row without an embedding",
+			json!({"data": [{"index": 0}, row(json!([2.0]))]}),
+			"test embedding 0 has no embedding array",
+		),
+		(
+			"embedding is not an array",
+			json!({"data": [row(json!(0.5)), row(json!([2.0]))]}),
+			"test embedding 0 has no embedding array",
+		),
+		(
+			"empty embedding",
+			json!({"data": [row(json!([])), row(json!([2.0]))]}),
+			"test embedding 0 is empty",
+		),
+		(
+			"string component",
+			json!({"data": [row(json!([1.0, "oops"])), row(json!([2.0]))]}),
+			"test embedding 0 has a non-numeric component",
+		),
+		(
+			"null component",
+			json!({"data": [row(json!([null])), row(json!([2.0]))]}),
+			"test embedding 0 has a non-numeric component",
+		),
+	] {
+		let error = check(&reply, 2).unwrap_err();
+		assert!(error.to_string().contains(expected), "{name}: {error}");
+	}
 }

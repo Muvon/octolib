@@ -1613,3 +1613,7 @@ fn unsupported_task(model: &str, task: MediaTask) -> MediaError {
 #[cfg(test)]
 #[path = "minimax_http_tests.rs"]
 mod http_tests;
+
+#[cfg(test)]
+#[path = "minimax_lifecycle_tests.rs"]
+mod lifecycle_tests;

@@ -134,6 +134,8 @@ impl EmbeddingProvider for OpenRouterProviderImpl {
 /// OpenRouter provider implementation
 pub struct OpenRouterProvider;
 
+const EMBEDDINGS_URL: &str = "https://openrouter.ai/api/v1/embeddings";
+
 impl OpenRouterProvider {
 	pub async fn generate_embeddings(contents: &str, model: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
 		let (vectors, usage) =
@@ -150,6 +152,17 @@ impl OpenRouterProvider {
 		model: &str,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
+		Self::generate_embeddings_batch_at(EMBEDDINGS_URL, texts, model, input_type).await
+	}
+
+	/// [`Self::generate_embeddings_batch`] against an explicit endpoint, so
+	/// tests can serve the request from a loopback server.
+	async fn generate_embeddings_batch_at(
+		endpoint: &str,
+		texts: Vec<String>,
+		model: &str,
+		input_type: InputType,
+	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
 		let api_key = std::env::var("OPENROUTER_API_KEY").context("OPENROUTER_API_KEY environment variable not set")?;
 
 		// Apply input type prefixes - OpenRouter does not have a native input_type field
@@ -158,6 +171,7 @@ impl OpenRouterProvider {
 			.iter()
 			.map(|t| crate::embedding::count_tokens(t) as u64)
 			.sum();
+		let input_count = processed_texts.len();
 
 		let request_body = json!({
 			"model": model,
@@ -168,26 +182,14 @@ impl OpenRouterProvider {
 		let response_json: Value = super::request::send_json(
 			"openrouter",
 			http_client()
-				.post("https://openrouter.ai/api/v1/embeddings")
+				.post(endpoint)
 				.header("Authorization", format!("Bearer {}", api_key))
 				.header("Content-Type", "application/json")
 				.json(&request_body),
 		)
 		.await?;
 
-		let embeddings = response_json["data"]
-			.as_array()
-			.context("Failed to get embeddings array from OpenRouter response")?
-			.iter()
-			.map(|data| {
-				data["embedding"]
-					.as_array()
-					.unwrap_or(&Vec::new())
-					.iter()
-					.map(|v| v.as_f64().unwrap_or_default() as f32)
-					.collect()
-			})
-			.collect();
+		let embeddings = super::embedding_rows("openrouter", &response_json, input_count)?;
 
 		let input_tokens = response_json["usage"]["total_tokens"].as_u64().unwrap_or(est_tokens);
 		Ok((embeddings, EmbeddingUsage::from_tokens(model, input_tokens)))

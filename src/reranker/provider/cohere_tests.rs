@@ -14,6 +14,112 @@
 
 use super::*;
 
+use crate::test_support::env::EnvGuard;
+use crate::test_support::mock_http::MockHttp;
+
+fn documents() -> Vec<String> {
+	vec!["a".to_owned(), "b".to_owned(), "c".to_owned()]
+}
+
+/// The rerank is posted as a bearer request with the Cohere body shape, the
+/// results keep the order the API returned, and each one carries the document
+/// it scored, looked up by index. Cohere reports no tokens.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_rerank_is_posted_with_the_key_and_documents_are_mapped_back_by_index() {
+	let body = serde_json::json!({
+		"results": [
+			{"index": 2, "relevance_score": 0.7},
+			{"index": 0, "relevance_score": 0.2}
+		]
+	});
+	let mock = MockHttp::start(vec![(200, body.to_string())]);
+	let _env = EnvGuard::new().set("COHERE_API_KEY", "cohere-key");
+	let provider = CohereProvider::new("rerank-v4.0-pro").unwrap();
+
+	let response = provider
+		.rerank_at(&format!("{}/v2/rerank", mock.base_url()), "query", documents(), Some(1))
+		.await
+		.unwrap();
+
+	let ranked: Vec<(usize, &str, f64)> = response
+		.results
+		.iter()
+		.map(|r| (r.index, r.document.as_str(), r.relevance_score))
+		.collect();
+	assert_eq!(ranked, vec![(2, "c", 0.7), (0, "a", 0.2)]);
+	assert_eq!(response.total_tokens, 0);
+
+	let request = &mock.requests()[0];
+	assert_eq!(request.method, "POST");
+	assert_eq!(request.path, "/v2/rerank");
+	assert_eq!(request.header("authorization"), Some("Bearer cohere-key"));
+	assert_eq!(request.header("content-type"), Some("application/json"));
+	assert_eq!(
+		serde_json::from_str::<serde_json::Value>(&request.body).unwrap(),
+		serde_json::json!({
+			"query": "query",
+			"documents": ["a", "b", "c"],
+			"model": "rerank-v4.0-pro",
+			"top_n": 1
+		})
+	);
+}
+
+/// Without a limit `top_n` is left out; a rejected request is an error, and an
+/// index that was never sent is an error too, not a panic.
+#[tokio::test]
+#[serial_test::serial]
+async fn an_unlimited_rerank_omits_top_n_and_bad_replies_are_errors() {
+	let mock = MockHttp::start(vec![
+		(200, serde_json::json!({"results": []}).to_string()),
+		(400, serde_json::json!({"message": "invalid request"}).to_string()),
+		(
+			200,
+			serde_json::json!({"results": [{"index": 3, "relevance_score": 0.5}]}).to_string(),
+		),
+	]);
+	let _env = EnvGuard::new().set("COHERE_API_KEY", "cohere-key");
+	let provider = CohereProvider::new("rerank-english-v3.0").unwrap();
+	let endpoint = format!("{}/v1/rerank", mock.base_url());
+
+	let response = provider.rerank_at(&endpoint, "query", documents(), None).await.unwrap();
+	assert!(response.results.is_empty());
+	let sent: serde_json::Value = serde_json::from_str(&mock.requests()[0].body).unwrap();
+	assert!(sent.get("top_n").is_none());
+	assert_eq!(sent["model"], "rerank-english-v3.0");
+
+	let error = provider
+		.rerank_at(&endpoint, "query", documents(), None)
+		.await
+		.unwrap_err();
+	assert!(
+		error.to_string().contains("Cohere API error") && error.to_string().contains("invalid request"),
+		"{error}"
+	);
+
+	let error = provider
+		.rerank_at(&endpoint, "query", documents(), None)
+		.await
+		.unwrap_err();
+	// The first index that was never sent is the boundary: it is an error,
+	// while the last one sent maps to its document.
+	assert!(
+		error.to_string().contains("index 3 is outside the 3 documents sent"),
+		"{error}"
+	);
+
+	// With no documents sent at all, any index is outside.
+	let error = provider
+		.rerank_at(&endpoint, "query", Vec::new(), None)
+		.await
+		.unwrap_err();
+	assert!(
+		error.to_string().contains("index 3 is outside the 0 documents sent"),
+		"{error}"
+	);
+}
+
 #[test]
 fn test_cohere_provider_creation() {
 	assert!(CohereProvider::new("rerank-v4.0-pro").is_ok());

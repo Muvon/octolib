@@ -17,9 +17,10 @@
 //! This module contains implementations for different embedding providers.
 //! Each provider can be optionally compiled based on cargo features.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use arc_swap::ArcSwap;
 use reqwest::Client;
+use serde_json::Value;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -77,6 +78,38 @@ pub use octohub::OctoHubEmbeddingProvider;
 pub use openai::{OpenAIProvider, OpenAIProviderImpl};
 pub use openrouter::{OpenRouterProvider, OpenRouterProviderImpl};
 pub use voyage::{VoyageProvider, VoyageProviderImpl};
+/// Read an OpenAI-shaped embeddings reply: exactly one non-empty numeric
+/// vector per input, in the order the reply lists them.
+///
+/// A reply that is short, long, carries a row without an embedding, an empty
+/// embedding or a component that is not a number is malformed upstream data.
+/// It must fail rather than come back as missing rows, empty vectors or
+/// zeroes.
+pub(super) fn embedding_rows(provider: &str, response: &Value, inputs: usize) -> Result<Vec<Vec<f32>>> {
+	let rows = response["data"]
+		.as_array()
+		.with_context(|| format!("Failed to get embeddings array from {provider} response"))?;
+	if rows.len() != inputs {
+		anyhow::bail!("{provider} returned {} embeddings for {inputs} inputs", rows.len());
+	}
+	rows.iter()
+		.enumerate()
+		.map(|(row, data)| {
+			let values = data["embedding"]
+				.as_array()
+				.with_context(|| format!("{provider} embedding {row} has no embedding array"))?;
+			if values.is_empty() {
+				anyhow::bail!("{provider} embedding {row} is empty");
+			}
+			values
+				.iter()
+				.map(|value| value.as_f64().map(|value| value as f32))
+				.collect::<Option<Vec<f32>>>()
+				.with_context(|| format!("{provider} embedding {row} has a non-numeric component"))
+		})
+		.collect()
+}
+
 /// Trait for embedding providers
 #[async_trait::async_trait]
 pub trait EmbeddingProvider: Send + Sync {

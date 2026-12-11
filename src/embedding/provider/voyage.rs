@@ -129,6 +129,8 @@ impl EmbeddingProvider for VoyageProviderImpl {
 /// Voyage AI provider implementation
 pub struct VoyageProvider;
 
+const EMBEDDINGS_URL: &str = "https://api.voyageai.com/v1/embeddings";
+
 impl VoyageProvider {
 	pub async fn generate_embeddings(contents: &str, model: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
 		let (vectors, usage) =
@@ -145,9 +147,21 @@ impl VoyageProvider {
 		model: &str,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
+		Self::generate_embeddings_batch_at(EMBEDDINGS_URL, texts, model, input_type).await
+	}
+
+	/// [`Self::generate_embeddings_batch`] against an explicit endpoint, so
+	/// tests can serve the request from a loopback server.
+	async fn generate_embeddings_batch_at(
+		endpoint: &str,
+		texts: Vec<String>,
+		model: &str,
+		input_type: InputType,
+	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
 		// Fallback token estimate before `texts` is moved into the request body;
 		// Voyage returns a real `usage.total_tokens`, so this rarely applies.
 		let est_tokens: u64 = texts.iter().map(|t| crate::embedding::count_tokens(t) as u64).sum();
+		let input_count = texts.len();
 		let voyage_api_key = std::env::var("VOYAGE_API_KEY").context("VOYAGE_API_KEY environment variable not set")?;
 
 		// Build request body with optional input_type
@@ -164,26 +178,14 @@ impl VoyageProvider {
 		let response_json: Value = super::request::send_json(
 			"voyage",
 			http_client()
-				.post("https://api.voyageai.com/v1/embeddings")
+				.post(endpoint)
 				.header("Authorization", format!("Bearer {}", voyage_api_key))
 				.header("Content-Type", "application/json")
 				.json(&request_body),
 		)
 		.await?;
 
-		let embeddings = response_json["data"]
-			.as_array()
-			.context("Failed to get embeddings array")?
-			.iter()
-			.map(|data| {
-				data["embedding"]
-					.as_array()
-					.unwrap_or(&Vec::new())
-					.iter()
-					.map(|v| v.as_f64().unwrap_or_default() as f32)
-					.collect()
-			})
-			.collect();
+		let embeddings = super::embedding_rows("voyage", &response_json, input_count)?;
 
 		let input_tokens = response_json["usage"]["total_tokens"].as_u64().unwrap_or(est_tokens);
 		Ok((embeddings, EmbeddingUsage::from_tokens(model, input_tokens)))

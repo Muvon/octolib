@@ -768,3 +768,7 @@ mod tests {
 		assert_eq!(get_attempts.load(Ordering::Relaxed), 3);
 	}
 }
+
+#[cfg(test)]
+#[path = "shared_transport_tests.rs"]
+mod transport_tests;

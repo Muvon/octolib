@@ -21,13 +21,33 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
-/// A single-request-scoped loopback HTTP server.
+/// Requests one fixture answers before it stops on its own, so a runaway
+/// client cannot spin the server thread forever.
+const MAX_REQUESTS: usize = 64;
+/// How long the accept loop sleeps between polls while it waits for a client
+/// or for the fixture to be dropped.
+const ACCEPT_POLL: Duration = Duration::from_millis(1);
+/// Bound on the reads of one request. A client that connects and never
+/// finishes sending must not pin the server thread, and with it the fixture's
+/// drop, forever.
+const REQUEST_READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A loopback HTTP server that answers canned replies until it is dropped.
+///
+/// Dropping the fixture stops the server and waits for its thread, so the
+/// listener and its descriptor are released with the fixture instead of living
+/// on until 64 requests happen to arrive.
 pub struct MockHttp {
 	/// Full URL (including path) the server responds on.
 	pub url: String,
 	requests: Arc<Mutex<Vec<RecordedRequest>>>,
+	shutdown: Arc<AtomicBool>,
+	server: Option<JoinHandle<()>>,
 }
 
 /// What the mock saw: request line plus the decoded JSON body (when parseable).
@@ -63,19 +83,37 @@ impl MockHttp {
 	/// [`Self::start`] with `headers` on every reply, as a redirect's `Location`.
 	pub fn start_with_headers(replies: Vec<(u16, String)>, response_headers: Vec<(String, String)>) -> Self {
 		let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+		// The loop polls instead of blocking in "incoming", so the fixture can
+		// stop it on drop: a blocking accept would keep the thread, the
+		// listener and its descriptor alive after the test ended.
+		listener.set_nonblocking(true).expect("non-blocking listener");
 		let port = listener.local_addr().expect("local addr").port();
 		let requests: Arc<Mutex<Vec<RecordedRequest>>> = Arc::new(Mutex::new(Vec::new()));
 		let req_slot = Arc::clone(&requests);
+		let shutdown = Arc::new(AtomicBool::new(false));
+		let stop = Arc::clone(&shutdown);
 
-		std::thread::spawn(move || {
-			// Hard cap so a runaway client cannot spin the thread forever.
-			for (idx, stream) in listener.incoming().flatten().enumerate() {
-				if idx >= 64 {
-					break;
-				}
-				let reply = replies.get(idx.min(replies.len().saturating_sub(1))).cloned();
-				if handle_connection(stream, &req_slot, reply, &response_headers).is_err() {
-					break;
+		let server = std::thread::spawn(move || {
+			let mut served = 0usize;
+			while served < MAX_REQUESTS && !stop.load(Ordering::Acquire) {
+				match listener.accept() {
+					Ok((stream, _)) => {
+						// The accepted stream may inherit the listener's
+						// non-blocking mode; the handler reads it to completion.
+						if stream.set_nonblocking(false).is_err() {
+							break;
+						}
+						// Replies are consumed in order and the last one repeats.
+						let reply = replies.get(served).or_else(|| replies.last()).cloned();
+						served += 1;
+						if handle_connection(stream, &req_slot, reply, &response_headers).is_err() {
+							break;
+						}
+					}
+					Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+						std::thread::sleep(ACCEPT_POLL);
+					}
+					Err(_) => break,
 				}
 			}
 		});
@@ -83,6 +121,8 @@ impl MockHttp {
 		Self {
 			url: format!("http://127.0.0.1:{port}/v1/chat/completions"),
 			requests,
+			shutdown,
+			server: Some(server),
 		}
 	}
 
@@ -100,12 +140,27 @@ impl MockHttp {
 	}
 }
 
+impl Drop for MockHttp {
+	fn drop(&mut self) {
+		// Stop accepting, then wait for the thread: once this returns the
+		// listener is closed and nothing answers on its port any more.
+		self.shutdown.store(true, Ordering::Release);
+		if let Some(server) = self.server.take() {
+			// The thread reports I/O failures by returning; it has nothing to
+			// panic on, so a join error can only be a bug in a test's own
+			// thread-local state, which the join would already have printed.
+			let _ = server.join();
+		}
+	}
+}
+
 fn handle_connection(
 	stream: TcpStream,
 	requests: &Arc<Mutex<Vec<RecordedRequest>>>,
 	reply: Option<(u16, String)>,
 	response_headers: &[(String, String)],
 ) -> std::io::Result<()> {
+	stream.set_read_timeout(Some(REQUEST_READ_TIMEOUT))?;
 	let mut reader = BufReader::new(stream.try_clone()?);
 	let mut request_line = String::new();
 	reader.read_line(&mut request_line)?;

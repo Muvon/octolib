@@ -19,7 +19,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::super::types::{RerankResponse, RerankResult};
-use super::{RerankProvider, HTTP_CLIENT};
+use super::{scored_document, RerankProvider, HTTP_CLIENT};
+
+const RERANK_URL: &str = "https://api.jina.ai/v1/rerank";
 
 /// Jina AI provider implementation
 pub struct JinaProvider {
@@ -80,6 +82,31 @@ impl RerankProvider for JinaProvider {
 		top_k: Option<usize>,
 		_truncation: bool,
 	) -> Result<RerankResponse> {
+		self.rerank_at(RERANK_URL, query, documents, top_k).await
+	}
+
+	fn is_model_supported(&self) -> bool {
+		matches!(
+			self.model_name.as_str(),
+			"jina-reranker-v3.5"
+				| "jina-reranker-v3"
+				| "jina-reranker-m0"
+				| "jina-reranker-v2-base-multilingual"
+				| "jina-colbert-v2"
+		)
+	}
+}
+
+impl JinaProvider {
+	/// [`Self::rerank`] against an explicit endpoint, so tests can serve the
+	/// request from a loopback server.
+	async fn rerank_at(
+		&self,
+		endpoint: &str,
+		query: &str,
+		documents: Vec<String>,
+		top_k: Option<usize>,
+	) -> Result<RerankResponse> {
 		let jina_api_key = std::env::var("JINA_API_KEY").context("JINA_API_KEY environment variable not set")?;
 
 		let mut request_body = json!({
@@ -93,7 +120,7 @@ impl RerankProvider for JinaProvider {
 		}
 
 		let response = HTTP_CLIENT
-			.post("https://api.jina.ai/v1/rerank")
+			.post(endpoint)
 			.header("Authorization", format!("Bearer {}", jina_api_key))
 			.header("Content-Type", "application/json")
 			.json(&request_body)
@@ -110,28 +137,19 @@ impl RerankProvider for JinaProvider {
 		let results = jina_response
 			.results
 			.into_iter()
-			.map(|r| RerankResult {
-				index: r.index,
-				document: r.document.unwrap_or_else(|| documents[r.index].clone()),
-				relevance_score: r.relevance_score,
+			.map(|r| {
+				Ok(RerankResult {
+					index: r.index,
+					document: scored_document("Jina", &documents, r.index, r.document)?,
+					relevance_score: r.relevance_score,
+				})
 			})
-			.collect();
+			.collect::<Result<Vec<RerankResult>>>()?;
 
 		Ok(RerankResponse {
 			results,
 			total_tokens: jina_response.usage.total_tokens,
 		})
-	}
-
-	fn is_model_supported(&self) -> bool {
-		matches!(
-			self.model_name.as_str(),
-			"jina-reranker-v3.5"
-				| "jina-reranker-v3"
-				| "jina-reranker-m0"
-				| "jina-reranker-v2-base-multilingual"
-				| "jina-colbert-v2"
-		)
 	}
 }
 

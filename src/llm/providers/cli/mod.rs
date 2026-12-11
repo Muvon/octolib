@@ -528,3 +528,7 @@ async fn execute_command(command: PathBuf, args: Vec<String>, prompt: Option<Str
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mod_transport_tests.rs"]
+mod transport_tests;

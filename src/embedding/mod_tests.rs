@@ -100,3 +100,62 @@ async fn test_batch_embedding_generation() {
 		}
 	}
 }
+/// The high-level helper builds the provider from its provider:model string
+/// and hands back the single vector the configured server returned.
+#[tokio::test]
+#[serial_test::serial]
+async fn the_high_level_helper_returns_the_vector_from_the_configured_local_server() {
+	use crate::test_support::env::EnvGuard;
+	use crate::test_support::mock_http::MockHttp;
+	let body = serde_json::json!({"data": [{"index": 0, "embedding": [0.5, 0.25]}]});
+	let mock = MockHttp::start(vec![(200, body.to_string())]);
+	let url = format!("{}/v1/embeddings", mock.base_url());
+	let _env = EnvGuard::new().set("LOCAL_EMBED_API_URL", url);
+
+	let vector = generate_embeddings("hello", "local", "mod-helper-model").await.unwrap();
+	assert_eq!(vector, vec![0.5_f32, 0.25]);
+}
+
+/// A batch larger than the count limit is sent as several requests and the
+/// vectors come back concatenated in input order.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_batch_is_split_by_count_and_concatenated_in_input_order() {
+	use crate::test_support::env::EnvGuard;
+	use crate::test_support::mock_http::MockHttp;
+	let probe = serde_json::json!({"data": [{"index": 0, "embedding": [1.0, 0.0]}]});
+	let first = serde_json::json!({"data": [
+		{"index": 0, "embedding": [1.0, 0.0]},
+		{"index": 1, "embedding": [2.0, 0.0]}
+	]});
+	let second = serde_json::json!({"data": [{"index": 0, "embedding": [3.0, 0.0]}]});
+	let mock = MockHttp::start(vec![
+		(200, probe.to_string()),
+		(200, first.to_string()),
+		(200, second.to_string()),
+	]);
+	let url = format!("{}/v1/embeddings", mock.base_url());
+	let _env = EnvGuard::new().set("LOCAL_EMBED_API_URL", url);
+
+	let vectors = generate_embeddings_batch(
+		vec!["a".to_owned(), "b".to_owned(), "c".to_owned()],
+		"local",
+		"mod-batch-model",
+		InputType::None,
+		2,
+		100_000,
+	)
+	.await
+	.unwrap();
+	assert_eq!(vectors, vec![vec![1.0_f32, 0.0], vec![2.0, 0.0], vec![3.0, 0.0]]);
+
+	let requests = mock.requests();
+	// The dimension probe, then the two batches.
+	assert_eq!(requests.len(), 3);
+	let inputs: Vec<serde_json::Value> = requests
+		.iter()
+		.map(|request| serde_json::from_str::<serde_json::Value>(&request.body).unwrap()["input"].clone())
+		.collect();
+	assert_eq!(inputs[1], serde_json::json!(["a", "b"]));
+	assert_eq!(inputs[2], serde_json::json!(["c"]));
+}

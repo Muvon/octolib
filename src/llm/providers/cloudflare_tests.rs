@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::test_support::env::EnvGuard;
 
 #[test]
 fn test_supports_model() {
@@ -401,4 +402,77 @@ fn catalog_effort_none_runs_at_the_lowest_level_without_an_off_switch() {
 	assert_eq!(select_effort(&qwen, ReasoningEffort::None), Some("low"));
 	assert_eq!(select_effort(&qwen, ReasoningEffort::High), Some("medium"));
 	assert_eq!(select_effort(&qwen, ReasoningEffort::Max), Some("xhigh"));
+}
+#[test]
+fn the_default_provider_is_the_cloudflare_provider() {
+	// The Default impl is what this checks; the unit struct is built through it on purpose.
+	#[expect(clippy::default_constructed_unit_structs)]
+	let provider = CloudflareWorkersAiProvider::default();
+	assert_eq!(provider.name(), "cloudflare");
+}
+
+#[test]
+#[serial_test::serial]
+fn credentials_come_from_the_environment_and_each_absence_is_named() {
+	let _env = EnvGuard::new()
+		.remove(CLOUDFLARE_API_KEY_ENV)
+		.remove(CLOUDFLARE_ACCOUNT_ID_ENV);
+	let provider = CloudflareWorkersAiProvider::new();
+
+	let error = provider.get_api_token().unwrap_err();
+	assert!(error.to_string().contains(CLOUDFLARE_API_KEY_ENV), "{error}");
+	let error = provider.get_account_id().unwrap_err();
+	assert!(error.to_string().contains(CLOUDFLARE_ACCOUNT_ID_ENV), "{error}");
+
+	// The key the request carries needs both: the token, then the account id.
+	let error = provider.get_api_key().unwrap_err();
+	assert!(error.to_string().contains(CLOUDFLARE_API_KEY_ENV), "{error}");
+
+	let _env = EnvGuard::new()
+		.set(CLOUDFLARE_API_KEY_ENV, "token")
+		.remove(CLOUDFLARE_ACCOUNT_ID_ENV);
+	let error = provider.get_api_key().unwrap_err();
+	assert!(error.to_string().contains(CLOUDFLARE_ACCOUNT_ID_ENV), "{error}");
+
+	let _env = EnvGuard::new()
+		.set(CLOUDFLARE_API_KEY_ENV, "token")
+		.set(CLOUDFLARE_ACCOUNT_ID_ENV, "acct-123");
+	assert_eq!(provider.get_api_key().unwrap(), "token");
+}
+
+#[test]
+fn the_default_endpoint_carries_the_account_id() {
+	assert_eq!(
+		default_cloudflare_api_url("acct-123"),
+		"https://api.cloudflare.com/client/v4/accounts/acct-123/ai/v1/chat/completions"
+	);
+}
+
+/// Before a catalog is loaded the compiled tables, the naming patterns and
+/// the reference rows answer; an unlisted model gets the conservative default.
+#[test]
+fn capabilities_before_the_catalog_is_loaded_fall_back_to_the_compiled_tables() {
+	assert!(
+		CATALOG.get().is_none(),
+		"these fallbacks only apply before a catalog is loaded"
+	);
+	let provider = CloudflareWorkersAiProvider::new();
+
+	// Cloudflare's own naming patterns.
+	assert!(provider.supports_vision("@cf/example/vision-model"));
+	assert!(provider.supports_vision("@cf/llava-hf/llava-1.5-7b-hf"));
+
+	// A model the reference table knows.
+	assert!(provider.supports_vision("perceptron-mk1.5"));
+	assert!(provider.supports_structured_output("perceptron-mk1.5"));
+	assert_eq!(provider.get_max_input_tokens("perceptron-mk1.5"), 36_864);
+
+	// A model nothing knows.
+	assert!(!provider.supports_vision("@cf/example/unlisted-model"));
+	assert!(!provider.supports_structured_output("@cf/example/unlisted-model"));
+	assert_eq!(provider.get_max_input_tokens("@cf/example/unlisted-model"), 4_096);
+	assert!(!provider.supports_video("@cf/example/unlisted-model"));
+
+	// The catalog drives effort; without one there is nothing to read.
+	assert_eq!(catalog_reasoning_effort("any/model", ReasoningEffort::High), None);
 }

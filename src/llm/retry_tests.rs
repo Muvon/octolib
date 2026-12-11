@@ -446,3 +446,244 @@ async fn typed_provider_timeout_is_reported_as_a_timeout_to_the_observer() {
 	assert_eq!(events.len(), 1);
 	assert_eq!(events[0].reason, "request timed out");
 }
+/// The generic loop retries a transient failure until the call succeeds, then
+/// returns the last error once the allowed retries are used up.
+#[tokio::test]
+#[serial_test::serial(retry_log)]
+async fn the_generic_loop_retries_until_success_then_gives_up() {
+	use std::sync::atomic::{AtomicUsize, Ordering};
+	use std::sync::Arc;
+
+	let calls = Arc::new(AtomicUsize::new(0));
+	let counter = Arc::clone(&calls);
+	let recovered: Result<&'static str> = retry_with_exponential_backoff(
+		|| {
+			let counter = Arc::clone(&counter);
+			Box::pin(async move {
+				let attempt = counter.fetch_add(1, Ordering::SeqCst);
+				if attempt < 2 {
+					Err(anyhow::anyhow!("transient {attempt}"))
+				} else {
+					Ok("recovered")
+				}
+			})
+		},
+		3,
+		Duration::from_millis(1),
+		None,
+		|| anyhow::anyhow!("cancelled"),
+		|_| false,
+		|_| false,
+	)
+	.await;
+	assert_eq!(recovered.unwrap(), "recovered");
+	assert_eq!(calls.load(Ordering::SeqCst), 3);
+
+	let calls = Arc::new(AtomicUsize::new(0));
+	let counter = Arc::clone(&calls);
+	let error = retry_with_exponential_backoff(
+		|| {
+			counter.fetch_add(1, Ordering::SeqCst);
+			Box::pin(async { Err::<(), anyhow::Error>(anyhow::anyhow!("still down")) })
+		},
+		2,
+		Duration::from_millis(1),
+		None,
+		|| anyhow::anyhow!("cancelled"),
+		|_| false,
+		|_| false,
+	)
+	.await
+	.unwrap_err();
+	assert_eq!(error.to_string(), "still down");
+	assert_eq!(calls.load(Ordering::SeqCst), 3);
+
+	// No retries allowed: one attempt, and its error comes straight back.
+	let calls = Arc::new(AtomicUsize::new(0));
+	let counter = Arc::clone(&calls);
+	let error = retry_with_exponential_backoff(
+		|| {
+			counter.fetch_add(1, Ordering::SeqCst);
+			Box::pin(async { Err::<(), anyhow::Error>(anyhow::anyhow!("once")) })
+		},
+		0,
+		Duration::from_secs(30),
+		None,
+		|| anyhow::anyhow!("cancelled"),
+		|_| false,
+		|_| false,
+	)
+	.await
+	.unwrap_err();
+	assert_eq!(error.to_string(), "once");
+	assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+/// An error the caller classifies as cancelled ends the loop without a retry.
+#[tokio::test]
+#[serial_test::serial(retry_log)]
+async fn a_classified_error_ends_the_loop_without_a_retry() {
+	use std::sync::atomic::{AtomicUsize, Ordering};
+	use std::sync::Arc;
+
+	let calls = Arc::new(AtomicUsize::new(0));
+	let counter = Arc::clone(&calls);
+	let error = retry_with_exponential_backoff(
+		|| {
+			counter.fetch_add(1, Ordering::SeqCst);
+			Box::pin(async { Err::<(), anyhow::Error>(anyhow::anyhow!("fatal")) })
+		},
+		5,
+		Duration::from_secs(30),
+		None,
+		|| anyhow::anyhow!("cancelled"),
+		|error| error.to_string() == "fatal",
+		|_| false,
+	)
+	.await
+	.unwrap_err();
+	assert_eq!(error.to_string(), "fatal");
+	assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+/// A token that is already set stops the call before the operation runs.
+#[tokio::test]
+#[serial_test::serial(retry_log)]
+async fn an_already_cancelled_token_stops_the_call_before_it_starts() {
+	use std::sync::atomic::{AtomicUsize, Ordering};
+	use std::sync::Arc;
+
+	let (_sender, receiver) = tokio::sync::watch::channel(true);
+	let calls = Arc::new(AtomicUsize::new(0));
+	let counter = Arc::clone(&calls);
+	let error = retry_with_exponential_backoff(
+		|| {
+			counter.fetch_add(1, Ordering::SeqCst);
+			Box::pin(async { Ok::<_, anyhow::Error>(1) })
+		},
+		3,
+		Duration::from_millis(1),
+		Some(&receiver),
+		|| anyhow::anyhow!("cancelled"),
+		|_| false,
+		|_| false,
+	)
+	.await
+	.unwrap_err();
+	assert_eq!(error.to_string(), "cancelled");
+	assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+/// A call still in flight when the token flips is dropped at once, not awaited.
+#[tokio::test]
+#[serial_test::serial(retry_log)]
+async fn a_call_in_flight_is_dropped_when_the_token_flips() {
+	use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+	use std::sync::Arc;
+
+	struct DropFlag(Arc<AtomicBool>);
+	impl Drop for DropFlag {
+		fn drop(&mut self) {
+			self.0.store(true, Ordering::SeqCst);
+		}
+	}
+
+	let (sender, receiver) = tokio::sync::watch::channel(false);
+	tokio::spawn(async move {
+		tokio::time::sleep(Duration::from_millis(20)).await;
+		let _ = sender.send(true);
+	});
+
+	let calls = Arc::new(AtomicUsize::new(0));
+	let counter = Arc::clone(&calls);
+	let dropped = Arc::new(AtomicBool::new(false));
+	let flag = Arc::clone(&dropped);
+	let error = retry_with_exponential_backoff(
+		|| {
+			counter.fetch_add(1, Ordering::SeqCst);
+			let flag = Arc::clone(&flag);
+			Box::pin(async move {
+				let _guard = DropFlag(flag);
+				std::future::pending::<()>().await;
+				Ok::<_, anyhow::Error>(1)
+			})
+		},
+		3,
+		Duration::from_millis(1),
+		Some(&receiver),
+		|| anyhow::anyhow!("cancelled"),
+		|_| false,
+		|_| false,
+	)
+	.await
+	.unwrap_err();
+	assert_eq!(error.to_string(), "cancelled");
+	assert_eq!(calls.load(Ordering::SeqCst), 1);
+	assert!(dropped.load(Ordering::SeqCst), "the in-flight call must be dropped");
+}
+
+/// A token that flips during the backoff sleep ends the call instead of
+/// waiting out the delay and trying again.
+#[tokio::test]
+#[serial_test::serial(retry_log)]
+async fn a_token_that_flips_during_the_backoff_sleep_ends_the_call() {
+	use std::sync::atomic::{AtomicUsize, Ordering};
+	use std::sync::Arc;
+
+	let (sender, receiver) = tokio::sync::watch::channel(false);
+	tokio::spawn(async move {
+		tokio::time::sleep(Duration::from_millis(20)).await;
+		let _ = sender.send(true);
+	});
+
+	let calls = Arc::new(AtomicUsize::new(0));
+	let counter = Arc::clone(&calls);
+	let error = retry_with_exponential_backoff(
+		|| {
+			counter.fetch_add(1, Ordering::SeqCst);
+			Box::pin(async { Err::<(), anyhow::Error>(anyhow::anyhow!("down")) })
+		},
+		5,
+		Duration::from_secs(2),
+		Some(&receiver),
+		|| anyhow::anyhow!("cancelled"),
+		|_| false,
+		|_| false,
+	)
+	.await
+	.unwrap_err();
+	assert_eq!(error.to_string(), "cancelled");
+	assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+/// The HTTP wrapper is the generic loop: one transient failure, then success.
+#[tokio::test]
+#[serial_test::serial(retry_log)]
+async fn the_http_wrapper_retries_a_transient_failure() {
+	use std::sync::atomic::{AtomicUsize, Ordering};
+	use std::sync::Arc;
+
+	let calls = Arc::new(AtomicUsize::new(0));
+	let counter = Arc::clone(&calls);
+	let status: Result<u16> = retry_http_request(
+		2,
+		Duration::from_millis(1),
+		None,
+		|| anyhow::anyhow!("cancelled"),
+		|_| false,
+		|_| false,
+		|| {
+			let counter = Arc::clone(&counter);
+			Box::pin(async move {
+				if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+					Err(anyhow::anyhow!("connection reset"))
+				} else {
+					Ok(200)
+				}
+			})
+		},
+	)
+	.await;
+	assert_eq!(status.unwrap(), 200);
+	assert_eq!(calls.load(Ordering::SeqCst), 2);
+}

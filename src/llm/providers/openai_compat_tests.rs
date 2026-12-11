@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::llm::types::FunctionDefinition;
 use crate::test_support::env::EnvGuard;
 
 #[test]
@@ -1411,4 +1412,546 @@ async fn a_reported_cache_write_leaves_input_clean() {
 		(usage.input_tokens, usage.cache_read_tokens, usage.cache_write_tokens),
 		(10, 30, 60)
 	);
+}
+/// A transport built for one call: what it reports about itself and what it
+/// sends when the caller pins the tool choice.
+#[tokio::test]
+async fn the_transport_reports_its_contract_and_sends_a_pinned_tool_choice() {
+	use crate::test_support::mock_http::MockHttp;
+	let mock = MockHttp::start(vec![(
+		200,
+		crate::test_support::mock_http::chat_completion_body("pinned"),
+	)]);
+	let transport = OpenAiCompatTransport {
+		config: OpenAiCompatConfig {
+			provider_name: "nvidia",
+			usage_fallback_cost: None,
+			use_response_cost: true,
+			enforces_response_schema: false,
+			supports_required_tool_choice: true,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		api_key: "mock-key".to_owned(),
+		api_url: mock.url.clone(),
+	};
+
+	assert_eq!(transport.name(), "nvidia");
+	assert!(transport.supports_model("any-model"));
+	assert!(!transport.supports_model(""));
+	assert_eq!(transport.get_api_key().unwrap(), "mock-key");
+	assert!(transport.supports_required_tool_choice("any-model"));
+	assert!(!transport.enforces_response_schema("any-model"));
+
+	let tools = vec![
+		FunctionDefinition {
+			name: "zeta".to_owned(),
+			description: "second".to_owned(),
+			parameters: serde_json::json!({"type": "object"}),
+			cache_control: None,
+			freeform: None,
+		},
+		FunctionDefinition {
+			name: "alpha".to_owned(),
+			description: "first".to_owned(),
+			parameters: serde_json::json!({"type": "object"}),
+			cache_control: None,
+			freeform: None,
+		},
+	];
+	let params = ChatCompletionParams::new(&[Message::user("go")], "any-model", 10).with_tools(tools);
+	let response = transport
+		.chat_completion_with_tool_choice(params, ToolChoice::None)
+		.await
+		.unwrap();
+	assert_eq!(response.content, "pinned");
+
+	let request: serde_json::Value = serde_json::from_str(&mock.requests()[0].body).unwrap();
+	// Tools go out sorted by name, with the caller's choice and the parallel hint.
+	assert_eq!(request["tools"][0]["function"]["name"], "alpha");
+	assert_eq!(request["tools"][1]["function"]["name"], "zeta");
+	assert_eq!(request["tool_choice"], "none");
+	assert_eq!(request["parallel_tool_calls"], true);
+}
+
+/// A host that rejects the parallel hint must not receive it.
+#[tokio::test]
+async fn a_host_without_parallel_tool_calls_receives_no_hint() {
+	use crate::test_support::mock_http::MockHttp;
+	let mock = MockHttp::start(vec![(200, crate::test_support::mock_http::chat_completion_body("ok"))]);
+	let tools = vec![FunctionDefinition {
+		name: "alpha".to_owned(),
+		description: "first".to_owned(),
+		parameters: serde_json::json!({"type": "object"}),
+		cache_control: None,
+		freeform: None,
+	}];
+	let mut params = ChatCompletionParams::new(&[Message::user("go")], "any-model", 10).with_tools(tools);
+	params.max_retries = 0;
+	chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "local",
+			usage_fallback_cost: None,
+			use_response_cost: false,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: false,
+			cache_marker: None,
+		},
+		"mock-key".to_owned(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap();
+	let request: serde_json::Value = serde_json::from_str(&mock.requests()[0].body).unwrap();
+	assert_eq!(request["tool_choice"], "auto");
+	assert!(request.get("parallel_tool_calls").is_none());
+}
+
+/// Every compatible adapter must state its streaming policy; an unlisted one
+/// fails before anything is sent instead of guessing.
+#[test]
+fn a_provider_without_a_streaming_policy_is_refused() {
+	let mut request = serde_json::json!({});
+	let error = configure_streaming(
+		"brand-new-host",
+		"https://example.com/v1/chat/completions",
+		&mut request,
+	)
+	.unwrap_err();
+	assert!(
+		error
+			.to_string()
+			.contains("Missing streaming policy for provider brand-new-host"),
+		"unexpected error: {error}"
+	);
+	assert!(request.as_object().unwrap().is_empty());
+}
+
+/// Hosts without a per-model ladder get the generic low|medium|high one, with
+/// XHigh downgraded to high.
+#[test]
+fn the_generic_ladder_keeps_medium_and_downgrades_xhigh() {
+	use crate::llm::types::ReasoningEffort;
+	assert_eq!(
+		reasoning_effort_value("openrouter", "any/model", ReasoningEffort::Medium),
+		"medium"
+	);
+	assert_eq!(
+		reasoning_effort_value("openrouter", "any/model", ReasoningEffort::XHigh),
+		"high"
+	);
+	assert_eq!(
+		reasoning_effort_value("openrouter", "any/model", ReasoningEffort::Max),
+		"high"
+	);
+}
+
+/// Ollama and local servers take a top-level format field: the schema itself,
+/// or the bare json mode when the caller asked for JSON without a schema.
+#[test]
+fn ollama_like_hosts_receive_the_format_field() {
+	let schema = serde_json::json!({"type": "object", "properties": {"a": {"type": "integer"}}});
+	for provider in ["ollama", "local"] {
+		let mut body = serde_json::json!({});
+		apply_response_format(
+			&mut body,
+			provider,
+			"llama-3.1-8b",
+			&crate::llm::types::StructuredOutputRequest::json(),
+		);
+		assert_eq!(body, serde_json::json!({"format": "json"}), "{provider}");
+
+		let mut body = serde_json::json!({});
+		apply_response_format(
+			&mut body,
+			provider,
+			"llama-3.1-8b",
+			&crate::llm::types::StructuredOutputRequest::json_schema(schema.clone()),
+		);
+		assert_eq!(body, serde_json::json!({"format": schema}), "{provider}");
+
+		let mut without_schema = crate::llm::types::StructuredOutputRequest::json_schema(schema.clone());
+		without_schema.schema = None;
+		let mut body = serde_json::json!({});
+		apply_response_format(&mut body, provider, "llama-3.1-8b", &without_schema);
+		assert_eq!(body, serde_json::json!({"format": "json"}), "{provider} without schema");
+	}
+}
+
+/// A strict schema reaches the host marked strict, with
+/// additionalProperties:false on every nested object.
+#[test]
+fn a_strict_schema_is_normalized_and_marked_strict() {
+	let schema = serde_json::json!({
+		"type": "object",
+		"properties": {
+			"outer": {
+				"type": "object",
+				"properties": { "inner": { "type": "object", "properties": { "n": { "type": "integer" } } } }
+			}
+		}
+	});
+	let mut body = serde_json::json!({});
+	apply_response_format(
+		&mut body,
+		"nvidia",
+		"some-model",
+		&crate::llm::types::StructuredOutputRequest::json_schema(schema).with_strict_mode(),
+	);
+	assert_eq!(body["response_format"]["type"], "json_schema");
+	assert_eq!(body["response_format"]["json_schema"]["strict"], true);
+	let sent = &body["response_format"]["json_schema"]["schema"];
+	assert_eq!(sent["additionalProperties"], false);
+	assert_eq!(sent["properties"]["outer"]["additionalProperties"], false);
+	assert_eq!(
+		sent["properties"]["outer"]["properties"]["inner"]["additionalProperties"],
+		false
+	);
+}
+
+/// Model Studio has no JSON Schema for DeepSeek V4: the request carries JSON
+/// Object mode plus the schema as prompt guidance, and an explicit effort keeps
+/// thinking on.
+#[tokio::test]
+async fn deepseek_v4_on_model_studio_gets_json_object_mode_and_guidance() {
+	use crate::test_support::mock_http::MockHttp;
+	let mock = MockHttp::start(vec![(
+		200,
+		crate::test_support::mock_http::chat_completion_body(r#"{"answer":4}"#),
+	)]);
+	let schema = serde_json::json!({
+		"type": "object",
+		"properties": { "answer": { "type": "integer" } },
+		"required": ["answer"]
+	});
+	let mut params = ChatCompletionParams::new(&[Message::user("what is 2+2?")], "deepseek-v4-flash-0731", 10)
+		.with_structured_output(crate::llm::types::StructuredOutputRequest::json_schema(schema.clone()))
+		.with_reasoning_effort(crate::llm::types::ReasoningEffort::High);
+	params.max_retries = 0;
+	// The request shaping under test lives in the raw layer; the enforcement
+	// wrapper would otherwise turn the schema into a forced tool call.
+	let response = chat_completion_raw(
+		OpenAiCompatConfig {
+			provider_name: "alibaba",
+			usage_fallback_cost: None,
+			use_response_cost: true,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		"mock-key".to_owned(),
+		mock.url.clone(),
+		None,
+		params,
+	)
+	.await
+	.unwrap();
+	assert_eq!(response.structured_output, Some(serde_json::json!({"answer": 4})));
+
+	let request: serde_json::Value = serde_json::from_str(&mock.requests()[0].body).unwrap();
+	assert_eq!(request["response_format"], serde_json::json!({"type": "json_object"}));
+	assert_eq!(request["reasoning_effort"], "high");
+	assert_eq!(request["enable_thinking"], true);
+	let guidance = request["messages"].as_array().unwrap().last().unwrap();
+	assert_eq!(guidance["role"], "system");
+	assert!(guidance["content"].as_str().unwrap().contains("\"answer\""));
+}
+
+/// A cached message whose content is already a parts array keeps its parts and
+/// takes the marker on the last one.
+#[test]
+fn a_cached_parts_array_takes_the_marker_on_its_last_part() {
+	use crate::llm::types::{ImageAttachment, ImageData, SourceType};
+	let image = ImageAttachment {
+		data: ImageData::Base64("aW1hZ2U=".to_owned()),
+		media_type: "image/png".to_owned(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+	};
+	let mut message = Message::user("look").with_images(vec![image]);
+	message.cached = true;
+	let converted = serde_json::to_value(convert_messages(
+		&[message],
+		"alibaba",
+		"qwen4-max",
+		Some(CacheMarker::Ephemeral),
+	))
+	.unwrap();
+	let parts = converted[0]["content"].as_array().unwrap();
+	assert_eq!(parts.len(), 2);
+	assert_eq!(parts[0]["type"], "text");
+	assert!(parts[0].get("cache_control").is_none());
+	assert_eq!(parts[1]["type"], "image_url");
+	assert_eq!(parts[1]["cache_control"], serde_json::json!({"type": "ephemeral"}));
+}
+
+/// Videos go out as video_url parts, inline data as a data URL.
+#[test]
+fn videos_are_sent_as_video_url_parts() {
+	use crate::llm::types::{SourceType, VideoAttachment, VideoData};
+	let message = Message::user("watch").with_videos(vec![
+		VideoAttachment {
+			data: VideoData::Base64("dmlkZW8=".to_owned()),
+			media_type: "video/mp4".to_owned(),
+			source_type: SourceType::Url,
+			dimensions: None,
+			size_bytes: None,
+			duration_secs: None,
+		},
+		VideoAttachment {
+			data: VideoData::Url("https://example.com/clip.mp4".to_owned()),
+			media_type: "video/mp4".to_owned(),
+			source_type: SourceType::Url,
+			dimensions: None,
+			size_bytes: None,
+			duration_secs: None,
+		},
+	]);
+	let converted = serde_json::to_value(convert_messages(&[message], "openrouter", "any/model", None)).unwrap();
+	let parts = converted[0]["content"].as_array().unwrap();
+	assert_eq!(parts[1]["video_url"]["url"], "data:video/mp4;base64,dmlkZW8=");
+	assert_eq!(parts[2]["video_url"]["url"], "https://example.com/clip.mp4");
+}
+
+/// A role no OpenAI-compatible host knows is dropped, not sent as a message.
+#[test]
+fn an_unknown_role_is_dropped_from_the_request() {
+	let mut message = Message::user("x");
+	message.role = "developer".to_owned();
+	let converted = convert_messages(&[message, Message::user("kept")], "nvidia", "any-model", None);
+	assert_eq!(converted.len(), 1);
+	assert_eq!(converted[0].role, "user");
+}
+
+/// Structured reasoning becomes one thinking block with its parts joined, and
+/// an empty list leaves no thinking behind.
+#[test]
+fn reasoning_details_become_one_thinking_block() {
+	let message = |details: serde_json::Value| OpenAiCompatResponseMessage {
+		content: Some("answer".to_owned()),
+		tool_calls: None,
+		reasoning_details: Some(details),
+		reasoning: None,
+		reasoning_content: None,
+		thinking: None,
+	};
+	let thinking = extract_thinking(&message(serde_json::json!([
+		{"type": "reasoning.text", "text": "first"},
+		{"type": "reasoning.text", "text": "second"}
+	])))
+	.unwrap();
+	assert_eq!(thinking.content, "first\n\nsecond");
+	assert_eq!(thinking.tokens, (thinking.content.len() / 4) as u64);
+	assert!(extract_thinking(&message(serde_json::json!([]))).is_none());
+	assert!(extract_thinking(&message(serde_json::json!([{"type": "summary"}]))).is_none());
+}
+
+/// A host that needs no key must not receive an Authorization header.
+#[tokio::test]
+async fn an_empty_api_key_sends_no_authorization_header() {
+	use crate::test_support::mock_http::MockHttp;
+	let mock = MockHttp::start(vec![(
+		200,
+		crate::test_support::mock_http::chat_completion_body("anonymous"),
+	)]);
+	let mut params = ChatCompletionParams::new(&[Message::user("hi")], "test-model", 10);
+	params.max_retries = 0;
+	let response = chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "local",
+			usage_fallback_cost: None,
+			use_response_cost: false,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		String::new(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap();
+	assert_eq!(response.content, "anonymous");
+	assert!(mock.requests()[0].header("authorization").is_none());
+}
+
+/// Ollama's native chat reply has message and done_reason instead of choices;
+/// a reply with neither is an error, never an empty answer.
+#[tokio::test]
+async fn a_native_ollama_reply_is_read_from_message() {
+	use crate::test_support::mock_http::MockHttp;
+	let native = r#"{"message":{"role":"assistant","content":"native answer","thinking":"pondering"},"done_reason":"stop","prompt_eval_count":9,"eval_count":4}"#;
+	let mock = MockHttp::start(vec![(200, native.to_string())]);
+	let mut params = ChatCompletionParams::new(&[Message::user("hi")], "llama-3.1-8b", 10);
+	params.max_retries = 0;
+	let response = chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "local",
+			usage_fallback_cost: None,
+			use_response_cost: false,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		String::new(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap();
+	assert_eq!(response.content, "native answer");
+	assert_eq!(response.thinking.unwrap().content, "pondering");
+	assert_eq!(response.finish_reason.as_deref(), Some("stop"));
+	let usage = response.exchange.usage.expect("usage from eval counts");
+	// eval_count is the whole turn; the thinking estimate splits out of it.
+	assert_eq!(
+		(usage.input_tokens, usage.output_tokens, usage.reasoning_tokens),
+		(9, 2, 2)
+	);
+	assert_eq!(usage.billable_output_tokens(), 4);
+
+	let mock = MockHttp::start(vec![(200, r#"{"id":"x"}"#.to_string())]);
+	let mut params = ChatCompletionParams::new(&[Message::user("hi")], "llama-3.1-8b", 10);
+	params.max_retries = 0;
+	let error = chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "local",
+			usage_fallback_cost: None,
+			use_response_cost: false,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		String::new(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap_err();
+	assert!(error.to_string().contains("No choices/message in response"), "{error}");
+}
+
+/// A tool call of a type other than function is dropped, and the turn's
+/// usable calls still come through.
+#[tokio::test]
+async fn a_non_function_tool_call_is_dropped() {
+	use crate::test_support::mock_http::MockHttp;
+	let body = serde_json::json!({
+		"choices": [{
+			"index": 0,
+			"message": {
+				"role": "assistant",
+				"content": null,
+				"tool_calls": [
+					{"id": "call_1", "type": "custom", "function": {"name": "ignored", "arguments": "{}"}},
+					{"id": "call_2", "type": "function", "function": {"name": "kept", "arguments": "{\"n\":1}"}}
+				]
+			},
+			"finish_reason": "tool_calls"
+		}]
+	});
+	let mock = MockHttp::start(vec![(200, body.to_string())]);
+	let mut params = ChatCompletionParams::new(&[Message::user("go")], "test-model", 10);
+	params.max_retries = 0;
+	let response = chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "nvidia",
+			usage_fallback_cost: None,
+			use_response_cost: false,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		"mock-key".to_owned(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap();
+	let calls = response.tool_calls.expect("tool calls");
+	assert_eq!(calls.len(), 1);
+	assert_eq!(calls[0].id, "call_2");
+	assert_eq!(calls[0].arguments, serde_json::json!({"n": 1}));
+}
+
+/// Hosts that report the two halves of a request's cost separately bill the sum.
+#[tokio::test]
+async fn prompt_and_completion_costs_are_summed() {
+	use crate::test_support::mock_http::MockHttp;
+	let body = serde_json::json!({
+		"choices": [{ "index": 0, "message": { "role": "assistant", "content": "ok" }, "finish_reason": "stop" }],
+		"usage": { "prompt_tokens": 10, "completion_tokens": 5, "prompt_cost": 0.1, "completion_cost": 0.2 }
+	});
+	let mock = MockHttp::start(vec![(200, body.to_string())]);
+	let mut params = ChatCompletionParams::new(&[Message::user("hi")], "test-model", 10);
+	params.max_retries = 0;
+	let response = chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "nvidia",
+			usage_fallback_cost: None,
+			use_response_cost: true,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		"mock-key".to_owned(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap();
+	let cost = response.exchange.usage.expect("usage").cost.expect("cost");
+	assert!((cost - 0.3).abs() < 1e-12, "unexpected cost: {cost}");
+}
+
+/// A local server's tool-call turn keeps its reasoning details in the unified
+/// tool-call meta, so a later turn can replay them.
+#[tokio::test]
+async fn a_local_server_keeps_reasoning_details_on_its_tool_calls() {
+	use crate::test_support::mock_http::MockHttp;
+	let body = serde_json::json!({
+		"choices": [{
+			"index": 0,
+			"message": {
+				"role": "assistant",
+				"content": null,
+				"reasoning_details": [{"type": "reasoning.text", "text": "why"}],
+				"tool_calls": [
+					{"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": "{}"}}
+				]
+			},
+			"finish_reason": "tool_calls"
+		}]
+	});
+	let mock = MockHttp::start(vec![(200, body.to_string())]);
+	let mut params = ChatCompletionParams::new(&[Message::user("go")], "test-model", 10);
+	params.max_retries = 0;
+	let response = chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "local",
+			usage_fallback_cost: None,
+			use_response_cost: false,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		String::new(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap();
+	assert_eq!(response.thinking.unwrap().content, "why");
+	let stored = &response.exchange.response["tool_calls"][0]["meta"]["reasoning_details"];
+	assert_eq!(stored, &serde_json::json!([{"type": "reasoning.text", "text": "why"}]));
 }

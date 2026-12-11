@@ -684,6 +684,10 @@ fn validate_voice(voice: &str) -> MediaResult<&str> {
 mod http_tests;
 
 #[cfg(test)]
+#[path = "elevenlabs_lifecycle_tests.rs"]
+mod lifecycle_tests;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 

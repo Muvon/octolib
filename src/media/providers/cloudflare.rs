@@ -1184,6 +1184,10 @@ fn options_schema() -> Value {
 mod http_tests;
 
 #[cfg(test)]
+#[path = "cloudflare_lifecycle_tests.rs"]
+mod lifecycle_tests;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 

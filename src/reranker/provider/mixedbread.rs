@@ -19,7 +19,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::super::types::{RerankResponse, RerankResult};
-use super::{RerankProvider, HTTP_CLIENT};
+use super::{scored_document, RerankProvider, HTTP_CLIENT};
+
+const RERANK_URL: &str = "https://api.mixedbread.com/v1/reranking";
 
 /// Mixedbread AI provider implementation
 pub struct MixedbreadProvider {
@@ -77,6 +79,27 @@ impl RerankProvider for MixedbreadProvider {
 		top_k: Option<usize>,
 		_truncation: bool,
 	) -> Result<RerankResponse> {
+		self.rerank_at(RERANK_URL, query, documents, top_k).await
+	}
+
+	fn is_model_supported(&self) -> bool {
+		matches!(
+			self.model_name.as_str(),
+			"mixedbread-ai/mxbai-rerank-v3.1-listwise" | "mxbai-rerank-large-v2"
+		)
+	}
+}
+
+impl MixedbreadProvider {
+	/// [`Self::rerank`] against an explicit endpoint, so tests can serve the
+	/// request from a loopback server.
+	async fn rerank_at(
+		&self,
+		endpoint: &str,
+		query: &str,
+		documents: Vec<String>,
+		top_k: Option<usize>,
+	) -> Result<RerankResponse> {
 		let api_key = std::env::var("MXBAI_API_KEY").context("MXBAI_API_KEY environment variable not set")?;
 
 		let mut request_body = json!({
@@ -90,7 +113,7 @@ impl RerankProvider for MixedbreadProvider {
 		}
 
 		let response = HTTP_CLIENT
-			.post("https://api.mixedbread.com/v1/reranking")
+			.post(endpoint)
 			.header("Authorization", format!("Bearer {}", api_key))
 			.header("Content-Type", "application/json")
 			.json(&request_body)
@@ -107,23 +130,18 @@ impl RerankProvider for MixedbreadProvider {
 		let results = mxbai_response
 			.data
 			.into_iter()
-			.map(|r| RerankResult {
-				index: r.index,
-				document: documents[r.index].clone(),
-				relevance_score: r.score,
+			.map(|r| {
+				Ok(RerankResult {
+					index: r.index,
+					document: scored_document("Mixedbread", &documents, r.index, None)?,
+					relevance_score: r.score,
+				})
 			})
-			.collect();
+			.collect::<Result<Vec<RerankResult>>>()?;
 
 		let total_tokens = mxbai_response.usage.map(|u| u.total_tokens).unwrap_or(0);
 
 		Ok(RerankResponse { results, total_tokens })
-	}
-
-	fn is_model_supported(&self) -> bool {
-		matches!(
-			self.model_name.as_str(),
-			"mixedbread-ai/mxbai-rerank-v3.1-listwise" | "mxbai-rerank-large-v2"
-		)
 	}
 }
 

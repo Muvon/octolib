@@ -13,8 +13,8 @@
 // limitations under the License.
 
 //! Test-only helpers shared by the feature modules that talk HTTP (llm, media,
-//! evaluation). Lives at the crate root so no feature has to enable another
-//! one just to reach the mock.
+//! evaluation, embeddings, reranker). Lives at the crate root so no feature has
+//! to enable another one just to reach the mock.
 
 pub(crate) mod env;
 pub(crate) mod mock_http;

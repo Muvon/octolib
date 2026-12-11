@@ -512,20 +512,24 @@ fn schema_enforcement_follows_live_verified_routes() {
 #[tokio::test]
 #[serial_test::serial]
 async fn schema_requests_omit_sampling_fields_and_keep_strict_routing() {
-	let mock = crate::test_support::mock_http::MockHttp::start(vec![
-		(
+	// The catalog is fetched once per process, so the reply that serves it is
+	// only queued when an earlier test has not filled it already.
+	let mut replies = Vec::new();
+	if CATALOG.get().is_none() {
+		replies.push((
 			200,
 			serde_json::json!({"data": [
 				{"id": "openai/gpt-6-luna", "supported_parameters": ["max_tokens", "response_format", "structured_outputs"]},
 				{"id": "example/options", "supported_parameters": ["repetition_penalty"]}
 			]})
 			.to_string(),
-		),
-		(
-			200,
-			crate::test_support::mock_http::chat_completion_body(r#"{"ok":true}"#),
-		),
-	]);
+		));
+	}
+	replies.push((
+		200,
+		crate::test_support::mock_http::chat_completion_body(r#"{"ok":true}"#),
+	));
+	let mock = crate::test_support::mock_http::MockHttp::start(replies);
 	let _env = EnvGuard::new().set("OPENROUTER_API_URL", mock.url.clone());
 
 	let mut params = ChatCompletionParams::new(&[], "openai/gpt-6-luna", 10).with_api_key("mock-key".to_owned());
@@ -1177,4 +1181,203 @@ fn maker_table_gaps_fall_back_to_the_reference_table() {
 	assert_eq!(sonnet.input_price_per_1m, 2.00);
 	assert_eq!(sonnet.output_price_per_1m, 10.00);
 	assert_eq!(sonnet.cache_read_price_per_1m, 0.20);
+}
+#[test]
+fn the_default_provider_is_the_openrouter_provider() {
+	// The Default impl is what this checks; the unit struct is built through it on purpose.
+	#[expect(clippy::default_constructed_unit_structs)]
+	let provider = OpenRouterProvider::default();
+	assert_eq!(provider.name(), "openrouter");
+}
+
+#[test]
+#[serial_test::serial]
+fn the_api_key_comes_from_the_environment_and_its_absence_is_named() {
+	let _env = EnvGuard::new().remove(OPENROUTER_API_KEY_ENV);
+	let error = match OpenRouterProvider::new().get_api_key() {
+		Ok(_) => panic!("a missing key must be an error"),
+		Err(error) => error,
+	};
+	assert!(error.to_string().contains(OPENROUTER_API_KEY_ENV), "{error}");
+
+	let _env = EnvGuard::new().set(OPENROUTER_API_KEY_ENV, "env-key");
+	assert_eq!(OpenRouterProvider::new().get_api_key().unwrap(), "env-key");
+}
+
+/// A model the reference table lists answers from its row; one it does not
+/// list falls back to the family heuristics and the router defaults.
+#[test]
+fn capabilities_come_from_the_reference_row_and_fall_back_for_unlisted_models() {
+	let provider = OpenRouterProvider::new();
+
+	assert!(provider.supports_video("perceptron-ai/perceptron-mk1.5"));
+	assert_eq!(provider.get_max_input_tokens("perceptron-ai/perceptron-mk1.5"), 36_864);
+	assert!(!provider.supports_video("schematron-v2-turbo"));
+	assert_eq!(provider.get_max_input_tokens("schematron-v2-turbo"), 128_000);
+	assert!(provider.supports_structured_output("schematron-v2-turbo"));
+	assert!(!provider.supports_structured_output("nvidia/nemotron-3.5-lightning-30b-a3b"));
+
+	// Unlisted: no row, so the heuristics answer.
+	assert_eq!(provider.get_max_input_tokens("example/unlisted-claude-zz"), 200_000);
+	assert_eq!(provider.get_max_input_tokens("example/unlisted-model"), 262_144);
+	assert!(!provider.supports_video("example/unlisted-model"));
+	// OpenRouter routes structured output by default unless a row says otherwise.
+	assert!(provider.supports_structured_output("example/unlisted-model"));
+	// The Flint routes are known to take a schema.
+	assert!(provider.supports_structured_output("recursive/flint-v1.1:free"));
+	assert!(provider.supports_structured_output("~recursive/flint-latest:free"));
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn cached_messages_media_and_tool_calls_reach_the_request_as_content_parts() {
+	use crate::llm::types::{ImageAttachment, ImageData, SourceType, VideoAttachment, VideoData};
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(
+		200,
+		crate::test_support::mock_http::chat_completion_body("ok"),
+	)]);
+	let _env = EnvGuard::new().set("OPENROUTER_API_URL", mock.url.clone());
+
+	let mut user = Message::user("look at this");
+	user.cached = true;
+	user.images = Some(vec![ImageAttachment {
+		data: ImageData::Base64("aW1hZ2U=".to_owned()),
+		media_type: "image/png".to_owned(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+	}]);
+	user.videos = Some(vec![
+		VideoAttachment {
+			data: VideoData::Base64("dmlkZW8=".to_owned()),
+			media_type: "video/mp4".to_owned(),
+			source_type: SourceType::Url,
+			dimensions: None,
+			size_bytes: None,
+			duration_secs: None,
+		},
+		VideoAttachment {
+			data: VideoData::Url("https://example.com/clip.mp4".to_owned()),
+			media_type: "video/mp4".to_owned(),
+			source_type: SourceType::Url,
+			dimensions: None,
+			size_bytes: None,
+			duration_secs: None,
+		},
+	]);
+
+	let mut cached_assistant = Message::assistant("calling");
+	cached_assistant.cached = true;
+	cached_assistant.tool_calls = Some(serde_json::json!([
+		{"id": "call_1", "name": "lookup", "arguments": {"q": "x"}}
+	]));
+
+	let mut plain_assistant = Message::assistant("calling again");
+	plain_assistant.tool_calls = Some(serde_json::json!([
+		{"id": "call_2", "name": "lookup", "arguments": {}}
+	]));
+
+	let mut silent_assistant = Message::assistant("");
+	silent_assistant.tool_calls = Some(serde_json::json!([
+		{"id": "call_3", "name": "lookup", "arguments": {}}
+	]));
+
+	let mut tool = Message::tool("result", "call_1", "lookup");
+	tool.cached = true;
+
+	let params = ChatCompletionParams::new(
+		&[user, cached_assistant, plain_assistant, silent_assistant, tool],
+		"openai/gpt-4o",
+		10,
+	)
+	.with_api_key("mock-key".to_owned());
+	OpenRouterProvider::new().chat_completion(params).await.unwrap();
+
+	let requests = mock.requests();
+	let body: serde_json::Value = serde_json::from_str(&requests.last().unwrap().body).unwrap();
+	let messages = body["messages"].as_array().unwrap();
+
+	// The cached user turn is a parts array: text with a cache marker, then
+	// the image and both videos.
+	let user_content = &messages[0]["content"];
+	assert_eq!(user_content[0]["text"], "look at this");
+	assert_eq!(
+		user_content[0]["cache_control"],
+		serde_json::json!({"type": "ephemeral"})
+	);
+	assert_eq!(user_content[1]["image_url"]["url"], "data:image/png;base64,aW1hZ2U=");
+	assert_eq!(user_content[2]["video_url"]["url"], "data:video/mp4;base64,dmlkZW8=");
+	assert_eq!(user_content[3]["video_url"]["url"], "https://example.com/clip.mp4");
+
+	// A cached assistant turn keeps its text as a marked part beside its calls.
+	assert_eq!(messages[1]["content"][0]["text"], "calling");
+	assert_eq!(
+		messages[1]["content"][0]["cache_control"],
+		serde_json::json!({"type": "ephemeral"})
+	);
+	assert_eq!(messages[1]["tool_calls"][0]["function"]["name"], "lookup");
+	assert_eq!(messages[1]["tool_calls"][0]["function"]["arguments"], "{\"q\":\"x\"}");
+
+	// An uncached assistant turn with text sends the text itself.
+	assert_eq!(messages[2]["content"], "calling again");
+
+	// An assistant turn with calls and no text sends no content at all.
+	assert!(messages[3]["content"].is_null());
+
+	// A cached tool result is a marked text part.
+	assert_eq!(messages[4]["content"][0]["text"], "result");
+	assert_eq!(
+		messages[4]["content"][0]["cache_control"],
+		serde_json::json!({"type": "ephemeral"})
+	);
+	assert_eq!(messages[4]["tool_call_id"], "call_1");
+	assert_eq!(messages[4]["name"], "lookup");
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_json_object_request_is_sent_as_response_format_json_object() {
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(
+		200,
+		crate::test_support::mock_http::chat_completion_body("{}"),
+	)]);
+	let _env = EnvGuard::new().set("OPENROUTER_API_URL", mock.url.clone());
+
+	let mut params = ChatCompletionParams::new(&[], "openai/gpt-4o", 10).with_api_key("mock-key".to_owned());
+	params.response_format = Some(crate::llm::types::StructuredOutputRequest::json());
+	OpenRouterProvider::new().chat_completion(params).await.unwrap();
+
+	let requests = mock.requests();
+	let body: serde_json::Value = serde_json::from_str(&requests.last().unwrap().body).unwrap();
+	assert_eq!(body["response_format"], serde_json::json!({"type": "json_object"}));
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_retryable_status_is_retried_with_the_same_request() {
+	let mut replies = Vec::new();
+	// The catalog is fetched once per process; a test that runs before this
+	// one may already have filled it.
+	if CATALOG.get().is_none() {
+		replies.push((200, serde_json::json!({"data": []}).to_string()));
+	}
+	replies.push((503, serde_json::json!({"error": {"message": "overloaded"}}).to_string()));
+	replies.push((200, crate::test_support::mock_http::chat_completion_body("recovered")));
+	let mock = crate::test_support::mock_http::MockHttp::start(replies);
+	let _env = EnvGuard::new().set("OPENROUTER_API_URL", mock.url.clone());
+
+	let params = ChatCompletionParams::new(&[], "openai/gpt-4o", 10)
+		.with_api_key("mock-key".to_owned())
+		.with_max_retries(2)
+		.with_retry_timeout(std::time::Duration::from_millis(1));
+	let response = OpenRouterProvider::new().chat_completion(params).await.unwrap();
+	assert_eq!(response.content, "recovered");
+
+	let chat_requests: Vec<_> = mock
+		.requests()
+		.into_iter()
+		.filter(|request| request.path == "/v1/chat/completions")
+		.collect();
+	assert_eq!(chat_requests.len(), 2);
+	assert_eq!(chat_requests[0].body, chat_requests[1].body);
 }

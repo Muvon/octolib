@@ -923,3 +923,304 @@ async fn a_json_object_request_is_not_dropped_on_messages() {
 		serde_json::json!({ "type": "object" })
 	);
 }
+#[tokio::test]
+#[serial_test::serial]
+async fn tools_history_and_media_reach_the_chat_request() {
+	use crate::llm::types::{ImageAttachment, ImageData, SourceType, ThinkingBlock, VideoAttachment, VideoData};
+	let body = r#"{"id":"ms-1","object":"chat.completion","created":1,"model":"kimi-k3","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop","logprobs":null}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"#;
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
+	let _env = EnvGuard::new()
+		.set("MOONSHOT_API_URL", mock.url.clone())
+		.remove("MOONSHOT_API_MODE");
+
+	let mut user = Message::user("look");
+	user.images = Some(vec![ImageAttachment {
+		data: ImageData::Base64("aW1hZ2U=".to_owned()),
+		media_type: "image/png".to_owned(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+	}]);
+	user.videos = Some(vec![VideoAttachment {
+		data: VideoData::Base64("dmlkZW8=".to_owned()),
+		media_type: "video/mp4".to_owned(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+		duration_secs: None,
+	}]);
+
+	let mut calling = Message::assistant("calling");
+	calling.tool_calls = Some(serde_json::json!([
+		{"id": "call_1", "name": "lookup", "arguments": {"q": "rust"}}
+	]));
+	calling.thinking = Some(ThinkingBlock {
+		content: "thought about it".to_owned(),
+		tokens: 5,
+	});
+
+	// A call turn with no text but with media still carries the media parts.
+	let mut media_call = Message::assistant("");
+	media_call.tool_calls = Some(serde_json::json!([
+		{"id": "call_2", "name": "lookup", "arguments": {}}
+	]));
+	media_call.images = Some(vec![ImageAttachment {
+		data: ImageData::Base64("aW1hZ2U=".to_owned()),
+		media_type: "image/png".to_owned(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+	}]);
+
+	// Tool calls in the provider's own shape, replayed from a stored response.
+	let mut provider_shape = Message::assistant("");
+	provider_shape.tool_calls = Some(serde_json::json!([
+		{"id": "call_3", "type": "function", "function": {"name": "lookup", "arguments": "{\"q\":\"go\"}"}}
+	]));
+
+	let mut unknown = Message::user("ignored");
+	unknown.role = "developer".to_owned();
+
+	let messages = [
+		user,
+		calling,
+		media_call,
+		provider_shape,
+		Message::tool("found", "call_1", "lookup"),
+		unknown,
+	];
+	let mut params = ChatCompletionParams::new(&messages, "kimi-k3", 10).with_api_key("mock-key".to_owned());
+	params.tools = Some(vec![
+		crate::llm::types::FunctionDefinition {
+			name: "zeta".to_owned(),
+			description: "Last".to_owned(),
+			parameters: serde_json::json!({"type": "object", "properties": {}}),
+			cache_control: None,
+			freeform: None,
+		},
+		crate::llm::types::FunctionDefinition {
+			name: "alpha".to_owned(),
+			description: "First".to_owned(),
+			parameters: serde_json::json!({
+				"type": "object",
+				"properties": {"item": {"$ref": "#/$defs/Item", "description": "the item"}},
+				"$defs": {"Item": {"type": "string", "enum": ["a", "b"]}}
+			}),
+			cache_control: None,
+			freeform: None,
+		},
+	]);
+
+	MoonshotProvider::new()
+		.chat_completion(params)
+		.await
+		.expect("mock completion");
+
+	let requests = mock.requests();
+	let body: serde_json::Value = serde_json::from_str(&requests[0].body).expect("request json");
+	let sent = body["messages"].as_array().expect("messages sent");
+	// The role nothing knows is dropped.
+	assert_eq!(sent.len(), 5);
+
+	// User turn: text, image and video parts.
+	assert_eq!(sent[0]["content"][0]["text"], "look");
+	assert_eq!(
+		sent[0]["content"][1]["image_url"]["url"],
+		"data:image/png;base64,aW1hZ2U="
+	);
+	assert_eq!(
+		sent[0]["content"][2]["video_url"]["url"],
+		"data:video/mp4;base64,dmlkZW8="
+	);
+
+	// Call turn with text: the text itself, the call, and the reasoning it thought.
+	assert_eq!(sent[1]["content"], "calling");
+	assert_eq!(sent[1]["tool_calls"][0]["id"], "call_1");
+	assert_eq!(sent[1]["tool_calls"][0]["function"]["arguments"], "{\"q\":\"rust\"}");
+	assert_eq!(sent[1]["reasoning_content"], "thought about it");
+
+	// Call turn with media only: no content, and the reasoning field is present
+	// even when there was none, which the API requires on call turns.
+	assert_eq!(sent[2]["content"][0]["type"], "image_url");
+	assert_eq!(sent[2]["reasoning_content"], "");
+
+	// A call stored in the provider's own shape is replayed as it was.
+	assert_eq!(sent[3]["tool_calls"][0]["id"], "call_3");
+	assert_eq!(sent[3]["tool_calls"][0]["function"]["arguments"], "{\"q\":\"go\"}");
+
+	// Tool result.
+	assert_eq!(sent[4]["role"], "tool");
+	assert_eq!(sent[4]["tool_call_id"], "call_1");
+	assert_eq!(sent[4]["name"], "lookup");
+
+	// K3 caps output through max_completion_tokens.
+	assert_eq!(body["max_completion_tokens"], 10);
+	assert!(body.get("max_tokens").is_none());
+
+	// Tools are sent by name, and a $ref with siblings is inlined.
+	let tools = body["tools"].as_array().expect("tools sent");
+	assert_eq!(tools[0]["function"]["name"], "alpha");
+	assert_eq!(tools[1]["function"]["name"], "zeta");
+	assert_eq!(body["tool_choice"], "auto");
+	assert_eq!(
+		tools[0]["function"]["parameters"],
+		serde_json::json!({
+			"type": "object",
+			"properties": {"item": {"type": "string", "enum": ["a", "b"], "description": "the item"}}
+		})
+	);
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_url_image_or_video_is_refused_before_any_request() {
+	use crate::llm::types::{ImageAttachment, ImageData, SourceType, VideoAttachment, VideoData};
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, "{}".to_string())]);
+	let _env = EnvGuard::new()
+		.set("MOONSHOT_API_URL", mock.url.clone())
+		.remove("MOONSHOT_API_MODE");
+
+	let mut with_image = Message::user("look");
+	with_image.images = Some(vec![ImageAttachment {
+		data: ImageData::Url("https://example.com/a.png".to_owned()),
+		media_type: "image/png".to_owned(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+	}]);
+	let error = MoonshotProvider::new()
+		.chat_completion(ChatCompletionParams::new(&[with_image], "kimi-k3", 10).with_api_key("mock-key".to_owned()))
+		.await
+		.expect_err("a URL image is refused");
+	assert!(error.to_string().contains("a URL image is refused"), "{error}");
+
+	let mut with_video = Message::user("look");
+	with_video.videos = Some(vec![VideoAttachment {
+		data: VideoData::Url("https://example.com/a.mp4".to_owned()),
+		media_type: "video/mp4".to_owned(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+		duration_secs: None,
+	}]);
+	let error = MoonshotProvider::new()
+		.chat_completion(ChatCompletionParams::new(&[with_video], "kimi-k3", 10).with_api_key("mock-key".to_owned()))
+		.await
+		.expect_err("a URL video is refused");
+	assert!(error.to_string().contains("a URL video is refused"), "{error}");
+
+	assert!(mock.requests().is_empty(), "a refused turn must not reach the API");
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_retryable_status_is_retried_with_the_same_request() {
+	let ok = r#"{"id":"ms-1","object":"chat.completion","created":1,"model":"kimi-k3","choices":[{"index":0,"message":{"role":"assistant","content":"recovered"},"finish_reason":"stop","logprobs":null}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"#;
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![
+		(503, r#"{"error":{"message":"overloaded"}}"#.to_string()),
+		(200, ok.to_string()),
+	]);
+	let _env = EnvGuard::new()
+		.set("MOONSHOT_API_URL", mock.url.clone())
+		.remove("MOONSHOT_API_MODE");
+
+	let params = ChatCompletionParams::new(&[Message::user("hello")], "kimi-k3", 10)
+		.with_api_key("mock-key".to_owned())
+		.with_max_retries(2)
+		.with_retry_timeout(std::time::Duration::from_millis(1));
+	let response = MoonshotProvider::new()
+		.chat_completion(params)
+		.await
+		.expect("retried completion");
+	assert_eq!(response.content, "recovered");
+
+	let requests = mock.requests();
+	assert_eq!(requests.len(), 2);
+	assert_eq!(requests[0].body, requests[1].body);
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_response_without_choices_is_an_error() {
+	let body = r#"{"id":"ms-1","object":"chat.completion","created":1,"model":"kimi-k3","choices":[],"usage":null}"#;
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
+	let _env = EnvGuard::new()
+		.set("MOONSHOT_API_URL", mock.url.clone())
+		.remove("MOONSHOT_API_MODE");
+
+	let params =
+		ChatCompletionParams::new(&[Message::user("hello")], "kimi-k3", 10).with_api_key("mock-key".to_owned());
+	let error = MoonshotProvider::new()
+		.chat_completion(params)
+		.await
+		.expect_err("a reply without choices is an error");
+	assert!(error.to_string().contains("No choices in Moonshot response"), "{error}");
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn text_parts_are_joined_and_calls_of_another_type_are_dropped() {
+	let body = r#"{"id":"ms-1","object":"chat.completion","created":1,"model":"kimi-k3","choices":[{"index":0,"message":{"role":"assistant","content":[{"type":"text","text":"part one "},{"type":"text","text":"part two"}],"reasoning_content":"because","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"q\":\"rust\"}"}},{"id":"call_2","type":"custom","function":{"name":"dropped","arguments":"{}"}}]},"finish_reason":"tool_calls","logprobs":null}],"usage":{"prompt_tokens":100,"completion_tokens":40,"total_tokens":140,"cached_tokens":30,"completion_tokens_details":{"reasoning_tokens":10}}}"#;
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
+	let _env = EnvGuard::new()
+		.set("MOONSHOT_API_URL", mock.url.clone())
+		.remove("MOONSHOT_API_MODE");
+
+	let params =
+		ChatCompletionParams::new(&[Message::user("hello")], "kimi-k3", 10).with_api_key("mock-key".to_owned());
+	let response = MoonshotProvider::new()
+		.chat_completion(params)
+		.await
+		.expect("mock completion");
+
+	assert_eq!(response.content, "part one part two");
+	let thinking = response.thinking.expect("thinking block present");
+	assert_eq!(thinking.content, "because");
+	assert_eq!(thinking.tokens, 10);
+
+	let calls = response.tool_calls.expect("tool calls present");
+	assert_eq!(calls.len(), 1);
+	assert_eq!(calls[0].id, "call_1");
+	assert_eq!(calls[0].arguments, serde_json::json!({"q": "rust"}));
+
+	let usage = response.exchange.usage.expect("usage present");
+	assert_eq!(usage.input_tokens, 70);
+	assert_eq!(usage.cache_read_tokens, 30);
+	assert_eq!(usage.output_tokens, 30);
+	assert_eq!(usage.reasoning_tokens, 10);
+	// kimi-k3: $3.00 in, $15.00 out, $0.30 cached per 1M; thinking bills as output.
+	assert!(
+		(usage.cost.expect("priced") - 0.000_819).abs() < 1e-9,
+		"{:?}",
+		usage.cost
+	);
+}
+
+#[test]
+#[serial_test::serial]
+fn the_api_key_comes_from_the_environment_and_its_absence_is_named() {
+	let provider = MoonshotProvider::new();
+	assert_eq!(provider.name(), "moonshot");
+
+	let _env = EnvGuard::new().remove(MOONSHOT_API_KEY_ENV);
+	let error = match provider.get_api_key() {
+		Ok(_) => panic!("a missing key must be an error"),
+		Err(error) => error,
+	};
+	assert!(error.to_string().contains(MOONSHOT_API_KEY_ENV), "{error}");
+
+	let _env = EnvGuard::new().set(MOONSHOT_API_KEY_ENV, "env-key");
+	assert_eq!(provider.get_api_key().unwrap(), "env-key");
+}
+
+#[test]
+fn pricing_of_a_known_model_comes_from_the_table() {
+	let pricing = MoonshotProvider::new()
+		.get_model_pricing("kimi-k3")
+		.expect("kimi-k3 is priced");
+	assert_eq!(pricing.input_price_per_1m, 3.00);
+	assert_eq!(pricing.output_price_per_1m, 15.00);
+	assert_eq!(pricing.cache_write_price_per_1m, 3.00);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.30);
+	assert!(MoonshotProvider::new().get_model_pricing("kimi-unknown").is_none());
+}

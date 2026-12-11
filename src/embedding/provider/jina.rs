@@ -136,6 +136,8 @@ impl EmbeddingProvider for JinaProviderImpl {
 /// Jina provider implementation
 pub struct JinaProvider;
 
+const EMBEDDINGS_URL: &str = "https://api.jina.ai/v1/embeddings";
+
 impl JinaProvider {
 	pub async fn generate_embeddings(contents: &str, model: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
 		let (vectors, usage) = Self::generate_embeddings_batch(vec![contents.to_string()], model).await?;
@@ -147,13 +149,24 @@ impl JinaProvider {
 	}
 
 	pub async fn generate_embeddings_batch(texts: Vec<String>, model: &str) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
+		Self::generate_embeddings_batch_at(EMBEDDINGS_URL, texts, model).await
+	}
+
+	/// [`Self::generate_embeddings_batch`] against an explicit endpoint, so
+	/// tests can serve the request from a loopback server.
+	async fn generate_embeddings_batch_at(
+		endpoint: &str,
+		texts: Vec<String>,
+		model: &str,
+	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
 		let est_tokens: u64 = texts.iter().map(|t| crate::embedding::count_tokens(t) as u64).sum();
+		let input_count = texts.len();
 		let jina_api_key = std::env::var("JINA_API_KEY").context("JINA_API_KEY environment variable not set")?;
 
 		let response_json: Value = super::request::send_json(
 			"jina",
 			http_client()
-				.post("https://api.jina.ai/v1/embeddings")
+				.post(endpoint)
 				.header("Authorization", format!("Bearer {}", jina_api_key))
 				.json(&json!({
 					"input": texts,
@@ -162,19 +175,7 @@ impl JinaProvider {
 		)
 		.await?;
 
-		let embeddings = response_json["data"]
-			.as_array()
-			.context("Failed to get embeddings array")?
-			.iter()
-			.map(|data| {
-				data["embedding"]
-					.as_array()
-					.unwrap_or(&Vec::new())
-					.iter()
-					.map(|v| v.as_f64().unwrap_or_default() as f32)
-					.collect()
-			})
-			.collect();
+		let embeddings = super::embedding_rows("jina", &response_json, input_count)?;
 
 		let input_tokens = response_json["usage"]["total_tokens"].as_u64().unwrap_or(est_tokens);
 		Ok((embeddings, EmbeddingUsage::from_tokens(model, input_tokens)))

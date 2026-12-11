@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::super::types::{RerankResponse, RerankResult};
-use super::{RerankProvider, HTTP_CLIENT};
+use super::{scored_document, RerankProvider, HTTP_CLIENT};
 
 /// Voyage provider implementation for trait
 pub struct VoyageProviderImpl {
@@ -82,6 +82,8 @@ impl RerankProvider for VoyageProviderImpl {
 /// Voyage AI provider implementation
 pub struct VoyageProvider;
 
+const RERANK_URL: &str = "https://api.voyageai.com/v1/rerank";
+
 #[derive(Debug, Deserialize)]
 struct VoyageRerankResult {
 	index: usize,
@@ -107,6 +109,19 @@ impl VoyageProvider {
 		top_k: Option<usize>,
 		truncation: bool,
 	) -> Result<RerankResponse> {
+		Self::rerank_at(RERANK_URL, query, documents, model, top_k, truncation).await
+	}
+
+	/// [`Self::rerank`] against an explicit endpoint, so tests can serve the
+	/// request from a loopback server.
+	async fn rerank_at(
+		endpoint: &str,
+		query: &str,
+		documents: Vec<String>,
+		model: &str,
+		top_k: Option<usize>,
+		truncation: bool,
+	) -> Result<RerankResponse> {
 		let voyage_api_key = std::env::var("VOYAGE_API_KEY").context("VOYAGE_API_KEY environment variable not set")?;
 
 		// Build request body
@@ -123,7 +138,7 @@ impl VoyageProvider {
 		}
 
 		let response = HTTP_CLIENT
-			.post("https://api.voyageai.com/v1/rerank")
+			.post(endpoint)
 			.header("Authorization", format!("Bearer {}", voyage_api_key))
 			.header("Content-Type", "application/json")
 			.json(&request_body)
@@ -142,12 +157,14 @@ impl VoyageProvider {
 		let results = voyage_response
 			.data
 			.into_iter()
-			.map(|r| RerankResult {
-				document: documents.get(r.index).cloned().unwrap_or_default(),
-				index: r.index,
-				relevance_score: r.relevance_score,
+			.map(|r| {
+				Ok(RerankResult {
+					document: scored_document("Voyage", &documents, r.index, None)?,
+					index: r.index,
+					relevance_score: r.relevance_score,
+				})
 			})
-			.collect();
+			.collect::<Result<Vec<RerankResult>>>()?;
 
 		Ok(RerankResponse {
 			results,

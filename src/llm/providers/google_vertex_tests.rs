@@ -225,3 +225,248 @@ fn december_2026_rows_are_priced_without_shadowing_existing_rows() {
 	assert!(provider.get_model_pricing("gemini-3-pro").is_none());
 	assert!(provider.get_model_pricing("gemini-3.1-flash").is_none());
 }
+/// A file in the temp directory, removed when the guard drops.
+struct TempFile(std::path::PathBuf);
+
+impl TempFile {
+	fn new(tag: &str, contents: &str) -> Self {
+		let unique = std::time::SystemTime::now()
+			.duration_since(std::time::UNIX_EPOCH)
+			.unwrap()
+			.as_nanos();
+		let path = std::env::temp_dir().join(format!("octolib-{tag}-{}-{unique}.json", std::process::id()));
+		std::fs::write(&path, contents).unwrap();
+		Self(path)
+	}
+
+	fn path(&self) -> &str {
+		self.0.to_str().unwrap()
+	}
+}
+
+impl Drop for TempFile {
+	fn drop(&mut self) {
+		let _ = std::fs::remove_file(&self.0);
+	}
+}
+
+const SERVICE_ACCOUNT: &str = r#"{"project_id":" from-file ","client_email":"svc@example.iam.gserviceaccount.com","private_key":"-----BEGIN PRIVATE KEY-----\nnot-a-key\n-----END PRIVATE KEY-----\n","private_key_id":"kid"}"#;
+
+/// The model list is read from the models endpoint next to the chat URL, with
+/// the caller's token, and the API's models/ prefix is stripped.
+#[tokio::test]
+async fn the_model_list_is_read_from_the_models_endpoint_next_to_the_chat_url() {
+	use crate::test_support::mock_http::MockHttp;
+	let list = serde_json::json!({
+		"data": [
+			{"id": "models/gemini-4-argon", "input_token_limit": 1_048_576},
+			{"id": "gemini-2.5-pro"},
+			{"id": "models/gemini-3-flash", "input_token_limit": null}
+		]
+	});
+	let mock = MockHttp::start(vec![(200, list.to_string())]);
+	let models = fetch_available_models("access-token", &mock.url, None).await.unwrap();
+	assert_eq!(models.len(), 3);
+	assert_eq!(models[0].id, "gemini-4-argon");
+	assert_eq!(models[0].input_token_limit, Some(1_048_576));
+	assert_eq!(models[1].id, "gemini-2.5-pro");
+	assert_eq!(models[1].input_token_limit, None);
+
+	let request = &mock.requests()[0];
+	assert_eq!(request.path, "/v1/models");
+	assert_eq!(request.header("authorization"), Some("Bearer access-token"));
+}
+
+/// A refused or unreadable model list is an error the caller can see, never
+/// an empty list that would look like a catalog with no models.
+#[tokio::test]
+async fn a_refused_or_unreadable_model_list_is_an_error() {
+	use crate::test_support::mock_http::MockHttp;
+	let mock = MockHttp::start(vec![(403, "{\"error\":\"forbidden\"}".to_string())]);
+	let error = fetch_available_models("access-token", &mock.url, None)
+		.await
+		.unwrap_err();
+	assert!(error.to_string().contains("Google models API error 403"), "{error}");
+
+	let mock = MockHttp::start(vec![(200, "not json".to_string())]);
+	let error = fetch_available_models("access-token", &mock.url, None)
+		.await
+		.unwrap_err();
+	assert!(
+		error.to_string().contains("Failed to parse models list response"),
+		"{error}"
+	);
+}
+
+/// An empty cache answers nothing; a filled one answers membership and limits
+/// by normalized id.
+#[test]
+fn a_cached_model_list_answers_membership_and_limits() {
+	let cache: OnceCell<Vec<CachedModel>> = OnceCell::const_new();
+	assert_eq!(is_model_cached(&cache, "gemini-4-argon"), None);
+	assert_eq!(get_cached_input_limit(&cache, "gemini-4-argon"), None);
+
+	cache
+		.set(vec![
+			CachedModel {
+				id: "gemini-4-argon".to_owned(),
+				input_token_limit: Some(1_048_576),
+			},
+			CachedModel {
+				id: "gemini-2.5-pro".to_owned(),
+				input_token_limit: None,
+			},
+		])
+		.unwrap();
+	assert_eq!(is_model_cached(&cache, "Gemini-4-Argon"), Some(true));
+	assert_eq!(is_model_cached(&cache, "gemini-4-neon"), Some(false));
+	assert_eq!(get_cached_input_limit(&cache, "Gemini-4-Argon"), Some(1_048_576));
+	// A listed model without a limit and an unlisted one both answer nothing.
+	assert_eq!(get_cached_input_limit(&cache, "gemini-2.5-pro"), None);
+	assert_eq!(get_cached_input_limit(&cache, "gemini-4-neon"), None);
+}
+
+/// The fallback windows cover the older families and end in a conservative
+/// default for anything that is not a Gemini model.
+#[test]
+fn fallback_context_windows_cover_the_older_families() {
+	assert_eq!(gemini_max_input_tokens("gemini-1.5-flash"), 1_000_000);
+	assert_eq!(gemini_max_input_tokens("gemini-1.0-pro"), 32_768);
+	assert_eq!(gemini_max_input_tokens("text-bison-32k"), 32_768);
+	assert_eq!(gemini_max_input_tokens("text-bison"), 8_192);
+	assert_eq!(gemini_max_input_tokens("gemma-3-27b"), 32_768);
+}
+
+/// The credentials file comes from the preferred variable, then the standard
+/// one; a blank value falls through, and neither set is a named error.
+#[test]
+#[serial_test::serial]
+fn the_credentials_file_comes_from_the_preferred_variable_then_the_standard_one() {
+	use crate::test_support::env::EnvGuard;
+
+	let _none = EnvGuard::new()
+		.remove(GOOGLE_VERTEX_CREDENTIAL_FILE_ENV)
+		.remove(GOOGLE_APPLICATION_CREDENTIALS_ENV);
+	let error = resolve_credentials_file().unwrap_err();
+	assert!(error.to_string().contains(GOOGLE_VERTEX_CREDENTIAL_FILE_ENV), "{error}");
+	assert!(
+		error.to_string().contains(GOOGLE_APPLICATION_CREDENTIALS_ENV),
+		"{error}"
+	);
+
+	let _standard = EnvGuard::new().set(GOOGLE_APPLICATION_CREDENTIALS_ENV, " /standard.json ");
+	assert_eq!(resolve_credentials_file().unwrap(), "/standard.json");
+
+	let _preferred = EnvGuard::new().set(GOOGLE_VERTEX_CREDENTIAL_FILE_ENV, "  /preferred.json  ");
+	assert_eq!(resolve_credentials_file().unwrap(), "/preferred.json");
+
+	let _blank = EnvGuard::new().set(GOOGLE_VERTEX_CREDENTIAL_FILE_ENV, "   ");
+	assert_eq!(resolve_credentials_file().unwrap(), "/standard.json");
+}
+
+/// The project comes from the variable when set, otherwise from the service
+/// account file; a file without one, and a file that is not one, are named errors.
+#[test]
+#[serial_test::serial]
+fn the_project_id_comes_from_the_variable_then_the_service_account_file() {
+	use crate::test_support::env::EnvGuard;
+
+	let account = TempFile::new("vertex-account", SERVICE_ACCOUNT);
+	let _from_file = EnvGuard::new().remove(GOOGLE_VERTEX_PROJECT_ID_ENV);
+	assert_eq!(resolve_vertex_project_id(account.path()).unwrap(), "from-file");
+
+	let _from_env = EnvGuard::new().set(GOOGLE_VERTEX_PROJECT_ID_ENV, " from-env ");
+	assert_eq!(resolve_vertex_project_id(account.path()).unwrap(), "from-env");
+
+	let _none = EnvGuard::new().remove(GOOGLE_VERTEX_PROJECT_ID_ENV);
+	let without_project = TempFile::new(
+		"vertex-no-project",
+		r#"{"client_email":"svc@example.iam.gserviceaccount.com","private_key":"x","private_key_id":"kid"}"#,
+	);
+	let error = resolve_vertex_project_id(without_project.path()).unwrap_err();
+	assert!(error.to_string().contains("project ID not found"), "{error}");
+
+	let broken = TempFile::new("vertex-broken", "not json");
+	let error = resolve_vertex_project_id(broken.path()).unwrap_err();
+	assert!(
+		error
+			.to_string()
+			.contains("Failed to parse Google service account JSON file"),
+		"{error}"
+	);
+}
+
+/// A service account that cannot be read, parsed or signed with is reported
+/// before any token request leaves the process.
+#[tokio::test]
+async fn a_service_account_that_cannot_sign_is_reported_before_any_token_request() {
+	let missing = std::env::temp_dir().join(format!("octolib-vertex-missing-{}.json", std::process::id()));
+	let error = generate_access_token(missing.to_str().unwrap()).await.unwrap_err();
+	assert!(
+		error.to_string().contains("Failed to read service account file"),
+		"{error}"
+	);
+
+	let broken = TempFile::new("vertex-token-broken", "not json");
+	let error = generate_access_token(broken.path()).await.unwrap_err();
+	assert!(
+		error.to_string().contains("Failed to parse service account JSON"),
+		"{error}"
+	);
+
+	let unsigned = TempFile::new("vertex-token-unsigned", SERVICE_ACCOUNT);
+	let error = generate_access_token(unsigned.path()).await.unwrap_err();
+	assert!(
+		error
+			.to_string()
+			.contains("Failed to parse RSA private key from service account"),
+		"{error}"
+	);
+}
+
+/// What the provider says about itself, and that a configured credentials
+/// file is all it needs to report a usable key.
+#[test]
+#[serial_test::serial]
+fn the_provider_states_its_contract() {
+	use crate::test_support::env::EnvGuard;
+	let provider = GoogleVertexProvider::new();
+
+	assert_eq!(provider.name(), "google-vertex");
+	assert!(provider.supports_vision("gemini-4-argon"));
+	assert!(!provider.supports_vision("text-bison"));
+	assert!(provider.supports_structured_output("anything"));
+	assert!(provider.enforces_response_schema("anything"));
+
+	let _none = EnvGuard::new()
+		.remove(GOOGLE_VERTEX_CREDENTIAL_FILE_ENV)
+		.remove(GOOGLE_APPLICATION_CREDENTIALS_ENV);
+	let error = provider.get_api_key().unwrap_err();
+	assert!(error.to_string().contains("credentials file not found"), "{error}");
+
+	// The file itself is read later, when a token is minted.
+	let _present = EnvGuard::new().set(GOOGLE_VERTEX_CREDENTIAL_FILE_ENV, "/tmp/does-not-need-to-exist.json");
+	assert_eq!(provider.get_api_key().unwrap(), "");
+}
+
+/// A per-call key is refused, and a call without credentials fails on the
+/// missing file: neither reaches Google's token endpoint.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_per_call_key_is_refused_and_a_missing_credentials_file_fails_before_any_request() {
+	use crate::llm::types::Message;
+	use crate::test_support::env::EnvGuard;
+	let provider = GoogleVertexProvider::new();
+
+	let with_key =
+		ChatCompletionParams::new(&[Message::user("hi")], "gemini-4-argon", 10).with_api_key("sk-test".to_owned());
+	let error = provider.chat_completion(with_key).await.unwrap_err();
+	assert!(error.to_string().contains("per-call API key"), "{error}");
+
+	let _none = EnvGuard::new()
+		.remove(GOOGLE_VERTEX_CREDENTIAL_FILE_ENV)
+		.remove(GOOGLE_APPLICATION_CREDENTIALS_ENV);
+	let params = ChatCompletionParams::new(&[Message::user("hi")], "gemini-4-argon", 10);
+	let error = provider.chat_completion(params).await.unwrap_err();
+	assert!(error.to_string().contains("credentials file not found"), "{error}");
+}

@@ -137,3 +137,130 @@ async fn test_embedding_config_vector_dimensions() {
 		}
 	}
 }
+/// Every spelling a caller may use for a provider resolves to that provider.
+#[test]
+fn every_provider_alias_parses_to_its_provider_and_model() {
+	for (input, expected) in [
+		(
+			"fastembed:jinaai/jina-embeddings-v2-base-code",
+			EmbeddingProviderType::FastEmbed,
+		),
+		("jinaai:jina-embeddings-v4", EmbeddingProviderType::Jina),
+		("voyageai:voyage-3.5-lite", EmbeddingProviderType::Voyage),
+		(
+			"hf:sentence-transformers/all-MiniLM-L6-v2",
+			EmbeddingProviderType::HuggingFace,
+		),
+		("onnx:org/repo", EmbeddingProviderType::Onnx),
+		("ort:org/repo", EmbeddingProviderType::Onnx),
+		(
+			"openrouter:openai/text-embedding-3-small",
+			EmbeddingProviderType::OpenRouter,
+		),
+		("octohub:hub-embed", EmbeddingProviderType::OctoHub),
+		("OpenAI:text-embedding-3-small", EmbeddingProviderType::OpenAI),
+	] {
+		let (provider, model) = parse_provider_model(input).unwrap();
+		assert_eq!(provider, expected, "{input}");
+		assert_eq!(model, input.split_once(':').unwrap().1);
+	}
+}
+
+/// A string that is not provider:model is rejected with the reason.
+#[test]
+fn a_model_string_that_is_not_provider_and_model_is_rejected_with_the_reason() {
+	let error = parse_provider_model("text-embedding-3-small").unwrap_err();
+	assert!(
+		error.to_string().contains("Model format must be 'provider:model'"),
+		"{error}"
+	);
+
+	for input in ["openai:", ":text-embedding-3-small", "  :  "] {
+		let error = parse_provider_model(input).unwrap_err();
+		assert!(
+			error
+				.to_string()
+				.contains("Model format must be 'provider:model' with non-empty provider and model"),
+			"{input}: {error}"
+		);
+	}
+
+	let error = parse_provider_model("cohere:rerank-3").unwrap_err();
+	assert!(
+		error.to_string().contains("Unknown embedding provider 'cohere'"),
+		"{error}"
+	);
+}
+
+/// The active provider follows the code model, and a code model that is not
+/// provider:model is an error rather than a silent default.
+#[test]
+fn the_active_provider_follows_the_code_model() {
+	let config = EmbeddingConfig {
+		code_model: "voyage:voyage-code-4".to_owned(),
+		text_model: "jina:jina-embeddings-v4".to_owned(),
+	};
+	assert_eq!(config.get_active_provider().unwrap(), EmbeddingProviderType::Voyage);
+
+	let config = EmbeddingConfig {
+		code_model: "voyage-code-4".to_owned(),
+		text_model: "jina:jina-embeddings-v4".to_owned(),
+	};
+	assert!(config.get_active_provider().is_err());
+}
+
+/// The defaults follow the compiled features, and the default config's active
+/// provider agrees with the default provider type.
+#[test]
+fn the_defaults_follow_the_compiled_features() {
+	let expected = if cfg!(feature = "fastembed") {
+		EmbeddingProviderType::FastEmbed
+	} else {
+		EmbeddingProviderType::Voyage
+	};
+	assert_eq!(EmbeddingProviderType::default(), expected);
+	assert_eq!(EmbeddingConfig::default().get_active_provider().unwrap(), expected);
+}
+
+/// Each provider's key comes from its own environment variable; the providers
+/// that do not use this path report no key even when one is set.
+#[test]
+#[serial_test::serial]
+fn api_keys_come_from_the_provider_environment_variable() {
+	use crate::test_support::env::EnvGuard;
+	let _env = EnvGuard::new()
+		.set("JINA_API_KEY", "jina-key")
+		.set("VOYAGE_API_KEY", "voyage-key")
+		.set("GOOGLE_API_KEY", "google-key")
+		.set("LOCAL_EMBED_API_KEY", "local-key")
+		.set("OPENAI_API_KEY", "openai-key")
+		.set("OPENROUTER_API_KEY", "openrouter-key");
+
+	let config = EmbeddingConfig::default();
+	assert_eq!(
+		config.get_api_key(&EmbeddingProviderType::Jina).as_deref(),
+		Some("jina-key")
+	);
+	assert_eq!(
+		config.get_api_key(&EmbeddingProviderType::Voyage).as_deref(),
+		Some("voyage-key")
+	);
+	assert_eq!(
+		config.get_api_key(&EmbeddingProviderType::Google).as_deref(),
+		Some("google-key")
+	);
+	assert_eq!(
+		config.get_api_key(&EmbeddingProviderType::Local).as_deref(),
+		Some("local-key")
+	);
+	for provider in [
+		EmbeddingProviderType::FastEmbed,
+		EmbeddingProviderType::HuggingFace,
+		EmbeddingProviderType::Onnx,
+		EmbeddingProviderType::OctoHub,
+		EmbeddingProviderType::OpenAI,
+		EmbeddingProviderType::OpenRouter,
+	] {
+		assert!(config.get_api_key(&provider).is_none(), "{provider:?}");
+	}
+}

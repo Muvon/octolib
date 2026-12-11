@@ -1387,6 +1387,10 @@ fn unknown_parameters() -> ParameterCapabilities {
 mod http_tests;
 
 #[cfg(test)]
+#[path = "openrouter_contract_tests.rs"]
+mod contract_tests;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 

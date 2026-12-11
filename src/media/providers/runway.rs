@@ -759,6 +759,10 @@ fn no_artifacts(kind: &str) -> MediaError {
 mod http_tests;
 
 #[cfg(test)]
+#[path = "runway_lifecycle_tests.rs"]
+mod lifecycle_tests;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 

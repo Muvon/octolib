@@ -56,6 +56,27 @@ pub use self::fastembed::FastEmbedProvider;
 #[cfg(feature = "huggingface")]
 pub use self::huggingface::HuggingFaceReranker;
 
+/// The document a result at `index` scored, or an error when the reply names
+/// an index outside the documents that were sent.
+///
+/// Every remote provider maps results back by index, so a result outside the
+/// input cannot name a document the caller passed. An echoed document does
+/// not make such an index valid.
+pub(super) fn scored_document(
+	provider: &str,
+	documents: &[String],
+	index: usize,
+	echoed: Option<String>,
+) -> Result<String> {
+	let Some(sent) = documents.get(index) else {
+		anyhow::bail!(
+			"{provider} result index {index} is outside the {} documents sent",
+			documents.len()
+		);
+	};
+	Ok(echoed.unwrap_or_else(|| sent.clone()))
+}
+
 /// Trait for reranker providers
 #[async_trait::async_trait]
 pub trait RerankProvider: Send + Sync {
@@ -91,3 +112,7 @@ pub async fn create_rerank_provider_from_parts(
 		RerankProviderType::HuggingFace => Ok(Box::new(HuggingFaceReranker::new(model)?)),
 	}
 }
+
+#[cfg(test)]
+#[path = "mod_tests.rs"]
+mod tests;

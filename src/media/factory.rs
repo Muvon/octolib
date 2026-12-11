@@ -186,3 +186,7 @@ mod tests {
 		assert_eq!(model, "google/veo-model");
 	}
 }
+
+#[cfg(test)]
+#[path = "factory_registry_tests.rs"]
+mod registry_tests;

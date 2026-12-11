@@ -207,25 +207,26 @@ fn validate_artifact_url(value: &str) -> MediaResult<()> {
 			"artifact URL must use HTTPS and contain no embedded credentials".to_string(),
 		));
 	}
+	// `host_str` keeps the brackets around an IPv6 literal, so parse the bare
+	// address: `[::1]` otherwise skips every address check below.
 	let host = url.host_str().unwrap_or_default();
+	let host = host
+		.strip_prefix('[')
+		.and_then(|inner| inner.strip_suffix(']'))
+		.unwrap_or(host);
 	if host.eq_ignore_ascii_case("localhost")
 		|| host.to_ascii_lowercase().ends_with(".localhost")
 		|| host.to_ascii_lowercase().ends_with(".local")
 		|| host.parse::<std::net::IpAddr>().is_ok_and(|address| match address {
-			std::net::IpAddr::V4(address) => {
-				address.is_private()
-					|| address.is_loopback()
-					|| address.is_link_local()
-					|| address.is_unspecified()
-					|| address.is_broadcast()
-					|| address.is_multicast()
-			}
+			std::net::IpAddr::V4(address) => is_local_or_private_v4(address),
 			std::net::IpAddr::V6(address) => {
 				address.is_loopback()
 					|| address.is_unspecified()
 					|| address.is_unique_local()
 					|| address.is_unicast_link_local()
 					|| address.is_multicast()
+					// An IPv4-mapped literal carries a v4 address none of the checks above see.
+					|| address.to_ipv4_mapped().is_some_and(is_local_or_private_v4)
 			}
 		}) {
 		return Err(MediaError::InvalidRequest(
@@ -233,6 +234,15 @@ fn validate_artifact_url(value: &str) -> MediaResult<()> {
 		));
 	}
 	Ok(())
+}
+
+fn is_local_or_private_v4(address: std::net::Ipv4Addr) -> bool {
+	address.is_private()
+		|| address.is_loopback()
+		|| address.is_link_local()
+		|| address.is_unspecified()
+		|| address.is_broadcast()
+		|| address.is_multicast()
 }
 
 async fn wait_image(
@@ -633,3 +643,7 @@ mod tests {
 		server.join().unwrap();
 	}
 }
+
+#[cfg(test)]
+#[path = "mod_lifecycle_tests.rs"]
+mod lifecycle_tests;

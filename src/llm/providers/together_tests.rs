@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::llm::types::{FunctionDefinition, StructuredOutputRequest};
 use crate::test_support::env::EnvGuard;
 
 #[test]
@@ -460,4 +461,304 @@ async fn stream_without_usage_reports_no_usage_instead_of_zero_cost() {
 
 	assert_eq!(response.content, "no usage");
 	assert!(response.exchange.usage.is_none());
+}
+/// What the provider says about itself before any call, and where an unlisted
+/// model's context and price come from.
+#[test]
+#[serial_test::serial]
+fn the_provider_states_its_contract() {
+	let provider = TogetherProvider::new();
+	assert_eq!(provider.name(), "together");
+	assert!(provider.supports_caching("Qwen/Qwen3.8-Flash"));
+
+	// A model Together does not list falls back to the reference tables.
+	assert_eq!(provider.get_max_input_tokens("Qwen/Qwen3.7-Flash"), 1_000_000);
+	assert_eq!(
+		provider
+			.get_model_pricing("Qwen/Qwen3.7-Flash")
+			.unwrap()
+			.input_price_per_1m,
+		0.03
+	);
+	// A model listed nowhere gets the documented fallback.
+	assert_eq!(provider.get_max_input_tokens("made-up/unlisted-model-xyz"), 262_144);
+
+	let _missing = EnvGuard::new().remove(TOGETHER_API_KEY_ENV);
+	let error = provider.get_api_key().unwrap_err();
+	assert!(error.to_string().contains("TOGETHER_API_KEY"), "{error}");
+
+	let _present = EnvGuard::new().set(TOGETHER_API_KEY_ENV, "from-env");
+	assert_eq!(provider.get_api_key().unwrap(), "from-env");
+}
+
+/// Together always streams, sorts the tools it is given, and takes a strict
+/// schema only with the marker and the closed objects it needs.
+#[tokio::test]
+#[serial_test::serial]
+async fn tools_and_a_strict_schema_reach_together_in_request_shape() {
+	let body = "data: {\"id\":\"t-4\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
+	let _env = EnvGuard::new().set("TOGETHER_API_URL", mock.url.clone());
+
+	let tools = vec![
+		FunctionDefinition {
+			name: "zeta".to_owned(),
+			description: "second".to_owned(),
+			parameters: serde_json::json!({"type": "object"}),
+			cache_control: None,
+			freeform: None,
+		},
+		FunctionDefinition {
+			name: "alpha".to_owned(),
+			description: "first".to_owned(),
+			parameters: serde_json::json!({"type": "object"}),
+			cache_control: None,
+			freeform: None,
+		},
+	];
+	let schema = serde_json::json!({
+		"type": "object",
+		"properties": { "outer": { "type": "object", "properties": { "n": { "type": "integer" } } } }
+	});
+
+	let json_mode = ChatCompletionParams::new(&[Message::user("go")], "moonshotai/Kimi-K3", 64)
+		.with_tools(tools.clone())
+		.with_structured_output(StructuredOutputRequest::json())
+		.with_api_key("mock-key".to_owned());
+	TogetherProvider::new().chat_completion(json_mode).await.unwrap();
+
+	let strict = ChatCompletionParams::new(&[Message::user("go")], "moonshotai/Kimi-K3", 64)
+		.with_tools(tools)
+		.with_structured_output(StructuredOutputRequest::json_schema(schema).with_strict_mode())
+		.with_reasoning_effort(ReasoningEffort::Max)
+		.with_api_key("mock-key".to_owned());
+	let response = TogetherProvider::new().chat_completion(strict).await.unwrap();
+	assert_eq!(response.content, "ok");
+
+	let requests = mock.requests();
+	assert_eq!(requests.len(), 2);
+	let json_mode_request: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
+	assert_eq!(
+		json_mode_request["response_format"],
+		serde_json::json!({"type": "json_object"})
+	);
+
+	let request: serde_json::Value = serde_json::from_str(&requests[1].body).unwrap();
+	assert_eq!(request["stream"], true);
+	assert_eq!(request["stream_options"], serde_json::json!({"include_usage": true}));
+	assert_eq!(request["max_tokens"], 64);
+	assert_eq!(request["messages"][0]["content"], "go");
+	assert_eq!(request["tools"][0]["function"]["name"], "alpha");
+	assert_eq!(request["tools"][1]["function"]["name"], "zeta");
+	assert_eq!(request["tool_choice"], "auto");
+	assert_eq!(request["reasoning_effort"], "max");
+	assert_eq!(request["response_format"]["type"], "json_schema");
+	assert_eq!(request["response_format"]["json_schema"]["strict"], true);
+	let sent = &request["response_format"]["json_schema"]["schema"];
+	assert_eq!(sent["additionalProperties"], false);
+	assert_eq!(sent["properties"]["outer"]["additionalProperties"], false);
+}
+
+/// A replayed tool-call turn goes back as function calls with string arguments,
+/// and a result keeps the id and name the model needs to match it.
+#[test]
+fn an_assistant_tool_call_turn_is_sent_back_as_function_calls() {
+	let mut assistant = Message::assistant("calling");
+	assistant.tool_calls = Some(serde_json::json!([
+		{"id": "call_1", "name": "lookup", "arguments": {"n": 1}}
+	]));
+	let mut silent = Message::assistant("");
+	silent.tool_calls = Some(serde_json::json!([
+		{"id": "call_2", "name": "fetch", "arguments": {}}
+	]));
+	let messages = [
+		Message::user("go"),
+		assistant,
+		Message::tool("42", "call_1", "lookup"),
+		silent,
+	];
+	let value = serde_json::to_value(convert_messages(&messages).unwrap()).unwrap();
+
+	// A text-only turn stays a plain string.
+	assert_eq!(value[0]["content"], "go");
+	assert_eq!(value[1]["role"], "assistant");
+	assert_eq!(value[1]["content"], "calling");
+	assert_eq!(value[1]["tool_calls"][0]["id"], "call_1");
+	assert_eq!(value[1]["tool_calls"][0]["type"], "function");
+	assert_eq!(value[1]["tool_calls"][0]["function"]["name"], "lookup");
+	// Arguments go back as a JSON string, never as a nested object.
+	assert_eq!(value[1]["tool_calls"][0]["function"]["arguments"], "{\"n\":1}");
+	assert_eq!(value[2]["role"], "tool");
+	assert_eq!(value[2]["tool_call_id"], "call_1");
+	assert_eq!(value[2]["name"], "lookup");
+	assert_eq!(value[2]["content"], "42");
+	// A turn with no text carries a null content, as OpenAI-compatible hosts expect.
+	assert!(value[3]["content"].is_null());
+	assert_eq!(value[3]["tool_calls"][0]["function"]["arguments"], "{}");
+}
+
+/// History that is not in the unified tool-call format is refused instead of
+/// being sent as a call the model cannot read.
+#[test]
+fn a_tool_call_turn_that_is_not_unified_tool_calls_is_refused() {
+	let mut assistant = Message::assistant("");
+	assistant.tool_calls = Some(serde_json::json!([{"id": "call_1"}]));
+	let error = convert_messages(&[assistant]).unwrap_err();
+	assert!(
+		error.to_string().contains("tool_calls must be Vec<GenericToolCall>"),
+		"{error}"
+	);
+}
+
+/// Inline images and both kinds of video become content parts; a URL image is
+/// left out, because Together only takes inline image data.
+#[test]
+fn media_turns_become_content_parts() {
+	use crate::llm::types::{ImageAttachment, ImageData, SourceType, VideoAttachment, VideoData};
+	let image = |data: ImageData| ImageAttachment {
+		data,
+		media_type: "image/png".to_owned(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+	};
+	let video = |data: VideoData| VideoAttachment {
+		data,
+		media_type: "video/mp4".to_owned(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+		duration_secs: None,
+	};
+	let message = Message::user("watch")
+		.with_images(vec![
+			image(ImageData::Base64("aW1n".to_owned())),
+			image(ImageData::Url("https://example.com/a.png".to_owned())),
+		])
+		.with_videos(vec![
+			video(VideoData::Base64("dmlk".to_owned())),
+			video(VideoData::Url("https://example.com/clip.mp4".to_owned())),
+		]);
+	let value = serde_json::to_value(convert_messages(&[message]).unwrap()).unwrap();
+	let parts = value[0]["content"].as_array().unwrap();
+	assert_eq!(parts.len(), 4);
+	assert_eq!(parts[0], serde_json::json!({"type": "text", "text": "watch"}));
+	assert_eq!(parts[1]["image_url"]["url"], "data:image/png;base64,aW1n");
+	assert_eq!(parts[2]["video_url"]["url"], "data:video/mp4;base64,dmlk");
+	assert_eq!(parts[3]["video_url"]["url"], "https://example.com/clip.mp4");
+}
+
+/// A rate-limited attempt is retried; a request the host refuses outright is
+/// reported with its status and never sent again.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_rate_limited_request_is_retried_and_a_client_error_is_not() {
+	let answered = "data: {\"id\":\"t-5\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"second try\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![
+		(429, "{\"error\":\"slow down\"}".to_string()),
+		(200, answered.to_string()),
+	]);
+	let _env = EnvGuard::new().set("TOGETHER_API_URL", mock.url.clone());
+	let mut params = ChatCompletionParams::new(&[], "Qwen/Qwen3.8-Flash", 10).with_api_key("mock-key".to_owned());
+	params.max_retries = 1;
+	params.retry_timeout = std::time::Duration::from_millis(1);
+	let response = TogetherProvider::new().chat_completion(params).await.unwrap();
+	assert_eq!(response.content, "second try");
+	assert_eq!(mock.requests().len(), 2);
+
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(400, "{\"error\":\"bad model\"}".to_string())]);
+	let _env = EnvGuard::new().set("TOGETHER_API_URL", mock.url.clone());
+	let mut params = ChatCompletionParams::new(&[], "Qwen/Qwen3.8-Flash", 10).with_api_key("mock-key".to_owned());
+	params.max_retries = 1;
+	params.retry_timeout = std::time::Duration::from_millis(1);
+	let error = TogetherProvider::new().chat_completion(params).await.unwrap_err();
+	assert!(error.to_string().contains("Together.ai API error 400"), "{error}");
+	assert_eq!(mock.requests().len(), 1);
+}
+
+/// A streamed tool-call turn keeps both parallel calls, their split arguments,
+/// the reasoning, and the cached part of the prompt.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_streamed_tool_call_turn_is_parsed_and_priced_with_cache_reads() {
+	let body = concat!(
+		"data: {\"id\":\"t-3\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"abcd\",\"tool_calls\":[",
+		"{\"index\":0,\"id\":\"call_a\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{\\\"n\\\":\"}},",
+		"{\"index\":1,\"id\":\"call_b\",\"type\":\"function\",\"function\":{\"name\":\"fetch\",\"arguments\":\"{}\"}}",
+		"]},\"finish_reason\":null}]}\n\n",
+		"data: {\"id\":\"t-3\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"1}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+		"data: {\"id\":\"t-3\",\"choices\":[],\"usage\":{\"prompt_tokens\":1000,\"completion_tokens\":20,\"total_tokens\":1020,\"prompt_tokens_details\":{\"cached_tokens\":400}}}\n\n",
+		"data: [DONE]\n\n"
+	);
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
+	let _env = EnvGuard::new().set("TOGETHER_API_URL", mock.url.clone());
+
+	let params =
+		ChatCompletionParams::new(&[Message::user("go")], "Qwen/Qwen3.8-Flash", 10).with_api_key("mock-key".to_owned());
+	let response = TogetherProvider::new().chat_completion(params).await.unwrap();
+
+	assert_eq!(response.id.as_deref(), Some("t-3"));
+	assert_eq!(response.finish_reason.as_deref(), Some("tool_calls"));
+	assert_eq!(response.thinking.unwrap().content, "abcd");
+	let calls = response.tool_calls.expect("tool calls");
+	assert_eq!(calls.len(), 2);
+	assert_eq!(calls[0].id, "call_a");
+	assert_eq!(calls[0].name, "lookup");
+	assert_eq!(calls[0].arguments, serde_json::json!({"n": 1}));
+	assert_eq!(calls[1].arguments, serde_json::json!({}));
+
+	let usage = response.exchange.usage.expect("usage");
+	// The cached part of the prompt is not counted as fresh input.
+	assert_eq!(
+		(usage.input_tokens, usage.cache_read_tokens, usage.cache_write_tokens),
+		(600, 400, 0)
+	);
+	// completion_tokens is the whole turn; the thinking estimate splits out of it.
+	assert_eq!((usage.output_tokens, usage.reasoning_tokens), (19, 1));
+	assert_eq!(usage.total_tokens, 1020);
+	// 600 fresh + 400 cached at 0.15/M, 20 billed output at 0.47/M.
+	let cost = usage.cost.expect("cost from the Together table");
+	assert!((cost - 159.4e-6).abs() < 1e-9, "unexpected cost: {cost}");
+
+	// The exchange log carries the calls back in unified format.
+	assert_eq!(response.exchange.response["tool_calls"][0]["name"], "lookup");
+	assert_eq!(response.exchange.response["usage"]["cached_tokens"], 400);
+}
+
+/// A host that answers a streamed request with a complete JSON body is read as
+/// JSON; tool arguments that are not JSON are an error, never an empty call.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_complete_json_reply_with_unparsable_tool_arguments_is_an_error() {
+	let reply = |arguments: &str| {
+		serde_json::json!({
+			"id": "t-6",
+			"choices": [{
+				"index": 0,
+				"message": {
+					"role": "assistant",
+					"content": null,
+					"tool_calls": [{
+						"id": "call_1",
+						"type": "function",
+						"function": {"name": "lookup", "arguments": arguments}
+					}]
+				},
+				"finish_reason": "tool_calls"
+			}],
+			"usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+		})
+		.to_string()
+	};
+
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, reply("{\"n\":1}"))]);
+	let _env = EnvGuard::new().set("TOGETHER_API_URL", mock.url.clone());
+	let params = ChatCompletionParams::new(&[], "Qwen/Qwen3.8-Flash", 10).with_api_key("mock-key".to_owned());
+	let response = TogetherProvider::new().chat_completion(params).await.unwrap();
+	assert_eq!(response.tool_calls.unwrap()[0].arguments, serde_json::json!({"n": 1}));
+
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, reply("not json"))]);
+	let _env = EnvGuard::new().set("TOGETHER_API_URL", mock.url.clone());
+	let params = ChatCompletionParams::new(&[], "Qwen/Qwen3.8-Flash", 10).with_api_key("mock-key".to_owned());
+	assert!(TogetherProvider::new().chat_completion(params).await.is_err());
 }

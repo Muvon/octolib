@@ -19,7 +19,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::super::types::{RerankResponse, RerankResult};
-use super::{RerankProvider, HTTP_CLIENT};
+use super::{scored_document, RerankProvider, HTTP_CLIENT};
+
+const RERANK_V2_URL: &str = "https://api.cohere.com/v2/rerank";
+const RERANK_V1_URL: &str = "https://api.cohere.com/v1/rerank";
 
 /// Cohere provider implementation
 pub struct CohereProvider {
@@ -55,37 +58,17 @@ impl CohereProvider {
 	fn is_v4_model(&self) -> bool {
 		self.model_name.starts_with("rerank-v4.")
 	}
-}
 
-#[derive(Debug, Deserialize)]
-struct CohereRerankResult {
-	index: usize,
-	#[serde(rename = "relevance_score")]
-	relevance_score: f64,
-}
-
-#[derive(Debug, Deserialize)]
-struct CohereRerankResponse {
-	results: Vec<CohereRerankResult>,
-}
-
-#[async_trait::async_trait]
-impl RerankProvider for CohereProvider {
-	async fn rerank(
+	/// [`Self::rerank`] against an explicit endpoint, so tests can serve the
+	/// request from a loopback server.
+	async fn rerank_at(
 		&self,
+		endpoint: &str,
 		query: &str,
 		documents: Vec<String>,
 		top_k: Option<usize>,
-		_truncation: bool,
 	) -> Result<RerankResponse> {
 		let cohere_api_key = std::env::var("COHERE_API_KEY").context("COHERE_API_KEY environment variable not set")?;
-
-		// v4 models use the v2 API endpoint; v3 and earlier use v1
-		let endpoint = if self.is_v4_model() {
-			"https://api.cohere.com/v2/rerank"
-		} else {
-			"https://api.cohere.com/v1/rerank"
-		};
 
 		let mut request_body = json!({
 			"query": query,
@@ -116,17 +99,51 @@ impl RerankProvider for CohereProvider {
 		let results = cohere_response
 			.results
 			.into_iter()
-			.map(|r| RerankResult {
-				index: r.index,
-				document: documents[r.index].clone(),
-				relevance_score: r.relevance_score,
+			.map(|r| {
+				Ok(RerankResult {
+					index: r.index,
+					document: scored_document("Cohere", &documents, r.index, None)?,
+					relevance_score: r.relevance_score,
+				})
 			})
-			.collect();
+			.collect::<Result<Vec<RerankResult>>>()?;
 
 		Ok(RerankResponse {
 			results,
 			total_tokens: 0, // Cohere doesn't provide token count in response
 		})
+	}
+}
+
+#[derive(Debug, Deserialize)]
+struct CohereRerankResult {
+	index: usize,
+	#[serde(rename = "relevance_score")]
+	relevance_score: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct CohereRerankResponse {
+	results: Vec<CohereRerankResult>,
+}
+
+#[async_trait::async_trait]
+impl RerankProvider for CohereProvider {
+	async fn rerank(
+		&self,
+		query: &str,
+		documents: Vec<String>,
+		top_k: Option<usize>,
+		_truncation: bool,
+	) -> Result<RerankResponse> {
+		// v4 models use the v2 API endpoint; v3 and earlier use v1
+		let endpoint = if self.is_v4_model() {
+			RERANK_V2_URL
+		} else {
+			RERANK_V1_URL
+		};
+
+		self.rerank_at(endpoint, query, documents, top_k).await
 	}
 
 	fn is_model_supported(&self) -> bool {

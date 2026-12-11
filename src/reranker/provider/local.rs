@@ -28,7 +28,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::super::types::{RerankResponse, RerankResult};
-use super::{RerankProvider, HTTP_CLIENT};
+use super::{scored_document, RerankProvider, HTTP_CLIENT};
 
 const LOCAL_RERANK_API_KEY_ENV: &str = "LOCAL_RERANK_API_KEY";
 const LOCAL_RERANK_API_URL_ENV: &str = "LOCAL_RERANK_API_URL";
@@ -122,12 +122,14 @@ impl RerankProvider for LocalRerankerProvider {
 		let mut results: Vec<RerankResult> = result
 			.results
 			.into_iter()
-			.map(|r| RerankResult {
-				index: r.index,
-				document: documents.get(r.index).cloned().unwrap_or_default(),
-				relevance_score: r.relevance_score,
+			.map(|r| {
+				Ok(RerankResult {
+					index: r.index,
+					document: scored_document("Local", &documents, r.index, None)?,
+					relevance_score: r.relevance_score,
+				})
 			})
-			.collect();
+			.collect::<Result<Vec<RerankResult>>>()?;
 
 		results.sort_by(|a, b| {
 			b.relevance_score

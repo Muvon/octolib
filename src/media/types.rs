@@ -805,3 +805,7 @@ pub type ImageCapabilities = MediaModelDescriptor;
 pub type VideoCapabilities = MediaModelDescriptor;
 pub type SpeechCapabilities = MediaModelDescriptor;
 pub type TranscriptionCapabilities = MediaModelDescriptor;
+
+#[cfg(test)]
+#[path = "types_tests.rs"]
+mod tests;

@@ -159,7 +159,16 @@ pub mod reranker;
 pub mod storage;
 #[cfg(feature = "terminal")]
 pub mod terminal;
-#[cfg(all(test, any(feature = "llm", feature = "media", feature = "evaluation")))]
+#[cfg(all(
+	test,
+	any(
+		feature = "llm",
+		feature = "media",
+		feature = "evaluation",
+		feature = "embeddings",
+		feature = "reranker"
+	)
+))]
 mod test_support;
 pub mod utils;
 

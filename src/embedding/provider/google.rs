@@ -91,6 +91,8 @@ impl EmbeddingProvider for GoogleProviderImpl {
 /// Google provider implementation
 pub struct GoogleProvider;
 
+const API_BASE_URL: &str = "https://generativelanguage.googleapis.com";
+
 impl GoogleProvider {
 	/// Get list of supported models for dynamic discovery
 	pub fn get_supported_models() -> Vec<&'static str> {
@@ -106,6 +108,16 @@ impl GoogleProvider {
 	}
 
 	pub async fn generate_embeddings_batch(texts: Vec<String>, model: &str) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
+		Self::generate_embeddings_batch_at(API_BASE_URL, texts, model).await
+	}
+
+	/// [`Self::generate_embeddings_batch`] against an explicit API base, so
+	/// tests can serve the requests from a loopback server.
+	async fn generate_embeddings_batch_at(
+		base_url: &str,
+		texts: Vec<String>,
+		model: &str,
+	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
 		// Google's embedContent returns no token usage, so estimate with tiktoken.
 		let est_tokens: u64 = texts.iter().map(|t| crate::embedding::count_tokens(t) as u64).sum();
 		let google_api_key = std::env::var("GOOGLE_API_KEY").context("GOOGLE_API_KEY environment variable not set")?;
@@ -118,7 +130,7 @@ impl GoogleProvider {
 				"google",
 				http_client()
 					.post(format!(
-						"https://generativelanguage.googleapis.com/v1beta/models/{}:embedContent?key={}",
+						"{base_url}/v1beta/models/{}:embedContent?key={}",
 						model, google_api_key
 					))
 					.header("Content-Type", "application/json")

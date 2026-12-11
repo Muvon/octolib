@@ -992,3 +992,7 @@ mod tests;
 #[cfg(test)]
 #[path = "higgsfield_http_tests.rs"]
 mod http_tests;
+
+#[cfg(test)]
+#[path = "higgsfield_lifecycle_tests.rs"]
+mod lifecycle_tests;

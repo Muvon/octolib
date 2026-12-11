@@ -41,10 +41,10 @@ pub use strategies::{ModelLimits, ProviderStrategy, StrategyFactory, ToolResult}
 pub use tool_calls::{GenericToolCall, ProviderToolCalls};
 pub use traits::{AiProvider, KeepalivePolicy};
 pub use types::{
-	ChatCompletionParams, ChatGptTransport, FunctionDefinition, ImageAttachment, ImageData, Message, MessageBuilder,
-	ModelPricing, OctoHubTransport, OutputFormat, ProviderExchange, ProviderResponse, ReasoningEffort, ResponseMode,
-	SourceType, StructuredOutputRequest, ThinkingBlock, TokenUsage, ToolCall, ToolChoice, ToolResultStatus,
-	VideoAttachment, VideoData, WaitTool,
+	CacheMode, ChatCompletionParams, ChatGptTransport, FunctionDefinition, ImageAttachment, ImageData, Message,
+	MessageBuilder, ModelPricing, OctoHubTransport, OutputFormat, ProviderExchange, ProviderResponse, ReasoningEffort,
+	ResponseMode, SourceType, StructuredOutputRequest, ThinkingBlock, TokenUsage, ToolCall, ToolChoice,
+	ToolResultStatus, VideoAttachment, VideoData, WaitTool,
 };
 
 // Re-export all provider implementations

@@ -1412,3 +1412,61 @@ async fn a_reported_cache_write_leaves_input_clean() {
 		(10, 30, 60)
 	);
 }
+
+#[tokio::test]
+async fn gemini_usage_preserves_cache_writes_and_total_invariant() {
+	use std::io::{Read, Write};
+	use std::net::TcpListener;
+
+	let listener = TcpListener::bind("127.0.0.1:0").expect("test listener");
+	let address = listener.local_addr().expect("test address");
+	let server = std::thread::spawn(move || {
+		let (mut stream, _) = listener.accept().expect("test connection");
+		let mut buffer = [0_u8; 16384];
+		let _ = stream.read(&mut buffer).expect("test request");
+		let body = serde_json::json!({
+			"choices": [{"message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+			"usage": {
+				"prompt_tokens": 100,
+				"completion_tokens": 5,
+				"total_tokens": 105,
+				"prompt_tokens_details": {"cached_tokens": 30, "cache_creation_input_tokens": 20}
+			}
+		})
+		.to_string();
+		write!(
+			stream,
+			"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+			body.len(),
+			body
+		)
+		.expect("test response");
+	});
+	let params = ChatCompletionParams::new(&[], "gemini-4-neon", 32);
+	let response = chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "google-studio",
+			usage_fallback_cost: None,
+			use_response_cost: true,
+			enforces_response_schema: true,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		"test-key".to_string(),
+		format!("http://{address}/interactions"),
+		params,
+	)
+	.await
+	.expect("Gemini test response");
+	server.join().expect("test server");
+	let usage = response.exchange.usage.expect("usage");
+	assert_eq!(usage.input_tokens, 50);
+	assert_eq!(usage.cache_read_tokens, 30);
+	assert_eq!(usage.cache_write_tokens, 20);
+	assert_eq!(usage.total_tokens, 105);
+	assert_eq!(
+		usage.total_tokens,
+		usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens + usage.billable_output_tokens()
+	);
+}

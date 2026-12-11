@@ -720,12 +720,22 @@ fn november_2026_additions_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"google/gemini-4-hydrogen",
 			caps(true, true, true, 1_048_576),
-			pricing(1.50, 7.50, 1.50, 0.075),
+			pricing(
+				1.50,
+				7.50,
+				gemini_4_cache_write_price(1.50, std::time::SystemTime::now()),
+				0.075,
+			),
 		),
 		(
 			"google/gemini-4-carbon",
 			caps(true, true, true, 1_048_576),
-			pricing(4.00, 20.00, 4.00, 0.20),
+			pricing(
+				4.00,
+				20.00,
+				gemini_4_cache_write_price(4.00, std::time::SystemTime::now()),
+				0.20,
+			),
 		),
 		(
 			"mindlab/macaron-v1.1-coding-venti",
@@ -771,7 +781,12 @@ fn late_november_2026_gemini_models_resolve_with_documented_capabilities_and_pri
 		(
 			"google/gemini-4-neon",
 			caps(true, true, true, 1_048_576),
-			pricing(3.00, 15.00, 3.00, 0.15),
+			pricing(
+				3.00,
+				15.00,
+				gemini_4_cache_write_price(3.00, std::time::SystemTime::now()),
+				0.15,
+			),
 		),
 		(
 			"google/gemini-omni-1.2-flash",

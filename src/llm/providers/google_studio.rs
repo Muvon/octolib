@@ -26,16 +26,19 @@
 //! Model discovery: Available models are lazy-loaded from the Gemini API on first
 //! chat_completion() call. The list is cached for the lifetime of the process.
 
+#[cfg(test)]
+use crate::llm::providers::google_vertex::calculate_usage_cost;
 use crate::llm::providers::google_vertex::{
-	calculate_usage_cost, fetch_available_models, gemini_max_input_tokens, get_cached_input_limit, is_model_cached,
-	CachedModel, PRICING,
+	fetch_available_models, gemini_max_input_tokens, gemini_model_pricing_at, get_cached_input_limit, is_model_cached,
+	CachedModel,
 };
 use crate::llm::providers::openai_compat::{chat_completion, get_api_url, OpenAiCompatConfig};
 use crate::llm::traits::AiProvider;
-use crate::llm::types::{ChatCompletionParams, ProviderResponse};
-use crate::llm::utils::{get_model_pricing, normalize_model_name};
+use crate::llm::types::{CacheMode, ChatCompletionParams, ModelPricing, ProviderResponse};
+use crate::llm::utils::normalize_model_name;
 use anyhow::Result;
 use std::env;
+use std::time::SystemTime;
 use tokio::sync::OnceCell;
 
 /// Google AI Studio provider
@@ -112,11 +115,17 @@ impl AiProvider for GoogleStudioProvider {
 
 	/// See `MEASURED_CACHE_MODELS` for the evidence.
 	fn cache_lifetime(&self, model: &str, _use_long_cache: bool) -> Option<std::time::Duration> {
-		let normalized = normalize_model_name(model);
-		MEASURED_CACHE_MODELS
-			.iter()
-			.any(|measured| normalized.contains(measured))
-			.then_some(MEASURED_CACHE_LIFETIME)
+		if crate::llm::reference_models::is_gemini_4(model) {
+			Some(super::google_vertex::GEMINI_4_DEFAULT_CACHE_LIFETIME)
+		} else {
+			MEASURED_CACHE_MODELS
+				.contains(&model)
+				.then_some(MEASURED_CACHE_LIFETIME)
+		}
+	}
+
+	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
+		gemini_model_pricing_at(model, SystemTime::now())
 	}
 
 	fn supports_vision(&self, model: &str) -> bool {
@@ -131,16 +140,6 @@ impl AiProvider for GoogleStudioProvider {
 		true
 	}
 
-	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
-		let (input_price, output_price, cache_write_price, cache_read_price) = get_model_pricing(model, PRICING)?;
-		Some(crate::llm::types::ModelPricing::new(
-			input_price,
-			output_price,
-			cache_write_price,
-			cache_read_price,
-		))
-	}
-
 	fn get_max_input_tokens(&self, model: &str) -> usize {
 		// Prefer cached value from API if available
 		if let Some(limit) = get_cached_input_limit(&MODELS_CACHE, model) {
@@ -153,6 +152,7 @@ impl AiProvider for GoogleStudioProvider {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let api_url = get_api_url(GOOGLE_STUDIO_API_URL_ENV, GOOGLE_STUDIO_API_URL);
 		let model = params.model.clone();
+		let cache_writes_disabled = params.cache_mode == Some(CacheMode::Off);
 
 		// Lazy-load available models on first call (errors silently ignored; retries next call)
 		let key = api_key.clone();
@@ -181,12 +181,13 @@ impl AiProvider for GoogleStudioProvider {
 		// Gemini's OpenAI-compat endpoint doesn't report cost — fill from the pricing table
 		if let Some(ref mut usage) = response.exchange.usage {
 			if usage.cost.is_none() {
-				usage.cost = calculate_usage_cost(
+				usage.cost = super::google_vertex::calculate_usage_cost_with_mode(
 					&model,
 					usage.input_tokens,
 					usage.cache_write_tokens,
 					usage.cache_read_tokens,
 					usage.billable_output_tokens(),
+					cache_writes_disabled,
 				);
 			}
 		}

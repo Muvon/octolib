@@ -159,6 +159,17 @@ pub(super) fn anthropic_tool_content(message: &crate::llm::types::Message) -> se
 	}
 	serde_json::Value::Array(blocks)
 }
+
+/// Whether `params` uses async tools: Anthropic's wait tool, or a tool result
+/// that says whether its call is still running.
+pub(super) fn uses_async_tools(params: &crate::llm::types::ChatCompletionParams) -> bool {
+	params.wait_tool.is_some()
+		|| params
+			.messages
+			.iter()
+			.any(|message| message.tool_result_status.is_some())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TransportErrorKind {
 	Timeout,

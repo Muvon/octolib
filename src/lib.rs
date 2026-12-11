@@ -193,7 +193,8 @@ pub use llm::{
 	MoonshotProvider, OctoHubTransport, OllamaProvider, OpenAiProvider, OpenRouterProvider, OutputFormat,
 	ProviderExchange, ProviderFactory, ProviderResponse, ProviderStrategy, ProviderToolCalls, ReasoningEffort,
 	ResponseMode, SourceType, StrategyFactory, StructuredOutputRequest, ThinkingBlock, TogetherProvider, TokenUsage,
-	ToolCall, ToolChoice, ToolResult, VideoAttachment, VideoData, WebWrightProvider, XaiProvider, ZaiProvider,
+	ToolCall, ToolChoice, ToolResult, ToolResultStatus, VideoAttachment, VideoData, WaitTool, WebWrightProvider,
+	XaiProvider, ZaiProvider,
 };
 #[cfg(feature = "media")]
 pub use media::{

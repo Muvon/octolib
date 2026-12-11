@@ -18,6 +18,43 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Status of a tool result for a call that is answered in more than one step.
+///
+/// With Anthropic's async tools the first result of a slow call goes out at
+/// once as [`Running`](Self::Running), and the outcome follows in a later
+/// message. A result with no status is final, which is what every other
+/// provider sends. Only Anthropic's own API takes a status, and only for a
+/// model whose
+/// [`supports_async_tools`](crate::llm::traits::AiProvider::supports_async_tools)
+/// is true.
+///
+/// ```
+/// use octolib::llm::{Message, ToolResultStatus};
+///
+/// // Sent at once. The call stays open and accepts more results.
+/// let running = Message::tool("Started job 12. The tests are still running.", "toolu_01", "run_tests")
+///     .with_tool_result_status(ToolResultStatus::Running);
+///
+/// // Sent in a later message, after the model's next response.
+/// let outcome = Message::tool("227 passed, 1 failed: test_login", "toolu_01", "run_tests")
+///     .with_tool_result_status(ToolResultStatus::Completed);
+///
+/// assert_eq!(running.tool_result_status, Some(ToolResultStatus::Running));
+/// assert_eq!(outcome.tool_result_status, Some(ToolResultStatus::Completed));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolResultStatus {
+	/// The call is still running and accepts more results. A request that
+	/// sends one must also offer the wait tool ([`WaitTool`]).
+	Running,
+	/// The call has ended without an error. Means the same as no status.
+	Completed,
+	/// The call has ended with an error. The result's content must be text and
+	/// must not be empty.
+	Failed,
+}
+
 /// Message in a conversation
 ///
 /// Messages can contain:
@@ -38,6 +75,12 @@ pub struct Message {
 	pub tool_call_id: Option<String>, // For tool messages: the ID of the tool call
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub name: Option<String>, // For tool messages: the name of the tool
+	/// For tool messages: whether the call is still running or how it ended.
+	/// `None` = a final result. Only Anthropic's own API takes it. Every other
+	/// provider sends the result as final; an endpoint that speaks Anthropic's
+	/// Messages format without being Anthropic refuses the request.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub tool_result_status: Option<ToolResultStatus>, // For tool messages: the status of a multi-step result
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub tool_calls: Option<serde_json::Value>, // For assistant messages: original tool calls from API response
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -67,6 +110,7 @@ impl Message {
 			cache_ttl: None,
 			tool_call_id: None,
 			name: None,
+			tool_result_status: None,
 			tool_calls: None,
 			provider_items: None,
 			images: None,
@@ -86,6 +130,7 @@ impl Message {
 			cache_ttl: None,
 			tool_call_id: None,
 			name: None,
+			tool_result_status: None,
 			tool_calls: None,
 			provider_items: None,
 			images: None,
@@ -105,6 +150,7 @@ impl Message {
 			cache_ttl: None,
 			tool_call_id: None,
 			name: None,
+			tool_result_status: None,
 			tool_calls: None,
 			provider_items: None,
 			images: None,
@@ -124,6 +170,7 @@ impl Message {
 			cache_ttl: None,
 			tool_call_id: Some(tool_call_id.to_string()),
 			name: Some(name.to_string()),
+			tool_result_status: None,
 			tool_calls: None,
 			provider_items: None,
 			images: None,
@@ -131,6 +178,12 @@ impl Message {
 			thinking: None,
 			id: None,
 		}
+	}
+
+	/// Set the status of a tool result for a call answered in more than one step
+	pub fn with_tool_result_status(mut self, status: ToolResultStatus) -> Self {
+		self.tool_result_status = Some(status);
+		self
 	}
 
 	/// Add thinking block to message (for assistant responses with reasoning)
@@ -174,6 +227,7 @@ pub struct MessageBuilder {
 	tool_call_id: Option<String>,
 	name: Option<String>,
 	tool_calls: Option<serde_json::Value>,
+	tool_result_status: Option<ToolResultStatus>,
 	images: Option<Vec<ImageAttachment>>,
 	videos: Option<Vec<VideoAttachment>>,
 	thinking: Option<ThinkingBlock>,
@@ -228,6 +282,12 @@ impl MessageBuilder {
 	/// Set name (for tool messages)
 	pub fn name<S: Into<String>>(mut self, name: S) -> Self {
 		self.name = Some(name.into());
+		self
+	}
+
+	/// Set the status of a tool result for a call answered in more than one step
+	pub fn tool_result_status(mut self, status: ToolResultStatus) -> Self {
+		self.tool_result_status = Some(status);
 		self
 	}
 
@@ -317,6 +377,7 @@ impl MessageBuilder {
 			cache_ttl: self.cache_ttl,
 			tool_call_id: self.tool_call_id,
 			name: self.name,
+			tool_result_status: self.tool_result_status,
 			tool_calls: self.tool_calls,
 			provider_items: None,
 			images: self.images,
@@ -608,6 +669,23 @@ pub struct FunctionDefinition {
 	pub freeform: Option<String>,
 }
 
+/// Anthropic's `wait` tool: lets the model wait for the outcome of a running
+/// tool call instead of ending its turn. Offer it with
+/// [`ChatCompletionParams::with_wait_tool`] on the first request of a
+/// conversation and on every later one that sends tools.
+///
+/// Anthropic's own API takes it only for a model whose
+/// [`supports_async_tools`](crate::llm::traits::AiProvider::supports_async_tools)
+/// is true. Every other provider ignores it; an endpoint that speaks Anthropic's
+/// Messages format without being Anthropic refuses the request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaitTool {
+	/// The longest one wait can last, in seconds, from 1 to 86 400. The API
+	/// tells the model the value and does not enforce it: the application
+	/// applies the limit. `None` sets no limit.
+	pub max_wait_seconds: Option<u32>,
+}
+
 /// Provider-agnostic tool selection policy.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -860,6 +938,9 @@ pub struct ChatCompletionParams {
 	pub retry_observer: Option<crate::llm::retry::RetryObserver>,
 	/// Available tools for function calling
 	pub tools: Option<Vec<FunctionDefinition>>,
+	/// Anthropic's wait tool for async tool calls. `None` = not offered. Only
+	/// Anthropic's own API takes it; other providers ignore it.
+	pub wait_tool: Option<WaitTool>,
 	/// Structured output configuration
 	pub response_format: Option<StructuredOutputRequest>,
 	/// Previous response ID for multi-turn conversations (OpenAI Responses API)
@@ -906,6 +987,7 @@ impl ChatCompletionParams {
 			cancellation_token: None,
 			retry_observer: None,
 			tools: None,
+			wait_tool: None,
 			response_format: None,
 			previous_id: None,
 			use_long_cache: false,
@@ -1036,6 +1118,21 @@ impl ChatCompletionParams {
 			crate::llm::utils::normalize_tool_schema(&mut tool.parameters);
 		}
 		self.tools = Some(tools);
+		self
+	}
+
+	/// Offer Anthropic's wait tool, for a model that takes async tool calls
+	/// ([`WaitTool`]).
+	///
+	/// ```
+	/// use octolib::{ChatCompletionParams, WaitTool};
+	///
+	/// let params = ChatCompletionParams::new(&[], "claude-opus-5-5", 1024)
+	///     .with_wait_tool(WaitTool { max_wait_seconds: Some(600) });
+	/// assert_eq!(params.wait_tool.map(|wait| wait.max_wait_seconds), Some(Some(600)));
+	/// ```
+	pub fn with_wait_tool(mut self, wait: WaitTool) -> Self {
+		self.wait_tool = Some(wait);
 		self
 	}
 

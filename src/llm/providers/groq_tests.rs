@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use crate::llm::types::{FunctionDefinition, Message, ToolResultStatus, WaitTool};
 use crate::llm::utils::is_model_in_pricing_table;
 use crate::test_support::env::EnvGuard;
 
@@ -176,4 +177,58 @@ async fn chat_completion_via_mock_http_surfaces_http_error() {
 		err.to_string().to_lowercase().contains("groq"),
 		"unexpected error: {err}"
 	);
+}
+
+/// Async tools are Anthropic's own. Another provider answers false for
+/// AiProvider::supports_async_tools and sends neither the wait tool nor a
+/// result status: the result goes out as the final one it always was.
+#[tokio::test]
+#[serial_test::serial]
+async fn async_tool_fields_do_not_reach_a_provider_without_them() {
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(
+		200,
+		crate::test_support::mock_http::chat_completion_body("done"),
+	)]);
+	let _env = EnvGuard::new().set("GROQ_API_URL", mock.url.clone());
+	let provider = GroqProvider::new();
+	assert!(!provider.supports_async_tools("openai/gpt-oss-120b").await);
+
+	let lookup = FunctionDefinition {
+		name: "lookup".to_string(),
+		description: "Look something up".to_string(),
+		parameters: serde_json::json!({"type": "object", "properties": {}}),
+		cache_control: None,
+		freeform: None,
+	};
+	let call = crate::llm::tool_calls::GenericToolCall {
+		id: "call_1".to_string(),
+		name: "lookup".to_string(),
+		arguments: serde_json::json!({}),
+		meta: None,
+	};
+	let running = Message::tool("still running", "call_1", "lookup").with_tool_result_status(ToolResultStatus::Running);
+	let messages = vec![
+		Message::user("hi"),
+		crate::llm::types::MessageBuilder::assistant("")
+			.with_tool_calls(vec![call])
+			.build()
+			.expect("assistant turn with a tool call"),
+		running,
+	];
+	let params = ChatCompletionParams::new(&messages, "openai/gpt-oss-120b", 10)
+		.with_api_key("mock-key".to_owned())
+		.with_tools(vec![lookup])
+		.with_wait_tool(WaitTool {
+			max_wait_seconds: Some(60),
+		});
+	provider.chat_completion(params).await.expect("mock completion");
+
+	let body: serde_json::Value = serde_json::from_str(&mock.requests()[0].body).expect("request json");
+	assert_eq!(body["tools"].as_array().expect("tools").len(), 1);
+	assert_eq!(body["tools"][0]["function"]["name"], "lookup");
+	let sent = body["messages"].as_array().expect("messages");
+	assert_eq!(sent.len(), 3);
+	assert_eq!(sent[2]["role"], "tool");
+	assert!(sent.iter().all(|message| message.get("status").is_none()));
+	assert!(!body.to_string().contains("wait_20261101"));
 }

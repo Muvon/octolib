@@ -87,6 +87,7 @@ async fn main() -> anyhow::Result<()> {
 			role: "user".to_string(),
 			content: "Explain what makes MiniMax unique in 2-3 sentences.".to_string(),
 			name: None,
+			tool_result_status: None,
 			tool_call_id: None,
 			tool_calls: None,
 			provider_items: None,
@@ -143,6 +144,7 @@ async fn main() -> anyhow::Result<()> {
 			content: "If I have 3 apples and buy 2 more, then give away 1, how many do I have? Show your reasoning."
 				.to_string(),
 			name: None,
+			tool_result_status: None,
 			tool_call_id: None,
 			tool_calls: None,
 			provider_items: None,

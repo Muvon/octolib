@@ -15,17 +15,20 @@
 //! Anthropic provider implementation
 
 use super::shared;
+use crate::errors::{api_error, config_error, ProviderError};
 use crate::llm::retry;
 use crate::llm::traits::{AiProvider, KeepalivePolicy};
 use crate::llm::types::{
 	ChatCompletionParams, Message, OutputFormat, ProviderExchange, ProviderResponse, ReasoningEffort, ThinkingBlock,
-	TokenUsage, ToolCall,
+	TokenUsage, ToolCall, ToolResultStatus, WaitTool,
 };
 use crate::llm::utils::{get_model_pricing, is_model_in_pricing_table, normalize_model_name, PricingTuple};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::env;
+use std::sync::{Arc, LazyLock};
 
 /// Anthropic pricing constants (per 1M tokens in USD)
 /// Model IDs sourced from Anthropic model docs / models API.
@@ -458,6 +461,16 @@ const THREAD_UNSUPPORTED_CODE: &str = "thread_unsupported_request";
 /// either one is a 400.
 const THREAD_CREATE_ONLY_FIELDS: [&str; 2] = ["system", "tools"];
 const REFUSAL_STOP_REASON: &str = "refusal";
+/// The `wait` tool's `type` and `name`: the entry `tools` needs before the
+/// model may wait for a running call.
+const WAIT_TOOL_TYPE: &str = "wait_20261101";
+const WAIT_TOOL_NAME: &str = "wait";
+/// Top of `max_wait_seconds`, 1 to 86 400 in the wait tool's documentation.
+const MAX_WAIT_SECONDS: u32 = 86_400;
+/// The Models API beside `ANTHROPIC_API_URL`.
+const ANTHROPIC_MODELS_URL: &str = "https://api.anthropic.com/v1/models";
+/// Bound on one Models API lookup, as for the other model catalogs.
+const MODELS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[async_trait::async_trait]
 impl AiProvider for AnthropicProvider {
@@ -559,27 +572,66 @@ impl AiProvider for AnthropicProvider {
 		))
 	}
 
+	async fn supports_async_tools(&self, model: &str) -> bool {
+		self.async_tools_support(model, models_api_url_for(&configured_api_url()))
+			.await
+	}
+
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
-		let api_url = env::var(ANTHROPIC_API_URL_ENV).unwrap_or_else(|_| ANTHROPIC_API_URL.to_string());
+		let api_url = configured_api_url();
+		// Async tools are read from the Models API of Anthropic's own endpoint
+		// only: a custom URL may front another host, which must neither be asked
+		// with this key nor see the request shape.
+		let models_api_url = models_api_url_for(&api_url);
+		let first_party_api = models_api_url.is_some();
 		// Only Anthropic's own endpoint is known to keep threads: a compatible
 		// proxy that ignored `thread` would answer a continue request without the
 		// earlier conversation. A pre-warm only refreshes the cache.
-		let use_threads = api_url == ANTHROPIC_API_URL && !params.cache_prewarm;
-		self.complete(params, api_url, use_threads).await
+		let use_threads = first_party_api && !params.cache_prewarm;
+		self.complete(params, api_url, use_threads, models_api_url).await
 	}
 }
 
 impl AnthropicProvider {
+	/// Whether the Models API at `models_api_url` reports async tools for
+	/// `model`. `None`, a custom endpoint, and a failed lookup answer false.
+	async fn async_tools_support(&self, model: &str, models_api_url: Option<&str>) -> bool {
+		let Some(models_api_url) = models_api_url else {
+			return false;
+		};
+		// Only to resolve the credential; the request itself carries none.
+		let credentials = ChatCompletionParams::new(&[], model, 0);
+		let supported = match self.auth_headers(&credentials) {
+			Ok(headers) => model_takes_async_tools(model, &headers, models_api_url)
+				.await
+				.map_err(Into::into),
+			Err(err) => Err(err),
+		};
+		supported.unwrap_or_else(|err| {
+			tracing::warn!(
+				model,
+				error = %err,
+				"Anthropic async tools: capability lookup failed; treated as unsupported"
+			);
+			false
+		})
+	}
+
 	/// One Messages API turn. With `use_threads` the conversation rides a message
 	/// thread: only the messages after the last stored turn are sent, and the full
 	/// conversation goes out again whenever the API can't continue the thread.
+	/// `models_api_url` is the Models API of Anthropic's own endpoint, the only
+	/// one where async tools may be used; `None` for a custom endpoint.
 	async fn complete(
 		&self,
 		params: ChatCompletionParams,
 		api_url: String,
 		use_threads: bool,
+		models_api_url: Option<&str>,
 	) -> Result<ProviderResponse> {
 		let auth_headers = self.auth_headers(&params)?;
+		// Refused before anything is built or sent.
+		let models_api_url = check_async_tools(&params, models_api_url)?;
 
 		// Convert messages to Anthropic format
 		let anthropic_messages = convert_messages(&params.messages);
@@ -636,13 +688,14 @@ impl AnthropicProvider {
 		}
 
 		// Add tools if available (Anthropic format)
+		let mut anthropic_tools: Vec<serde_json::Value> = Vec::new();
 		if let Some(tools) = &params.tools {
 			if !tools.is_empty() {
 				// Sort tools by name for consistent ordering
 				let mut sorted_tools = tools.clone();
 				sorted_tools.sort_by(|a, b| a.name.cmp(&b.name));
 
-				let anthropic_tools = sorted_tools
+				anthropic_tools = sorted_tools
 					.iter()
 					.map(|f| {
 						let mut tool = serde_json::json!({
@@ -658,18 +711,22 @@ impl AnthropicProvider {
 
 						tool
 					})
-					.collect::<Vec<_>>();
-
-				request_body["tools"] = serde_json::json!(anthropic_tools);
-
-				// Be explicit: Anthropic's default is parallel-enabled `auto`, but
-				// sending the flag prevents wrappers/defaults from silently forcing
-				// the one-tool-at-a-time path.
-				request_body["tool_choice"] = serde_json::json!({
-					"type": "auto",
-					"disable_parallel_tool_use": false,
-				});
+					.collect();
 			}
+		}
+		// Anthropic's wait tool comes after the custom tools, on every request
+		// that offers it.
+		anthropic_tools.extend(params.wait_tool.iter().map(wait_tool_entry));
+		if !anthropic_tools.is_empty() {
+			request_body["tools"] = serde_json::json!(anthropic_tools);
+
+			// Be explicit: Anthropic's default is parallel-enabled `auto`, but
+			// sending the flag prevents wrappers/defaults from silently forcing
+			// the one-tool-at-a-time path.
+			request_body["tool_choice"] = serde_json::json!({
+				"type": "auto",
+				"disable_parallel_tool_use": false,
+			});
 		}
 
 		// Translate `reasoning_effort` into Anthropic's thinking + effort knobs.
@@ -754,6 +811,16 @@ impl AnthropicProvider {
 			));
 		}
 
+		// The messages as they go out, after every conversion: what the API would
+		// refuse is refused here before any request, and a call still running
+		// decides what an empty turn means below.
+		let open_call = match models_api_url {
+			Some(models_api_url) => {
+				check_async_transcript(&request_body, &params.model, &auth_headers, models_api_url).await?
+			}
+			None => false,
+		};
+
 		// Execute the request with retry logic
 		let send = |body: serde_json::Value| {
 			execute_anthropic_request(
@@ -821,7 +888,14 @@ impl AnthropicProvider {
 		// Anthropic ("Handling stop reasons"): on an empty turn, add a continuation
 		// prompt in a new user message rather than retrying with the empty response.
 		// Once only; a second empty turn goes back to the caller as is.
-		if is_empty_turn(&response) {
+		//
+		// Not over a call that is still running and ended by `end_turn` ("If the
+		// response is empty"): the caller continues once a result is ready, and
+		// a continuation prompt would be a second billed call with nothing to answer.
+		let open_call_turn = ends_turn_over_open_call(&response, open_call);
+		if open_call_turn {
+			tracing::debug!("Anthropic ended an empty turn over a running call; it goes back to the caller");
+		} else if is_empty_turn(&response) {
 			tracing::warn!(
 				finish_reason = ?response.finish_reason,
 				"Empty Anthropic turn; retrying once with a continuation prompt"
@@ -847,7 +921,11 @@ impl AnthropicProvider {
 		}
 
 		// The bounds moved out of the sent schema are held here, against the
-		// caller's original.
+		// caller's original. An empty turn over a running call is as little a
+		// final answer as a tool call is, so it goes back as it came.
+		if open_call_turn {
+			return Ok(response);
+		}
 		match requested_schema {
 			Some(schema) => crate::llm::schema_enforcement::validate_response(
 				response,
@@ -886,6 +964,10 @@ enum AnthropicContent {
 	ToolResult {
 		tool_use_id: String,
 		content: serde_json::Value,
+		/// Whether the call is still running or how it ended. Never sent together
+		/// with `is_error`, which this block has no field for.
+		#[serde(skip_serializing_if = "Option::is_none")]
+		status: Option<ToolResultStatus>,
 		#[serde(skip_serializing_if = "Option::is_none")]
 		cache_control: Option<serde_json::Value>,
 	},
@@ -1000,6 +1082,7 @@ fn convert_messages(messages: &[Message]) -> Vec<AnthropicMessage> {
 					content.push(AnthropicContent::ToolResult {
 						tool_use_id: tool_call_id.to_string(),
 						content: shared::anthropic_tool_content(tool_message),
+						status: tool_message.tool_result_status,
 						cache_control: shared::maybe_cache_control_with_ttl(
 							tool_message.cached,
 							tool_message.cache_ttl.as_deref(),
@@ -1207,6 +1290,18 @@ fn is_empty_turn(response: &ProviderResponse) -> bool {
 			.is_some_and(|reason| EMPTY_TURN_STOP_REASONS.contains(&reason))
 }
 
+/// `stop_reason` of a turn Claude ended on purpose, as against one the output
+/// limit cut.
+const END_TURN_STOP_REASON: &str = "end_turn";
+
+/// An empty turn Claude ended on purpose while a call is still running ("If
+/// the response is empty"): the caller continues once a result is ready, so
+/// no continuation is sent. A turn with no call running is continued as ever,
+/// and so is one cut by the output limit.
+fn ends_turn_over_open_call(response: &ProviderResponse, open_call: bool) -> bool {
+	is_empty_turn(response) && open_call && response.finish_reason.as_deref() == Some(END_TURN_STOP_REASON)
+}
+
 /// Fold an earlier call's usage into the call that replaced it.
 fn add_usage(total: &mut TokenUsage, earlier: &TokenUsage) {
 	total.input_tokens += earlier.input_tokens;
@@ -1330,6 +1425,309 @@ fn build_beta_header(request_body: &serde_json::Value) -> String {
 		betas.push(MESSAGE_THREADS_BETA);
 	}
 	betas.join(",")
+}
+
+/// The endpoint messages go to: `ANTHROPIC_API_URL`, or Anthropic's own.
+fn configured_api_url() -> String {
+	env::var(ANTHROPIC_API_URL_ENV).unwrap_or_else(|_| ANTHROPIC_API_URL.to_string())
+}
+
+/// The Models API to read capabilities from: Anthropic's own, and only when
+/// messages go to Anthropic's own endpoint. Another endpoint gets `None`.
+fn models_api_url_for(api_url: &str) -> Option<&'static str> {
+	(api_url == ANTHROPIC_API_URL).then_some(ANTHROPIC_MODELS_URL)
+}
+
+/// The wait tool's entry in `tools`.
+fn wait_tool_entry(wait: &WaitTool) -> serde_json::Value {
+	let mut entry = serde_json::json!({
+		"type": WAIT_TOOL_TYPE,
+		"name": WAIT_TOOL_NAME,
+	});
+	if let Some(seconds) = wait.max_wait_seconds {
+		entry["max_wait_seconds"] = serde_json::json!(seconds);
+	}
+	entry
+}
+
+/// Refuse, before anything is built, what needs no transcript to be seen:
+/// a request that uses async tools (the wait tool or a result status) needs
+/// Anthropic's own endpoint, a wait tool within range and beside no custom tool
+/// named `wait`, and a failed result with text. An ordinary request passes
+/// untouched.
+///
+/// Answers the Models API to read the model's capability from, for the request
+/// that uses async tools.
+fn check_async_tools<'a>(params: &ChatCompletionParams, models_api_url: Option<&'a str>) -> Result<Option<&'a str>> {
+	if !shared::uses_async_tools(params) {
+		return Ok(None);
+	}
+	// Before the shape: another endpoint takes none of it, whatever the shape.
+	let models_api_url = models_api_url.ok_or_else(|| {
+		config_error("async tools need Anthropic's own API: ANTHROPIC_API_URL names another endpoint")
+	})?;
+
+	if let Some(wait) = &params.wait_tool {
+		if let Some(seconds) = wait.max_wait_seconds {
+			if !(1..=MAX_WAIT_SECONDS).contains(&seconds) {
+				return Err(config_error(&format!(
+					"wait tool max_wait_seconds must be 1 to {MAX_WAIT_SECONDS}, got {seconds}"
+				))
+				.into());
+			}
+		}
+		// A custom tool named `wait` is not the wait tool, and `tools` can't
+		// have both.
+		if params.tools.iter().flatten().any(|tool| tool.name == WAIT_TOOL_NAME) {
+			return Err(config_error(
+				"a custom tool is named `wait`, which only the wait tool may be; give it another name",
+			)
+			.into());
+		}
+	}
+	// "The content of a failed result must be text and can't be empty."
+	if params.messages.iter().any(|message| {
+		message.tool_result_status == Some(ToolResultStatus::Failed)
+			&& (message.content.trim().is_empty() || message.images.as_ref().is_some_and(|images| !images.is_empty()))
+	}) {
+		return Err(refused_async_shape(
+			"a tool result with status failed and content that is not non-empty text",
+		));
+	}
+	Ok(Some(models_api_url))
+}
+
+/// The transcript as it goes out: refused where the API would refuse it, and
+/// read for the model's capability only once it passes. Answers whether a call
+/// is still running.
+async fn check_async_transcript(
+	request_body: &serde_json::Value,
+	model: &str,
+	auth_headers: &reqwest::header::HeaderMap,
+	models_api_url: &str,
+) -> Result<bool> {
+	let transcript = read_wire_results(request_body)?;
+	let offers_wait_tool = request_body["tools"]
+		.as_array()
+		.is_some_and(|tools| tools.iter().any(|tool| tool["type"] == WAIT_TOOL_TYPE));
+	if transcript.needs_wait_tool && !offers_wait_tool {
+		// "A request whose messages contain a running result or a late result
+		// must have an entry for the wait tool", even after every call has
+		// ended.
+		return Err(refused_async_shape(
+			"a running or late result needs the wait tool in the request",
+		));
+	}
+	if !model_takes_async_tools(model, auth_headers, models_api_url).await? {
+		return Err(refused_async_shape(&format!("async tools for model {model}")));
+	}
+	Ok(transcript.open_call)
+}
+
+/// A request that uses async tools in a shape the API answers with a 400.
+fn refused_async_shape(operation: &str) -> anyhow::Error {
+	ProviderError::UnsupportedOperation {
+		provider: PROVIDER_NAME.to_string(),
+		operation: operation.to_string(),
+	}
+	.into()
+}
+
+/// What the results in the outgoing messages say about the calls they answer.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct AsyncTranscript {
+	/// A call's latest result says `running`: its work is still going on.
+	open_call: bool,
+	/// A result says `running`, or answers a call whose result went out earlier,
+	/// so the request needs the wait tool.
+	needs_wait_tool: bool,
+}
+
+/// Walk the `tool_result` blocks of the messages that go out, in order and as
+/// the API reads them, and refuse a transcript it answers with a 400:
+///
+/// * Two results of one call with no response from Claude between them. The API
+///   merges consecutive `user` messages, so a response left out of the request
+///   separates nothing.
+/// * A result after the call's final result, whether or not the call ever had a
+///   running one.
+/// * Other content ahead of a result in a run of `user` messages the API merges
+///   into one, where results come first.
+/// * A running result, or a late one, of a call the request doesn't hold, or of
+///   a tool it doesn't define as a custom tool. The tool is the one the call
+///   went to, by its `tool_use` block; the result's own name is not sent. The
+///   wait tool is not a custom tool, so a wait call's answer can't be a running
+///   result.
+fn read_wire_results(request_body: &serde_json::Value) -> Result<AsyncTranscript> {
+	let custom_tools: HashSet<&str> = request_body["tools"]
+		.as_array()
+		.into_iter()
+		.flatten()
+		.filter(|tool| tool.get("type").is_none())
+		.filter_map(|tool| tool["name"].as_str())
+		.collect();
+	// The tool each call went to, by the id of its `tool_use` block.
+	let mut called_tools: HashMap<&str, &str> = HashMap::new();
+	// Per call: whether a final result ended it, and how many responses from
+	// Claude preceded its last result.
+	let mut calls: HashMap<&str, (bool, usize)> = HashMap::new();
+	let mut transcript = AsyncTranscript::default();
+	let mut responses = 0usize;
+	// Whether the run of `user` messages the API merges holds other content.
+	let mut other_content_ahead = false;
+	for message in request_body["messages"]
+		.as_array()
+		.expect("messages are built as an array")
+	{
+		let blocks = message["content"]
+			.as_array()
+			.expect("message content is built as an array");
+		match message["role"].as_str() {
+			Some("assistant") => {
+				responses += 1;
+				other_content_ahead = false;
+				for block in blocks {
+					if block["type"] == "tool_use" {
+						if let (Some(id), Some(name)) = (block["id"].as_str(), block["name"].as_str()) {
+							called_tools.entry(id).or_insert(name);
+						}
+					}
+				}
+			}
+			Some("user") => {
+				for block in blocks {
+					if block["type"] != "tool_result" {
+						other_content_ahead = true;
+						continue;
+					}
+					let Some(id) = block["tool_use_id"].as_str() else {
+						continue;
+					};
+					let is_running = block["status"] == "running";
+					let unreadable = match calls.get(id) {
+						Some((true, _)) => Some("a result follows the final result of its call"),
+						Some((_, last)) if *last == responses => {
+							Some("two results for one call with no response from Claude between them")
+						}
+						_ if other_content_ahead => Some("a tool_result has other content ahead of it"),
+						_ => None,
+					};
+					if let Some(shape) = unreadable {
+						return Err(refused_async_shape(shape));
+					}
+					if is_running || calls.contains_key(id) {
+						transcript.needs_wait_tool = true;
+						// "A call that has a running result needs its tool defined as a
+						// custom tool for as long as that result is in messages", and a
+						// late result too. The tool is the one the call went to.
+						match called_tools.get(id) {
+							Some(tool) if custom_tools.contains(tool) => {}
+							Some(_) => {
+								return Err(refused_async_shape(
+									"a running or late result of a tool the request does not define",
+								));
+							}
+							// A call the request no longer holds has no tool to be defined.
+							None => {
+								return Err(refused_async_shape(
+									"a running or late result of a call the request does not hold",
+								));
+							}
+						}
+					}
+					calls.insert(id, (!is_running, responses));
+				}
+			}
+			_ => other_content_ahead = false,
+		}
+	}
+	transcript.open_call = calls.values().any(|(ended, _)| !*ended);
+	Ok(transcript)
+}
+
+/// What the Models API said about async tools, per model. A lookup that fails
+/// leaves no entry, so the next request asks again.
+static ASYNC_TOOL_SUPPORT: LazyLock<tokio::sync::RwLock<HashMap<String, Arc<tokio::sync::OnceCell<bool>>>>> =
+	LazyLock::new(|| tokio::sync::RwLock::new(HashMap::new()));
+
+#[derive(Deserialize)]
+struct ModelInfo {
+	/// `null` when the API states no capabilities for the model.
+	#[serde(default)]
+	capabilities: Option<ModelCapabilities>,
+}
+
+#[derive(Deserialize)]
+struct ModelCapabilities {
+	#[serde(default)]
+	async_tools: Option<CapabilitySupport>,
+}
+
+#[derive(Deserialize)]
+struct CapabilitySupport {
+	supported: bool,
+}
+
+/// Whether the Models API at `models_api_url` reports async tools for
+/// `model`: its `capabilities.async_tools.supported` value. Nothing is inferred
+/// from a model's name: one the API doesn't know, or states no capability for,
+/// does not take them. Asked once per process and model; requests that arrive
+/// together share one lookup. A failed lookup is the lookup's own error.
+async fn model_takes_async_tools(
+	model: &str,
+	auth_headers: &reqwest::header::HeaderMap,
+	models_api_url: &str,
+) -> Result<bool, ProviderError> {
+	let mut url = reqwest::Url::parse(models_api_url).map_err(|_| config_error("invalid Anthropic Models API URL"))?;
+	url.path_segments_mut()
+		.map_err(|_| config_error("invalid Anthropic Models API URL"))?
+		.pop_if_empty()
+		.push(model);
+	let lookup = {
+		let mut cache = ASYNC_TOOL_SUPPORT.write().await;
+		Arc::clone(cache.entry(url.to_string()).or_default())
+	};
+	lookup
+		.get_or_try_init(|| fetch_async_tools_support(auth_headers.clone(), url))
+		.await
+		.copied()
+}
+
+/// The client of the Models API. It follows no redirect: the request carries
+/// the credential, and a reply that points at another host must not take it
+/// there.
+static MODELS_HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+	reqwest::Client::builder()
+		.connect_timeout(crate::http::CONNECT_TIMEOUT)
+		.redirect(reqwest::redirect::Policy::none())
+		.build()
+		.expect("the Models API client should build")
+});
+
+/// One Models API lookup. Only the credential and the API version go on it: no
+/// caller header and no beta reaches a request the caller did not make.
+async fn fetch_async_tools_support(
+	auth_headers: reqwest::header::HeaderMap,
+	url: reqwest::Url,
+) -> Result<bool, ProviderError> {
+	let response = MODELS_HTTP_CLIENT
+		.get(url)
+		.headers(auth_headers)
+		.header(reqwest::header::USER_AGENT, crate::http::user_agent().as_str())
+		.header("anthropic-version", ANTHROPIC_API_VERSION)
+		.timeout(MODELS_TIMEOUT)
+		.send()
+		.await?;
+	let status = response.status();
+	let body = response.text().await?;
+	if !status.is_success() {
+		return Err(api_error(PROVIDER_NAME, status.as_u16(), &body));
+	}
+	let model: ModelInfo = serde_json::from_str(&body)?;
+	Ok(model
+		.capabilities
+		.and_then(|capabilities| capabilities.async_tools)
+		.is_some_and(|support| support.supported))
 }
 
 // Execute a single Anthropic HTTP request with smart retry delay calculation

@@ -15,7 +15,7 @@
 use super::*;
 use crate::llm::types::{
 	FunctionDefinition, ImageAttachment, OutputFormat, ResponseMode, SourceType, StructuredOutputRequest,
-	VideoAttachment,
+	ToolResultStatus, VideoAttachment, WaitTool,
 };
 use crate::test_support::mock_http::MockHttp;
 
@@ -1022,4 +1022,47 @@ async fn cache_breakpoints_carry_the_endpoint_marker_or_nothing() {
 		"{}",
 		mock.requests()[0].body
 	);
+}
+
+/// Async tools are Anthropic's own. No endpoint here is known to take them, and
+/// a running result sent as a final one would change what the model is told.
+#[tokio::test]
+async fn async_tools_are_refused_rather_than_sent_as_final_results() {
+	let mock = MockHttp::start(vec![(200, text_body("ok"))]);
+	let tool_result = Message::tool("still running", "toolu_1", "lookup");
+
+	let with_wait_tool =
+		ChatCompletionParams::new(&[Message::user("hi")], "m", 16).with_wait_tool(WaitTool { max_wait_seconds: None });
+	let error = complete(TEST, &mock, with_wait_tool)
+		.await
+		.expect_err("wait tool refused");
+	assert!(
+		matches!(
+			error.downcast_ref::<ProviderError>(),
+			Some(ProviderError::UnsupportedOperation { operation, .. }) if operation.contains("only Anthropic's own API")
+		),
+		"unexpected error: {error}"
+	);
+
+	let running = tool_result.clone().with_tool_result_status(ToolResultStatus::Running);
+	let error = complete(TEST, &mock, ChatCompletionParams::new(&[running], "m", 16))
+		.await
+		.expect_err("running result refused");
+	assert!(
+		matches!(
+			error.downcast_ref::<ProviderError>(),
+			Some(ProviderError::UnsupportedOperation { .. })
+		),
+		"unexpected error: {error}"
+	);
+	assert!(mock.requests().is_empty(), "a refused request is not sent");
+
+	// A result without a status is the final result these endpoints always got.
+	complete(TEST, &mock, ChatCompletionParams::new(&[tool_result], "m", 16))
+		.await
+		.expect("final result");
+	let sent: Value = serde_json::from_str(&mock.requests()[0].body).expect("request json");
+	assert_eq!(sent["messages"][0]["content"][0]["type"], "tool_result");
+	assert!(sent["messages"][0]["content"][0].get("status").is_none());
+	assert!(sent.get("tools").is_none());
 }

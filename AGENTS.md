@@ -251,6 +251,7 @@ fn supports_video(&self, model: &str) -> bool             // default: reference_
 fn supports_structured_output(&self, model: &str) -> bool // default: reference_capabilities lookup
 fn enforces_response_schema(&self, model: &str) -> bool   // default: supports_structured_output
 fn supports_required_tool_choice(&self, model: &str) -> bool // default: false
+async fn supports_async_tools(&self, model: &str) -> bool  // default: false; Anthropic's own endpoint, read from its Models API
 fn get_max_input_tokens(&self, model: &str) -> usize      // default: reference_capabilities lookup (8192 fallback)
 fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> // default: reference_pricing lookup
 ```

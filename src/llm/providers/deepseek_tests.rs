@@ -381,6 +381,7 @@ fn test_convert_messages_reasoning_content_replay() {
 		cache_ttl: None,
 		tool_call_id: None,
 		name: None,
+		tool_result_status: None,
 		tool_calls: Some(tool_calls_json.clone()),
 		provider_items: None,
 		images: None,

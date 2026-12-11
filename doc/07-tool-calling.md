@@ -223,6 +223,99 @@ async fn tool_calling_example() -> anyhow::Result<()> {
 }
 ```
 
+## Async Tool Calls
+
+A slow tool can answer in more than one step: the first result says the call is still running, and its outcome follows in a later message. Meanwhile the model can call other tools, reply to the user, or wait. Anthropic's Messages API provides this through its `wait` tool. No other provider in Octolib takes it.
+
+### Requirements
+
+- The request goes to Anthropic's own API. With `ANTHROPIC_API_URL` pointing anywhere else, a request that uses async tools fails before it is sent.
+- The model reports the capability. Ask the provider; it reads the answer once per process and model from Anthropic's Models API (`capabilities.async_tools.supported`):
+
+```rust
+if provider.supports_async_tools(&model).await {
+    // The model takes async tools on this endpoint.
+}
+```
+
+Nothing is inferred from a model's name: a model the Models API does not clear answers `false`.
+
+### Offering the Wait Tool
+
+Offer the wait tool on every request of the conversation that sends `tools`, on later requests too, even after every call has ended:
+
+```rust
+use octolib::llm::{ChatCompletionParams, WaitTool};
+
+let params = ChatCompletionParams::new(&messages, &model, 1024)
+    .with_tools(tools)
+    .with_wait_tool(WaitTool { max_wait_seconds: Some(600) });
+```
+
+Octolib appends the wait tool after the custom tools in `tools`. `max_wait_seconds` is an integer from 1 to 86400, or `None` for no limit. The API tells the model the value and does not enforce it: the application applies the limit and decides how long to hold a `wait` call.
+
+### Answering a Slow Call
+
+Set a status on a tool result to say whether its call is still running:
+
+```rust
+use octolib::llm::{Message, ToolResultStatus};
+
+// Sent at once. The call stays open and accepts more results.
+let running = Message::tool("Started job 12. The tests are still running.", "toolu_01", "run_tests")
+    .with_tool_result_status(ToolResultStatus::Running);
+
+// Sent in a later message, after the model's next response.
+let outcome = Message::tool("227 passed, 1 failed: test_login", "toolu_01", "run_tests")
+    .with_tool_result_status(ToolResultStatus::Completed);
+```
+
+`MessageBuilder::tool(content, tool_call_id, name).tool_result_status(status)` builds the same message.
+
+| Status | Meaning |
+|--------|---------|
+| `ToolResultStatus::Running` | The call is still running and accepts more results. |
+| `ToolResultStatus::Completed` | The call ended without an error. |
+| `ToolResultStatus::Failed` | The call ended with an error. The result's content must be text and cannot be empty. |
+
+A result with no status is a final result, as it is everywhere else: the call ends and accepts no more results. The first result of a call may carry `Completed` or `Failed` while the request offers no wait tool. A request whose messages hold a running result, or a second result for one call (a late result), must offer the wait tool.
+
+A late result goes in a message after Claude's next response: two results of one call need a response between them. Nothing follows a call's final result.
+
+### An Empty Response
+
+Claude can end its turn with an empty response while a call is still running. That is a turn of its own: the call stays open, and the application continues once a result is ready. Octolib returns such a turn as it came, with no text and no tool call, and sends no continuation prompt for it.
+
+Leave the empty response out of the messages of the next request, and put the call's new result in the last `user` message instead of adding a second one for that call. In any other conversation an empty turn is still continued once: Octolib sends the request again with a continuation prompt, and both calls are billed.
+
+### Refused Requests
+
+Octolib refuses, before anything is sent, a request that uses async tools (the wait tool or a status) in one of these shapes, each of which Anthropic answers with a 400. The transcript is checked as it goes out: a response that the request leaves out, an empty assistant turn for example, separates nothing.
+
+| Request | Error |
+|---------|-------|
+| `ANTHROPIC_API_URL` names another endpoint | `ProviderError::ConfigurationError` |
+| The model does not report the `async_tools` capability | `ProviderError::UnsupportedOperation` |
+| `max_wait_seconds` is outside 1 to 86400, or a custom tool is named `wait` | `ProviderError::ConfigurationError` |
+| Its messages hold a running result or a late result, and it does not offer the wait tool | `ProviderError::UnsupportedOperation` |
+| Two results of one call have no response from Claude between them, in the messages that go out | `ProviderError::UnsupportedOperation` |
+| Text or an image comes ahead of a `tool_result` in `user` messages, which the API merges into one | `ProviderError::UnsupportedOperation` |
+| A result follows the final result of its call | `ProviderError::UnsupportedOperation` |
+| A running result or a late result belongs to a call the request does not hold, or to a tool it does not define as a custom tool, the `wait` tool included. The tool is the one its call went to; the result's own name plays no part | `ProviderError::UnsupportedOperation` |
+| A `Failed` result has empty content or an image | `ProviderError::UnsupportedOperation` |
+
+When the Models API itself fails, the request fails with that error and the next request reads the capability again. The lookup follows no redirect, so the credential never reaches another host. A request that uses neither the wait tool nor a status is unchanged and reads nothing.
+
+### Message Threads
+
+The wait tool belongs to the create request of a thread, and the later requests of that thread keep it. Offering the wait tool on a later request changes `tools`, so the conversation then starts a new thread and is sent in full.
+
+### Other Providers
+
+`supports_async_tools` is `false` for every other provider. They ignore `wait_tool` and `tool_result_status`: no wait tool is sent, a status is dropped, and a result goes out as the final result it would always have been, so a `Running` result reaches the model as a final one. An endpoint that speaks Anthropic's Messages format without being Anthropic refuses such a request with `ProviderError::UnsupportedOperation` instead.
+
+A status is never sent together with `is_error`.
+
 ## Provider Support
 
 ### Metadata Support Matrix
@@ -344,6 +437,8 @@ assistant_msg.tool_calls = Some(serde_json::to_value(&generic_calls)?);
 
 - [OpenRouter Reasoning Tokens](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens)
 - [Google Gemini Thought Signatures](https://ai.google.dev/gemini-api/docs/thought-signatures)
+- [Async tool calls (Anthropic)](https://platform.claude.com/docs/en/agents-and-tools/tool-use/make-tool-calls-async.md)
+- [Async tools (Anthropic)](https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools.md)
 - [Octolib Advanced Usage](03-advanced-usage.md)
 
 ---

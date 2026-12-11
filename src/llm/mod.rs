@@ -43,7 +43,8 @@ pub use traits::{AiProvider, KeepalivePolicy};
 pub use types::{
 	ChatCompletionParams, ChatGptTransport, FunctionDefinition, ImageAttachment, ImageData, Message, MessageBuilder,
 	ModelPricing, OctoHubTransport, OutputFormat, ProviderExchange, ProviderResponse, ReasoningEffort, ResponseMode,
-	SourceType, StructuredOutputRequest, ThinkingBlock, TokenUsage, ToolCall, ToolChoice, VideoAttachment, VideoData,
+	SourceType, StructuredOutputRequest, ThinkingBlock, TokenUsage, ToolCall, ToolChoice, ToolResultStatus,
+	VideoAttachment, VideoData, WaitTool,
 };
 
 // Re-export all provider implementations

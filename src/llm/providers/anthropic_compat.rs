@@ -24,7 +24,7 @@
 //! thinking binding.
 
 use super::shared::{self, CacheMarker};
-use crate::errors::config_error;
+use crate::errors::{config_error, ProviderError};
 use crate::llm::retry;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{
@@ -162,6 +162,16 @@ async fn chat_completion_as(
 	api_url: String,
 	mut params: ChatCompletionParams,
 ) -> Result<ProviderResponse> {
+	// Async tools are Anthropic's own. No endpoint here is known to take them,
+	// and a running result sent as a final one would change what the model is told.
+	if shared::uses_async_tools(&params) {
+		return Err(ProviderError::UnsupportedOperation {
+			provider: config.provider_name.to_string(),
+			operation: "async tools (the wait tool, a tool result status); only Anthropic's own API takes them"
+				.to_string(),
+		}
+		.into());
+	}
 	if params.cache_prewarm {
 		params.max_tokens = CACHE_PREWARM_MAX_TOKENS;
 		// A one-token reply cannot pass schema validation. The format only

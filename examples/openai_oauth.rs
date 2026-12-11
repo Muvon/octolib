@@ -107,6 +107,7 @@ async fn main() -> anyhow::Result<()> {
 			role: "user".to_string(),
 			content: "Say 'Hello from ChatGPT OAuth!' in a creative way.".to_string(),
 			name: None,
+			tool_result_status: None,
 			tool_call_id: None,
 			tool_calls: None,
 			provider_items: None,

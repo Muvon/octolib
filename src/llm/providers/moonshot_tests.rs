@@ -330,6 +330,7 @@ fn test_reasoning_content_serialization() {
 		cache_ttl: None,
 		tool_call_id: None,
 		name: None,
+		tool_result_status: None,
 		tool_calls: Some(serde_json::json!([{
 			"id": "call_123",
 			"name": "get_weather",
@@ -368,6 +369,7 @@ fn test_reasoning_content_serialization() {
 		cache_ttl: None,
 		tool_call_id: None,
 		name: None,
+		tool_result_status: None,
 		tool_calls: Some(serde_json::json!([{
 			"id": "call_456",
 			"name": "search",
@@ -401,6 +403,7 @@ fn test_reasoning_content_serialization() {
 		cache_ttl: None,
 		tool_call_id: None,
 		name: None,
+		tool_result_status: None,
 		tool_calls: None,
 		provider_items: None,
 		images: None,
@@ -441,6 +444,7 @@ fn test_reasoning_content_serialization() {
 		cache_ttl: None,
 		tool_call_id: Some("call_123".to_string()),
 		name: Some("get_weather".to_string()),
+		tool_result_status: None,
 		tool_calls: None,
 		provider_items: None,
 		images: None,

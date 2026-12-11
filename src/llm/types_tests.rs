@@ -294,3 +294,70 @@ fn reasoning_effort_none_round_trips_through_serde() {
 	assert_eq!(effort, ReasoningEffort::None);
 	assert_eq!(serde_json::to_string(&ReasoningEffort::None).unwrap(), "\"none\"");
 }
+
+#[test]
+fn tool_result_status_round_trips_and_is_absent_unless_set() {
+	for (status, wire) in [
+		(ToolResultStatus::Running, "\"running\""),
+		(ToolResultStatus::Completed, "\"completed\""),
+		(ToolResultStatus::Failed, "\"failed\""),
+	] {
+		assert_eq!(serde_json::to_string(&status).unwrap(), wire);
+		assert_eq!(serde_json::from_str::<ToolResultStatus>(wire).unwrap(), status);
+		let message = Message::tool("partial", "toolu_01", "run_tests").with_tool_result_status(status);
+		let sent = serde_json::to_string(&message).unwrap();
+		assert!(sent.contains(&format!("\"tool_result_status\":{wire}")), "{sent}");
+		let restored: Message = serde_json::from_str(&sent).unwrap();
+		assert_eq!(restored.tool_result_status, Some(status));
+	}
+	assert!(serde_json::from_str::<ToolResultStatus>("\"done\"").is_err());
+
+	// Set through the builder too, the way a caller assembles its messages.
+	let built = Message::builder()
+		.role("tool")
+		.content("partial")
+		.tool_call_id("toolu_01")
+		.name("run_tests")
+		.tool_result_status(ToolResultStatus::Running)
+		.build()
+		.unwrap();
+	assert_eq!(built.tool_result_status, Some(ToolResultStatus::Running));
+
+	// Unset, the field stays off the wire: a final result, as before.
+	let built_plain = Message::builder()
+		.role("tool")
+		.content("done")
+		.tool_call_id("toolu_01")
+		.name("run_tests")
+		.build()
+		.unwrap();
+	for plain in [
+		Message::tool("done", "toolu_01", "run_tests"),
+		Message::user("hi"),
+		built_plain,
+	] {
+		assert_eq!(plain.tool_result_status, None);
+		assert!(!serde_json::to_string(&plain).unwrap().contains("tool_result_status"));
+	}
+	// A message stored before the field existed still loads, as a final result.
+	let stored: Message = serde_json::from_str(
+		r#"{"role":"tool","content":"done","timestamp":7,"tool_call_id":"toolu_01","name":"run_tests"}"#,
+	)
+	.unwrap();
+	assert_eq!(stored.tool_result_status, None);
+}
+
+#[test]
+fn the_wait_tool_is_offered_only_when_set() {
+	let params = ChatCompletionParams::new(&[], "model", 10);
+	assert!(params.wait_tool.is_none());
+	let params = params.with_wait_tool(WaitTool {
+		max_wait_seconds: Some(600),
+	});
+	assert_eq!(
+		params.wait_tool,
+		Some(WaitTool {
+			max_wait_seconds: Some(600)
+		})
+	);
+}

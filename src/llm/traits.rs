@@ -91,6 +91,20 @@ pub trait AiProvider: Send + Sync {
 		false
 	}
 
+	/// Whether the model takes async tool calls on this provider's endpoint:
+	/// Anthropic's wait tool, a tool result that says the call is still
+	/// running, and a later result for the same call. Offer them only when
+	/// this is true; Anthropic answers a request that uses them elsewhere
+	/// with a 400.
+	///
+	/// Only Anthropic's own API answers true, and only after its Models API
+	/// reports the capability for the model. The answer is fetched once per
+	/// process and model. Another provider, a custom endpoint, an unknown
+	/// model and a failed lookup all answer false.
+	async fn supports_async_tools(&self, _model: &str) -> bool {
+		false
+	}
+
 	/// Check if the provider/model supports caching
 	fn supports_caching(&self, _model: &str) -> bool {
 		false

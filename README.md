@@ -373,6 +373,7 @@ async fn tool_calling_example() -> anyhow::Result<()> {
 - ✅ Standardized `ToolCall` and `GenericToolCall` formats across all providers
 - ✅ Provider-specific metadata preservation (e.g., Gemini thought signatures)
 - ✅ Clean conversion API with `to_generic_tool_calls()` method
+- ✅ Async tool calls on Anthropic's own API: a slow call is answered as running and its outcome follows later ([Async Tool Calls](doc/07-tool-calling.md#async-tool-calls))
 
 ### 🎯 Embedding Generation
 

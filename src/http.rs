@@ -242,7 +242,7 @@ pub(crate) fn websocket_client() -> reqwest::Client {
 	(*WEBSOCKET_CLIENT.load_full()).clone()
 }
 
-#[cfg(feature = "websockets")]
+#[cfg(any(feature = "websockets", feature = "llm"))]
 pub(crate) fn user_agent() -> std::sync::Arc<String> {
 	USER_AGENT.load_full()
 }

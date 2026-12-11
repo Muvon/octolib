@@ -57,6 +57,11 @@ impl MockHttp {
 	/// Tests that need different replies per call pass a Vec<(status, body)> —
 	/// replies are consumed in order and the last one repeats.
 	pub fn start(replies: Vec<(u16, String)>) -> Self {
+		Self::start_with_headers(replies, Vec::new())
+	}
+
+	/// [`Self::start`] with `headers` on every reply, as a redirect's `Location`.
+	pub fn start_with_headers(replies: Vec<(u16, String)>, response_headers: Vec<(String, String)>) -> Self {
 		let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
 		let port = listener.local_addr().expect("local addr").port();
 		let requests: Arc<Mutex<Vec<RecordedRequest>>> = Arc::new(Mutex::new(Vec::new()));
@@ -69,7 +74,7 @@ impl MockHttp {
 					break;
 				}
 				let reply = replies.get(idx.min(replies.len().saturating_sub(1))).cloned();
-				if handle_connection(stream, &req_slot, reply).is_err() {
+				if handle_connection(stream, &req_slot, reply, &response_headers).is_err() {
 					break;
 				}
 			}
@@ -99,6 +104,7 @@ fn handle_connection(
 	stream: TcpStream,
 	requests: &Arc<Mutex<Vec<RecordedRequest>>>,
 	reply: Option<(u16, String)>,
+	response_headers: &[(String, String)],
 ) -> std::io::Result<()> {
 	let mut reader = BufReader::new(stream.try_clone()?);
 	let mut request_line = String::new();
@@ -151,9 +157,13 @@ fn handle_connection(
 		"application/json"
 	};
 	let mut stream = stream;
+	let extra_headers = response_headers
+		.iter()
+		.map(|(name, value)| format!("{name}: {value}\r\n"))
+		.collect::<String>();
 	write!(
 		stream,
-		"HTTP/1.1 {status} MOCK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+		"HTTP/1.1 {status} MOCK\r\nContent-Type: {content_type}\r\n{extra_headers}Content-Length: {}\r\nConnection: close\r\n\r\n{}",
 		response_body.len(),
 		response_body
 	)?;

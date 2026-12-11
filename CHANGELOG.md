@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.60.0] - 2026-12-11
+
+Anthropic now supports asynchronous tool calls.
+
+### ✨ New Features & Enhancements
+
+- **anthropic**: support Anthropic async tool calls `ddd6fba2`
+
 ## [0.59.1] - 2026-12-10
 
 Messages errors without a type are handled, embeddings truncate on character boundaries, provider pricing is corrected, and OpenAI Responses reports incomplete or failed statuses.

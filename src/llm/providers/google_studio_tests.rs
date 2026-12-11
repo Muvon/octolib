@@ -18,13 +18,13 @@ use super::*;
 fn cache_lifetime_is_known_only_on_measured_models() {
 	let provider = GoogleStudioProvider::new();
 	let five_minutes = Some(std::time::Duration::from_secs(300));
-	assert_eq!(provider.cache_lifetime("gemini-4-argon", false), None);
+	assert_eq!(provider.cache_lifetime("gemini-4-argon", false), five_minutes);
 	assert_eq!(provider.cache_lifetime("gemini-3.8-flash", true), five_minutes);
 	assert_eq!(provider.cache_lifetime("gemini-3.6-flash", false), five_minutes);
 	assert_eq!(provider.cache_lifetime("gemini-3.1-pro-preview", false), None);
 	// Measured without a lifetime they are known to survive.
-	assert_eq!(provider.cache_lifetime("gemini-4-carbon", false), None);
-	assert_eq!(provider.cache_lifetime("gemini-4-hydrogen", false), None);
+	assert_eq!(provider.cache_lifetime("gemini-4-carbon", false), five_minutes);
+	assert_eq!(provider.cache_lifetime("gemini-4-hydrogen", false), five_minutes);
 	assert_eq!(provider.cache_lifetime("gemini-2.5-flash", false), None);
 }
 #[test]

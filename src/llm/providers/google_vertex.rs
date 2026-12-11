@@ -28,7 +28,7 @@
 
 use crate::llm::providers::openai_compat::{chat_completion, OpenAiCompatConfig};
 use crate::llm::traits::AiProvider;
-use crate::llm::types::{ChatCompletionParams, ProviderResponse};
+use crate::llm::types::{CacheMode, ChatCompletionParams, ModelPricing, ProviderResponse};
 use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
 use anyhow::{Context, Result};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -60,6 +60,8 @@ impl GoogleVertexProvider {
 /// Using ≤200K context tier prices. Format: (model, input, output, cache_write, cache_read)
 /// Matching is substring-based and first-match-wins: keep "-lite"/"-pro" variants
 /// before their shorter prefixes.
+pub(super) const GEMINI_4_DEFAULT_CACHE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
 pub(super) const PRICING: &[PricingTuple] = &[
 	// Gemini 4 Argon — standard rates from Dec 1, 2026, after the introductory
 	// $2.00 / $10.00 (cache read $0.10) that ran through Nov 30 (pricing page,
@@ -67,19 +69,19 @@ pub(super) const PRICING: &[PricingTuple] = &[
 	// Deprecated: effective Dec 15, 2026 AI Studio requests to Argon route to
 	// gemini-4-carbon at Carbon rates
 	// (https://ai.google.dev/gemini-api/docs/deprecations, verified Dec 9, 2026).
-	("gemini-4-argon", 4.00, 20.00, 4.00, 0.20),
+	("gemini-4-argon", 4.00, 20.00, 0.00, 0.20),
 	// Gemini 4 Carbon — the same rates and dates as Argon (pricing page, verified
 	// Nov 30, 2026). Implicit caching only; flat rates.
-	("gemini-4-carbon", 4.00, 20.00, 4.00, 0.20),
+	("gemini-4-carbon", 4.00, 20.00, 0.00, 0.20),
 	// Gemini 4 Hydrogen — no time-limited rate (verified Nov 17, 2026).
 	// Implicit caching only; flat rates at every context length. Cache write
 	// becomes $1.875 effective Jan 12, 2027 (Vertex pricing page footnote
 	// "Pricing for cache write effective January 12, 2027", verified Dec 9, 2026).
-	("gemini-4-hydrogen", 1.50, 7.50, 1.50, 0.075),
+	("gemini-4-hydrogen", 1.50, 7.50, 0.00, 0.075),
 	// Gemini 4 Neon — GA Nov 18, 2026; flat rates at every context length, implicit
 	// caching only (pricing page, verified Nov 26, 2026). Cache write becomes
 	// $3.75 effective Jan 12, 2027 (same footnote, verified Dec 9, 2026).
-	("gemini-4-neon", 3.00, 15.00, 3.00, 0.15),
+	("gemini-4-neon", 3.00, 15.00, 0.00, 0.15),
 	// Gemini 3.8 / 3.7 / 3.6 series — introductory pricing through Dec 31, 2026;
 	// standard rates from Jan 1, 2027: input $1.50, output $7.50, cache read $0.15
 
@@ -154,6 +156,7 @@ pub(crate) fn setup_models() -> impl Iterator<Item = &'static str> {
 const LONG_CONTEXT_THRESHOLD: u64 = 200_000;
 
 /// Cost for a Gemini request, applying the >200K long-context tier for Pro models.
+#[cfg(test)]
 pub(super) fn calculate_usage_cost(
 	model: &str,
 	regular_input_tokens: u64,
@@ -161,7 +164,53 @@ pub(super) fn calculate_usage_cost(
 	cache_read_tokens: u64,
 	output_tokens: u64,
 ) -> Option<f64> {
+	calculate_usage_cost_with_mode(
+		model,
+		regular_input_tokens,
+		cache_write_tokens,
+		cache_read_tokens,
+		output_tokens,
+		false,
+	)
+}
+
+pub(super) fn calculate_usage_cost_with_mode(
+	model: &str,
+	regular_input_tokens: u64,
+	cache_write_tokens: u64,
+	cache_read_tokens: u64,
+	output_tokens: u64,
+	cache_writes_disabled: bool,
+) -> Option<f64> {
+	calculate_usage_cost_at(
+		model,
+		regular_input_tokens,
+		cache_write_tokens,
+		cache_read_tokens,
+		output_tokens,
+		cache_writes_disabled,
+		SystemTime::now(),
+	)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn calculate_usage_cost_at(
+	model: &str,
+	regular_input_tokens: u64,
+	cache_write_tokens: u64,
+	cache_read_tokens: u64,
+	output_tokens: u64,
+	cache_writes_disabled: bool,
+	now: SystemTime,
+) -> Option<f64> {
 	let (mut input, mut output, mut cache_write, mut cache_read) = get_model_pricing(model, PRICING)?;
+	if crate::llm::reference_models::is_gemini_4(model) {
+		cache_write = if cache_writes_disabled {
+			input * crate::llm::reference_models::CACHE_WRITES_DISABLED_INPUT_MULTIPLIER
+		} else {
+			crate::llm::reference_models::gemini_4_cache_write_price(input, now)
+		};
+	}
 
 	let total_input_tokens = regular_input_tokens
 		.saturating_add(cache_write_tokens)
@@ -179,6 +228,69 @@ pub(super) fn calculate_usage_cost(
 			+ (cache_read_tokens as f64 / 1_000_000.0) * cache_read
 			+ (output_tokens as f64 / 1_000_000.0) * output,
 	)
+}
+
+pub(super) fn gemini_model_pricing_at(model: &str, now: SystemTime) -> Option<ModelPricing> {
+	let (input_price, output_price, mut cache_write_price, cache_read_price) = get_model_pricing(model, PRICING)?;
+	if crate::llm::reference_models::is_gemini_4(model) {
+		cache_write_price = crate::llm::reference_models::gemini_4_cache_write_price(input_price, now);
+	}
+	Some(ModelPricing::new(
+		input_price,
+		output_price,
+		cache_write_price,
+		cache_read_price,
+	))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GeminiRequestShape {
+	Interactions,
+	GenerateContent,
+}
+
+fn apply_gemini_cache_control(
+	request: &mut serde_json::Value,
+	model: &str,
+	params: &ChatCompletionParams,
+	shape: GeminiRequestShape,
+) {
+	if !crate::llm::reference_models::is_gemini_4(model) {
+		return;
+	}
+	let (field, off) = match shape {
+		GeminiRequestShape::Interactions => ("cache_control", "off"),
+		GeminiRequestShape::GenerateContent => ("cacheControl", "OFF"),
+	};
+	if params.cache_mode == Some(CacheMode::Off) {
+		request[field] = serde_json::json!({ "mode": off });
+		return;
+	}
+	if let Some(ttl) = params
+		.messages
+		.iter()
+		.filter(|message| message.cached)
+		.find_map(|message| message.cache_ttl.as_deref())
+	{
+		request[field] = serde_json::json!({ "ttl": ttl });
+	}
+}
+
+pub(super) fn apply_openai_compat_cache_control(
+	provider_name: &str,
+	api_url: &str,
+	request: &mut serde_json::Value,
+	params: &ChatCompletionParams,
+) {
+	if !matches!(provider_name, "google-studio" | "google-vertex") {
+		return;
+	}
+	let shape = if api_url.contains(":generateContent") {
+		GeminiRequestShape::GenerateContent
+	} else {
+		GeminiRequestShape::Interactions
+	};
+	apply_gemini_cache_control(request, &params.model, params, shape);
 }
 
 const GOOGLE_VERTEX_CREDENTIAL_FILE_ENV: &str = "GOOGLE_VERTEX_CREDENTIAL_FILE";
@@ -496,14 +608,12 @@ impl AiProvider for GoogleVertexProvider {
 		true
 	}
 
-	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
-		let (input_price, output_price, cache_write_price, cache_read_price) = get_model_pricing(model, PRICING)?;
-		Some(crate::llm::types::ModelPricing::new(
-			input_price,
-			output_price,
-			cache_write_price,
-			cache_read_price,
-		))
+	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
+		gemini_model_pricing_at(model, SystemTime::now())
+	}
+
+	fn cache_lifetime(&self, model: &str, _use_long_cache: bool) -> Option<std::time::Duration> {
+		crate::llm::reference_models::is_gemini_4(model).then_some(GEMINI_4_DEFAULT_CACHE_LIFETIME)
 	}
 
 	fn get_max_input_tokens(&self, model: &str) -> usize {
@@ -539,6 +649,7 @@ impl AiProvider for GoogleVertexProvider {
 			.await;
 
 		let model = params.model.clone();
+		let cache_writes_disabled = params.cache_mode == Some(CacheMode::Off);
 		let mut response = chat_completion(
 			OpenAiCompatConfig {
 				provider_name: "google-vertex",
@@ -557,12 +668,13 @@ impl AiProvider for GoogleVertexProvider {
 
 		if let Some(usage) = &mut response.exchange.usage {
 			if usage.cost.is_none() {
-				usage.cost = calculate_usage_cost(
+				usage.cost = calculate_usage_cost_with_mode(
 					&model,
 					usage.input_tokens,
 					usage.cache_write_tokens,
 					usage.cache_read_tokens,
 					usage.billable_output_tokens(),
+					cache_writes_disabled,
 				);
 			}
 		}

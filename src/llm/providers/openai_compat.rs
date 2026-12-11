@@ -379,6 +379,7 @@ async fn chat_completion_raw(
 		request_body["keep_alive"] =
 			serde_json::json!(crate::llm::config::CacheTTL::from_long_cache_flag(params.use_long_cache).to_string());
 	}
+	super::google_vertex::apply_openai_compat_cache_control(config.provider_name, &api_url, &mut request_body, &params);
 
 	// Pass-through reasoning_effort as a top-level OpenAI-compat field.
 	// Many providers (NVIDIA, Cerebras, Together, Groq, Fireworks, Cloudflare, Featherless,

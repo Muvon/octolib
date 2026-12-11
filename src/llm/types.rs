@@ -55,6 +55,18 @@ pub enum ToolResultStatus {
 	Failed,
 }
 
+/// Per-request prompt-cache write behavior.
+///
+/// `None` on [`ChatCompletionParams::cache_mode`] and [`CacheMode::Auto`]
+/// both preserve the provider's default behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheMode {
+	/// Use the provider's default cache-write behavior.
+	Auto,
+	/// Disable cache writes for this request. Cacheable input bills as regular input.
+	Off,
+}
+
 /// Message in a conversation
 ///
 /// Messages can contain:
@@ -948,6 +960,8 @@ pub struct ChatCompletionParams {
 	/// Enable long-lived cache (provider-specific: pre-GPT-5.6 OpenAI "24h"
 	/// retention, Anthropic 1h TTL). GPT-5.6 has only a fixed 30m minimum TTL.
 	pub use_long_cache: bool,
+	/// Per-request prompt-cache write behavior. `None` preserves provider defaults.
+	pub cache_mode: Option<CacheMode>,
 	/// Cache pre-warm request: refresh the provider's prompt-cache TTL without
 	/// generating output. Anthropic gets `max_tokens: 0` (non-streaming); OpenRouter
 	/// and Ollama get `max_tokens: 1`; OctoHub forwards it as `cache_prewarm: true`.
@@ -991,6 +1005,7 @@ impl ChatCompletionParams {
 			response_format: None,
 			previous_id: None,
 			use_long_cache: false,
+			cache_mode: None,
 			cache_prewarm: false,
 			prompt_cache_key: None,
 			reasoning_effort: None,
@@ -1045,6 +1060,15 @@ impl ChatCompletionParams {
 	/// Enable long-lived cache for this request
 	pub fn with_long_cache(mut self, enabled: bool) -> Self {
 		self.use_long_cache = enabled;
+		self
+	}
+
+	/// Set prompt-cache write behavior for this request.
+	///
+	/// The default and [`CacheMode::Auto`] add nothing to provider requests.
+	/// [`CacheMode::Off`] disables writes on providers that expose that control.
+	pub fn with_cache_mode(mut self, mode: CacheMode) -> Self {
+		self.cache_mode = Some(mode);
 		self
 	}
 

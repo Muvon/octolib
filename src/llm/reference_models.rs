@@ -21,6 +21,37 @@
 
 use crate::llm::types::ModelPricing;
 use crate::llm::utils::{normalize_model_name, sanitize_model_name};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// UTC start of Gemini 4 paid cache writes: 2027-01-12 00:00:00.
+pub(crate) const GEMINI_4_CACHE_WRITE_EFFECTIVE_UNIX_SECONDS: u64 = 1_799_712_000;
+pub(crate) const GEMINI_4_CACHE_WRITE_INPUT_MULTIPLIER: f64 = 1.25;
+pub(crate) const GEMINI_4_CACHE_READ_INPUT_MULTIPLIER: f64 = 0.05;
+pub(crate) const CACHE_WRITES_DISABLED_INPUT_MULTIPLIER: f64 = 1.0;
+
+pub(crate) fn is_gemini_4(model: &str) -> bool {
+	normalize_model_name(model).contains("gemini-4")
+}
+
+pub(crate) fn gemini_4_cache_write_price(input_price: f64, now: SystemTime) -> f64 {
+	let now = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+	if now < GEMINI_4_CACHE_WRITE_EFFECTIVE_UNIX_SECONDS {
+		0.0
+	} else {
+		input_price * GEMINI_4_CACHE_WRITE_INPUT_MULTIPLIER
+	}
+}
+
+fn with_time_based_pricing(model: &str, mut pricing: ModelPricing, now: SystemTime) -> ModelPricing {
+	if is_gemini_4(model) {
+		pricing.cache_write_price_per_1m = gemini_4_cache_write_price(pricing.input_price_per_1m, now);
+		debug_assert!(
+			(pricing.cache_read_price_per_1m - pricing.input_price_per_1m * GEMINI_4_CACHE_READ_INPUT_MULTIPLIER).abs()
+				< f64::EPSILON
+		);
+	}
+	pricing
+}
 
 /// Capabilities for a well-known model, looked up from the reference table.
 #[derive(Debug, Clone, Copy)]
@@ -1486,25 +1517,25 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pattern: "gemini-4-argon",
 		capabilities: caps(true, true, true, 1_048_576),
 		// Standard pricing from Dec 1, 2026 (matches providers/google_vertex.rs)
-		pricing: pricing(4.00, 20.00, 4.00, 0.20),
+		pricing: pricing(4.00, 20.00, 0.00, 0.20),
 	},
 	ReferenceModelEntry {
 		pattern: "gemini-4-carbon",
 		capabilities: caps(true, true, true, 1_048_576),
 		// Standard pricing from Dec 1, 2026 (matches providers/google_vertex.rs)
-		pricing: pricing(4.00, 20.00, 4.00, 0.20),
+		pricing: pricing(4.00, 20.00, 0.00, 0.20),
 	},
 	ReferenceModelEntry {
 		pattern: "gemini-4-hydrogen",
 		capabilities: caps(true, true, true, 1_048_576),
 		// Matches providers/google_vertex.rs
-		pricing: pricing(1.50, 7.50, 1.50, 0.075),
+		pricing: pricing(1.50, 7.50, 0.00, 0.075),
 	},
 	ReferenceModelEntry {
 		pattern: "gemini-4-neon",
 		capabilities: caps(true, true, true, 1_048_576),
 		// Matches providers/google_vertex.rs
-		pricing: pricing(3.00, 15.00, 3.00, 0.15),
+		pricing: pricing(3.00, 15.00, 0.00, 0.15),
 	},
 	ReferenceModelEntry {
 		// Gemini Omni Flash (1.2 / 1.1 / preview): video generation and editing;
@@ -2984,11 +3015,16 @@ pub fn get_reference_capabilities(model: &str) -> Option<ModelCapabilities> {
 
 /// Look up baseline cloud-equivalent pricing for a model by fuzzy name matching.
 pub fn get_reference_pricing(model: &str) -> Option<ModelPricing> {
+	get_reference_pricing_at(model, SystemTime::now())
+}
+
+pub(crate) fn get_reference_pricing_at(model: &str, now: SystemTime) -> Option<ModelPricing> {
 	let normalized = normalized_model(model);
 	REFERENCE_MODELS
 		.iter()
 		.find(|entry| entry.pricing.is_some() && matches_model(&normalized, entry.pattern))
 		.and_then(|entry| entry.pricing)
+		.map(|pricing| with_time_based_pricing(model, pricing, now))
 }
 
 /// Calculate cost using reference pricing.

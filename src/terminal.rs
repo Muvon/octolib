@@ -33,12 +33,12 @@ pub enum Picked {
 	Quit,
 }
 
-/// Pick a label with fuzzy filtering.
+/// Pick a label with case-insensitive fuzzy filtering.
 /// Title and labels may carry ANSI colors: matching and row widths use the plain text,
 /// and the highlighted row is drawn plain so its inverse video is not cut by color resets.
 pub fn pick_index(title: &str, labels: &[String], mut selected: usize) -> Result<Picked> {
 	const EXTRA_ROWS: usize = 4;
-	let matcher = SkimMatcherV2::default();
+	let matcher = SkimMatcherV2::default().ignore_case();
 	let plain_labels: Vec<String> = labels.iter().map(|label| strip_ansi(label)).collect();
 	let mut query: Vec<char> = Vec::new();
 	let mut cursor_pos: usize = 0; // char index into query, 0..=len

@@ -264,15 +264,6 @@ fn apply_gemini_cache_control(
 	};
 	if params.cache_mode == Some(CacheMode::Off) {
 		request[field] = serde_json::json!({ "mode": off });
-		return;
-	}
-	if let Some(ttl) = params
-		.messages
-		.iter()
-		.filter(|message| message.cached)
-		.find_map(|message| message.cache_ttl.as_deref())
-	{
-		request[field] = serde_json::json!({ "ttl": ttl });
 	}
 }
 

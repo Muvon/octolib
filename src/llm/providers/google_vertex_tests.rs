@@ -252,14 +252,20 @@ fn gemini4_cache_control_supports_both_api_shapes_and_ttl_precedence() {
 	apply_openai_compat_cache_control("google-vertex", "interactions", &mut default_body, &default_params);
 	assert_eq!(default_body, serde_json::json!({"model": "gemini-4-neon"}));
 
-	let cached_params = ChatCompletionParams::new(
-		&[MessageBuilder::user("cached").cached().build().expect("cached message")],
-		"gemini-4-neon",
-		100,
-	);
-	let mut cached_body = serde_json::json!({});
-	apply_openai_compat_cache_control("google-studio", "interactions", &mut cached_body, &cached_params);
-	assert_eq!(cached_body, serde_json::json!({}));
+	for mode in [None, Some(CacheMode::Auto)] {
+		let cached_params = ChatCompletionParams::new(
+			&[MessageBuilder::user("cached").cached().build().expect("cached message")],
+			"gemini-4-neon",
+			100,
+		);
+		let cached_params = match mode {
+			Some(mode) => cached_params.with_cache_mode(mode),
+			None => cached_params,
+		};
+		let mut cached_body = serde_json::json!({});
+		apply_openai_compat_cache_control("google-studio", "interactions", &mut cached_body, &cached_params);
+		assert_eq!(cached_body, serde_json::json!({}));
+	}
 
 	let explicit_params = ChatCompletionParams::new(
 		&[MessageBuilder::user("cached")
@@ -272,7 +278,7 @@ fn gemini4_cache_control_supports_both_api_shapes_and_ttl_precedence() {
 	);
 	let mut explicit_body = serde_json::json!({});
 	apply_openai_compat_cache_control("google-studio", "interactions", &mut explicit_body, &explicit_params);
-	assert_eq!(explicit_body["cache_control"]["ttl"], "1h");
+	assert_eq!(explicit_body, serde_json::json!({}));
 
 	let old_params = ChatCompletionParams::new(&[], "gemini-3.8-flash", 100).with_cache_mode(CacheMode::Off);
 	let mut old_body = serde_json::json!({"model": old_params.model});

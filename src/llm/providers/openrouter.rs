@@ -232,6 +232,7 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("openai/gpt-6.2-astra:batch", 4.0, 20.0, 5.0, 0.2),
 	("openai/gpt-6.2-sol-pro:batch", 1.0, 5.0, 1.25, 0.05),
 	("openai/gpt-6.2-sol:batch", 1.0, 5.0, 1.25, 0.05),
+	("openai/gpt-6.3-astra:batch", 4.0, 20.0, 5.0, 0.2),
 	("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0296),
 	("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
 	("openai/o3:batch", 1.0, 4.0, 1.0, 0.25),

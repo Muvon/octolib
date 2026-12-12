@@ -455,6 +455,11 @@ fn october_2026_additions_resolve_with_documented_capabilities_and_pricing() {
 fn gpt_6_2_models_resolve_with_documented_capabilities_and_pricing() {
 	for (model, capabilities, pricing) in [
 		(
+			"openai/gpt-6.3-astra",
+			caps(true, false, true, 1_050_000),
+			pricing(8.00, 40.00, 10.00, 0.40),
+		),
+		(
 			"openai/gpt-6.2-astra",
 			caps(true, false, true, 1_050_000),
 			pricing(8.00, 40.00, 10.00, 0.40),

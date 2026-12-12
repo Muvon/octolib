@@ -233,6 +233,7 @@ fn october_2026_models_are_priced_on_the_aggregator_route() {
 fn gpt_6_2_models_are_priced_on_the_aggregator_route() {
 	let provider = OpenRouterProvider::new();
 	for (model, input, output, cache_write, cache_read) in [
+		("openai/gpt-6.3-astra", 8.00, 40.00, 10.00, 0.40),
 		("openai/gpt-6.2-astra", 8.00, 40.00, 10.00, 0.40),
 		("openai/gpt-6.2-sol", 2.00, 10.00, 2.50, 0.10),
 	] {
@@ -1103,6 +1104,7 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("openai/gpt-6.2-astra:batch", 4.0, 20.0, 5.0, 0.2),
 		("openai/gpt-6.2-sol-pro:batch", 1.0, 5.0, 1.25, 0.05),
 		("openai/gpt-6.2-sol:batch", 1.0, 5.0, 1.25, 0.05),
+		("openai/gpt-6.3-astra:batch", 4.0, 20.0, 5.0, 0.2),
 		("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0296),
 		("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
 		("openai/o3:batch", 1.0, 4.0, 1.0, 0.25),

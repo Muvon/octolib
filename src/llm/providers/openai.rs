@@ -35,7 +35,7 @@ const FREEFORM_GRAMMAR: &str = "start: plain_source\nplain_source: SOURCE\nSOURC
 /// Note: For models without caching, cache_write = input and cache_read = input
 pub(crate) const PRICING: &[PricingTuple] = &[
 	// GPT-6 family. Cache writes cost 1.25x uncached input; cache reads 0.1x
-	// (0.05x for the gpt-6.1 and gpt-6.2 models).
+	// (0.05x for the gpt-6.1, gpt-6.2 and gpt-6.3 models).
 	// Trusted-access and vertical models verified Dec 5, 2026 against the official
 	// pricing page above. Law, Healthcare and Rosalind rates are promotional "at least
 	// through December 31, 2026". The page lists no cache-write rate for gpt-6-astra-law,
@@ -49,6 +49,9 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("gpt-6-astra-law", 10.00, 50.00, 10.00, 1.00),
 	("gpt-6-astra-healthcare", 10.00, 50.00, 10.00, 1.00),
 	("gpt-6.1-sol-healthcare", 2.00, 10.00, 2.00, 0.10),
+	// gpt-6.3-astra verified Dec 12, 2026 against
+	// https://developers.openai.com/api/docs/models/gpt-6.3-astra
+	("gpt-6.3-astra", 8.00, 40.00, 10.00, 0.40),
 	// gpt-6.2-astra and gpt-6.2-sol verified Nov 18, 2026 against
 	// https://developers.openai.com/api/docs/models/gpt-6.2-astra and
 	// https://developers.openai.com/api/docs/models/gpt-6.2-sol

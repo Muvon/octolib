@@ -1098,6 +1098,13 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(0.14, 0.28, 0.14, 0.0028),
 	},
 	ReferenceModelEntry {
+		// GPT-6.3 Astra: https://developers.openai.com/api/docs/models/gpt-6.3-astra
+		// 1.05M context window, text/image/audio input, verified Dec 12, 2026.
+		pattern: "gpt-6.3-astra",
+		capabilities: caps(true, false, true, 1_050_000),
+		pricing: pricing(8.00, 40.00, 10.00, 0.40),
+	},
+	ReferenceModelEntry {
 		// GPT-6.2 Astra: https://developers.openai.com/api/docs/models/gpt-6.2-astra
 		// 1.05M context window, text/image input, verified Nov 18, 2026.
 		pattern: "gpt-6.2-astra",

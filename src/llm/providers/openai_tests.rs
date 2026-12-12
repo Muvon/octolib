@@ -110,34 +110,37 @@ fn test_supports_model_case_insensitive() {
 fn test_get_max_input_tokens_gpt5() {
 	let provider = OpenAiProvider::new();
 
-	// GPT-5.6 models have a 1.05M context window.
-	assert_eq!(provider.get_max_input_tokens("gpt-5.6"), 1_050_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.6-sol"), 1_050_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.6-terra"), 1_050_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.6-luna"), 1_050_000);
+	// GPT-5.6 models: 1.05M window, 922K input.
+	assert_eq!(provider.get_max_input_tokens("gpt-5.6"), 922_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5.6-sol"), 922_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5.6-terra"), 922_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5.6-luna"), 922_000);
 
-	// GPT-5.5 models have a 1.05M context window.
+	// GPT-5.5 models have a 1.05M context window and no separate input limit.
 	assert_eq!(provider.get_max_input_tokens("gpt-5.5"), 1_050_000);
 	assert_eq!(provider.get_max_input_tokens("gpt-5.5-pro"), 1_050_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.6-cyber"), 400_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5.6-cyber"), 272_000);
 
-	// GPT-5.4 and GPT-5.4 Pro have a 1.05M context window; mini/nano stay at 400K.
+	// GPT-5.4 and GPT-5.4 Pro have a 1.05M context window; mini/nano take 272K input.
 	assert_eq!(provider.get_max_input_tokens("gpt-5.4"), 1_050_000);
 	assert_eq!(provider.get_max_input_tokens("gpt-5.4-pro"), 1_050_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.4-mini"), 400_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.4-nano"), 400_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5.4-mini"), 272_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5.4-nano"), 272_000);
 
-	// GPT-5 models should have 400K context window
-	assert_eq!(provider.get_max_input_tokens("gpt-5"), 400_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5-2025-08-07"), 400_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5-mini"), 400_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5-nano"), 400_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-5.3-codex"), 400_000);
+	// 400K-window GPT-5 models: 272K input where the page lists it, else the window.
+	assert_eq!(provider.get_max_input_tokens("gpt-5"), 272_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5-2025-08-07"), 272_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5-mini"), 272_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5-nano"), 272_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5.3-codex"), 272_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5.1"), 400_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5-pro"), 400_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-5.2-chat-latest"), 128_000);
 
 	// Specialized and alias models
-	assert_eq!(provider.get_max_input_tokens("chat-latest"), 400_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-daybreak-blue-latest"), 1_050_000);
-	assert_eq!(provider.get_max_input_tokens("gpt-daybreak-red-latest"), 400_000);
+	assert_eq!(provider.get_max_input_tokens("chat-latest"), 272_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-daybreak-blue-latest"), 922_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-daybreak-red-latest"), 272_000);
 
 	// GPT-4.1 family is 1,047,576
 	assert_eq!(provider.get_max_input_tokens("gpt-4.1"), 1_047_576);
@@ -1002,7 +1005,7 @@ fn test_gpt_6_astra() {
 	let provider = OpenAiProvider::new();
 
 	assert!(provider.supports_model("gpt-6-astra"));
-	assert_eq!(provider.get_max_input_tokens("gpt-6-astra"), 1_050_000);
+	assert_eq!(provider.get_max_input_tokens("gpt-6-astra"), 922_000);
 	assert!(provider.supports_vision("gpt-6-astra"));
 	assert!(provider.supports_caching("gpt-6-astra"));
 	let pricing = provider.get_model_pricing("gpt-6-astra").unwrap();
@@ -1114,7 +1117,7 @@ fn test_gpt_6_models_provider_and_reference_support() {
 		assert!(provider.supports_vision(model));
 		assert!(provider.supports_caching(model));
 		assert!(provider.supports_structured_output(model));
-		assert_eq!(provider.get_max_input_tokens(model), 1_050_000);
+		assert_eq!(provider.get_max_input_tokens(model), 922_000);
 		assert!(is_gpt_5_6_or_later(model));
 
 		// Check both public reference facades, including aggregator model IDs.
@@ -1130,7 +1133,7 @@ fn test_gpt_6_models_provider_and_reference_support() {
 		}
 		let caps = crate::llm::reference_capabilities::get_reference_capabilities(&proxy_model).unwrap();
 		assert!(caps.vision && caps.structured_output && !caps.video);
-		assert_eq!(caps.max_input_tokens, 1_050_000);
+		assert_eq!(caps.max_input_tokens, 922_000);
 	}
 }
 
@@ -1143,7 +1146,7 @@ fn test_gpt_6_1_terra_provider_and_reference_support() {
 	assert!(provider.supports_vision(model));
 	assert!(provider.supports_caching(model));
 	assert!(provider.supports_structured_output(model));
-	assert_eq!(provider.get_max_input_tokens(model), 1_050_000);
+	assert_eq!(provider.get_max_input_tokens(model), 922_000);
 
 	let proxy_model = format!("openai/{model}");
 	for pricing in [
@@ -1157,7 +1160,7 @@ fn test_gpt_6_1_terra_provider_and_reference_support() {
 	}
 	let caps = crate::llm::reference_capabilities::get_reference_capabilities(&proxy_model).unwrap();
 	assert!(caps.vision && caps.structured_output && !caps.video);
-	assert_eq!(caps.max_input_tokens, 1_050_000);
+	assert_eq!(caps.max_input_tokens, 922_000);
 }
 
 /// Terra accepts "none" (its model page lists none..max), unlike the rest of
@@ -1318,7 +1321,7 @@ fn vertical_models_resolve_their_own_row_before_the_base_family() {
 		assert_eq!(pricing.cache_write_price_per_1m, cache_write, "{model}");
 		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
 		assert!(provider.supports_model(model), "{model}");
-		assert_eq!(provider.get_max_input_tokens(model), 1_050_000, "{model}");
+		assert_eq!(provider.get_max_input_tokens(model), 922_000, "{model}");
 	}
 }
 

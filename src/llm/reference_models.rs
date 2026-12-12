@@ -169,22 +169,22 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	// (maker pricing, openai.rs), Alibaba list prices and OpenCode Go.
 	ReferenceModelEntry {
 		pattern: "gpt-astra-latest",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(8.00, 40.00, 10.00, 0.40),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-sol-latest",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(2.00, 10.00, 2.50, 0.10),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-terra-latest",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(1.00, 5.00, 1.25, 0.05),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-luna-latest",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(0.10, 0.50, 0.125, 0.01),
 	},
 	ReferenceModelEntry {
@@ -197,42 +197,42 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// Vertical GPT-6 models at OpenAI's rates (matches providers/openai.rs).
 		// The -law and -healthcare variants must precede the base astra/sol rows.
 		pattern: "gpt-6-cyber",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(20.00, 100.00, 25.00, 2.00),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-6-rosalind",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(10.00, 50.00, 12.50, 1.00),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-6.2-astra-law",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(8.00, 40.00, 10.00, 0.40),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-6-astra-law",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(10.00, 50.00, 10.00, 1.00),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-6.2-astra-healthcare",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(8.00, 40.00, 10.00, 0.40),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-6.2-sol-healthcare",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(2.00, 10.00, 2.50, 0.10),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-6-astra-healthcare",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(10.00, 50.00, 10.00, 1.00),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-6.1-sol-healthcare",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(2.00, 10.00, 2.00, 0.10),
 	},
 	ReferenceModelEntry {
@@ -1101,79 +1101,79 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// GPT-6.3 Astra: https://developers.openai.com/api/docs/models/gpt-6.3-astra
 		// 1.05M context window, text/image/audio input, verified Dec 12, 2026.
 		pattern: "gpt-6.3-astra",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(8.00, 40.00, 10.00, 0.40),
 	},
 	ReferenceModelEntry {
 		// GPT-6.2 Astra: https://developers.openai.com/api/docs/models/gpt-6.2-astra
 		// 1.05M context window, text/image input, verified Nov 18, 2026.
 		pattern: "gpt-6.2-astra",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(8.00, 40.00, 10.00, 0.40),
 	},
 	ReferenceModelEntry {
 		// GPT-6.2 Sol: https://developers.openai.com/api/docs/models/gpt-6.2-sol
 		// 1.05M context window, text/image input, verified Nov 18, 2026.
 		pattern: "gpt-6.2-sol",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(2.00, 10.00, 2.50, 0.10),
 	},
 	ReferenceModelEntry {
 		// OpenAI GPT-6 Astra: 1.05M-context flagship, text/image input.
 		pattern: "gpt-6-astra",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(10.00, 50.00, 12.50, 1.00),
 	},
 	ReferenceModelEntry {
 		// GPT-6.1 Terra: https://developers.openai.com/api/docs/models/gpt-6.1-terra
 		// 1.05M context window, text/image input, verified Oct 27, 2026.
 		pattern: "gpt-6.1-terra",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(1.00, 5.00, 1.25, 0.05),
 	},
 	ReferenceModelEntry {
 		// GPT-6.1 Sol: https://developers.openai.com/api/docs/pricing
 		// Standard short-context rates, verified Sep 30, 2026.
 		pattern: "gpt-6.1-sol",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(2.00, 10.00, 2.50, 0.10),
 	},
 	ReferenceModelEntry {
 		// GPT-6 Sol/Luna: https://developers.openai.com/api/docs/pricing
 		// Standard short-context rates, verified Sep 24, 2026.
 		pattern: "gpt-6-sol",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(2.00, 10.00, 2.50, 0.20),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-6-luna",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(0.10, 0.50, 0.125, 0.01),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.6-terra",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(2.00, 12.00, 2.50, 0.20),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.6-luna",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(0.20, 1.20, 0.25, 0.02),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.6-sol",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		// OpenAI's launch promo ended; standard rates per developers.openai.com/api/docs/pricing.
 		pricing: pricing(5.00, 30.00, 6.25, 0.50),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.6-cyber",
-		capabilities: caps(true, false, true, 400_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(12.50, 75.00, 15.625, 1.25),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-4o-mini-realtime-preview",
-		capabilities: caps(false, false, true, 128_000),
+		capabilities: caps(false, false, true, 16_000),
 		pricing: pricing(0.60, 2.40, 0.60, 0.30),
 	},
 	ReferenceModelEntry {
@@ -1183,7 +1183,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-4o-realtime-preview",
-		capabilities: caps(false, false, true, 128_000),
+		capabilities: caps(false, false, true, 32_000),
 		pricing: pricing(5.00, 20.00, 5.00, 2.50),
 	},
 	ReferenceModelEntry {
@@ -1437,13 +1437,13 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// OpenRouter's id for OpenAI `chat-latest`; the `gpt-5.x-chat-latest`
 		// rows above don't match it. Same rates as providers/openai.rs.
 		pattern: "gpt-chat-latest",
-		capabilities: caps(true, false, true, 400_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(5.00, 30.00, 5.00, 0.50),
 	},
 	ReferenceModelEntry {
 		// Bare OpenAI alias; versioned chat-latest rows above take precedence.
 		pattern: "chat-latest",
-		capabilities: caps(true, false, true, 400_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(5.00, 30.00, 5.00, 0.50),
 	},
 	ReferenceModelEntry {
@@ -2063,12 +2063,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.3-codex",
-		capabilities: caps(true, false, true, 400_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(1.75, 14.00, 1.75, 0.175),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.2-codex",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(false, false, true, 272_000),
 		pricing: pricing(1.75, 14.00, 1.75, 0.175),
 	},
 	ReferenceModelEntry {
@@ -2295,12 +2295,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.4-mini",
-		capabilities: caps(true, false, true, 400_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(0.75, 4.50, 0.75, 0.075),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.4-nano",
-		capabilities: caps(true, false, true, 400_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(0.20, 1.25, 0.20, 0.02),
 	},
 	ReferenceModelEntry {
@@ -2441,7 +2441,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5-codex",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(false, false, true, 272_000),
 		pricing: pricing(1.25, 10.00, 1.25, 0.125),
 	},
 	ReferenceModelEntry {
@@ -2506,12 +2506,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5-mini",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(false, false, true, 272_000),
 		pricing: pricing(0.25, 2.00, 0.25, 0.025),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5-nano",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(false, false, true, 272_000),
 		pricing: pricing(0.05, 0.40, 0.05, 0.005),
 	},
 	ReferenceModelEntry {
@@ -2776,7 +2776,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	ReferenceModelEntry {
 		// OpenAI routes the bare alias to gpt-5.6-sol.
 		pattern: "gpt-5.6",
-		capabilities: caps(true, false, true, 1_050_000),
+		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(5.00, 30.00, 6.25, 0.50),
 	},
 	ReferenceModelEntry {
@@ -2886,7 +2886,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(false, false, true, 272_000),
 		pricing: pricing(1.25, 10.00, 1.25, 0.125),
 	},
 	ReferenceModelEntry {

@@ -163,7 +163,7 @@ fn test_openai_gpt5_family() {
 		get_reference_capabilities("gpt-5.4").unwrap().max_input_tokens,
 		1_050_000
 	);
-	assert_eq!(get_reference_capabilities("gpt-5").unwrap().max_input_tokens, 400_000);
+	assert_eq!(get_reference_capabilities("gpt-5").unwrap().max_input_tokens, 272_000);
 	assert_eq!(
 		get_reference_capabilities("gpt-5.3-instant").unwrap().max_input_tokens,
 		128_000

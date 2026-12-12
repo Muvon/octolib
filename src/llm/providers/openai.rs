@@ -740,46 +740,57 @@ impl AiProvider for OpenAiProvider {
 	}
 
 	fn get_max_input_tokens(&self, model: &str) -> usize {
-		// OpenAI model context window limits (case-insensitive)
-		// These are the actual context windows - API handles output limits
+		// Limits from https://developers.openai.com/api/docs/models/<model>, verified
+		// Dec 12, 2026. Where a page lists "Maximum input tokens" that is the limit,
+		// because the context window also holds the 128K output reserve; where it lists
+		// only a context window, the window is the limit.
 		let normalized = normalize_model_name(model);
 
-		// GPT-6 family: 1.05M context window.
-		if normalized.starts_with("gpt-6") {
-			return 1_050_000;
+		// GPT-5.6 Cyber and its daybreak-red alias: 400K window, 272K input.
+		if normalized.starts_with("gpt-5.6-cyber") || normalized.starts_with("gpt-daybreak-red") {
+			return 272_000;
 		}
-		// GPT-5.6 Cyber is a separately provisioned 400K-context model.
-		if normalized.starts_with("gpt-5.6-cyber") {
-			return 400_000;
+		// GPT-6 family, the rest of GPT-5.6 and the daybreak-blue alias (gpt-5.6-sol):
+		// 1.05M window, 922K input.
+		if normalized.starts_with("gpt-6")
+			|| normalized.starts_with("gpt-5.6")
+			|| normalized.starts_with("gpt-daybreak-blue")
+		{
+			return 922_000;
 		}
-		// General GPT-5.6 family: 1.05M context window.
-		if normalized.starts_with("gpt-5.6") {
-			return 1_050_000;
+		// GPT-5.x chat-latest snapshots: 128K window.
+		if normalized.starts_with("gpt-5") && normalized.contains("chat-latest") {
+			return 128_000;
 		}
-		// GPT-5.5 family: 1.05M context window.
-		if normalized.starts_with("gpt-5.5") {
-			return 1_050_000;
-		}
-		// GPT-5.4 and GPT-5.4 Pro: 1.05M context window; mini/nano stay at 400K.
-		if normalized.starts_with("gpt-5.4")
-			&& !normalized.starts_with("gpt-5.4-mini")
-			&& !normalized.starts_with("gpt-5.4-nano")
+		// GPT-5.5 and GPT-5.4 (including Pro): 1.05M window, no separate input limit.
+		if normalized.starts_with("gpt-5.5")
+			|| (normalized.starts_with("gpt-5.4")
+				&& !normalized.starts_with("gpt-5.4-mini")
+				&& !normalized.starts_with("gpt-5.4-nano"))
 		{
 			return 1_050_000;
 		}
-		// GPT-5 family: 400K context window
+		// 400K window, 272K input. Base gpt-5 includes its dated snapshots.
+		let is_base_gpt_5 = normalized == "gpt-5" || normalized.starts_with("gpt-5-20");
+		if is_base_gpt_5
+			|| normalized.starts_with("chat-latest")
+			|| [
+				"gpt-5.4-mini",
+				"gpt-5.4-nano",
+				"gpt-5.3-codex",
+				"gpt-5.2-codex",
+				"gpt-5-codex",
+				"gpt-5-mini",
+				"gpt-5-nano",
+			]
+			.iter()
+			.any(|prefix| normalized.starts_with(prefix))
+		{
+			return 272_000;
+		}
+		// Rest of GPT-5 (5.1, 5.2, the Pro models, 5.1 Codex): 400K window, no separate
+		// input limit.
 		if normalized.starts_with("gpt-5") {
-			return 400_000;
-		}
-		// Daybreak aliases follow their targets: blue = gpt-5.6-sol, red = gpt-5.6-cyber.
-		if normalized.starts_with("gpt-daybreak-blue") {
-			return 1_050_000;
-		}
-		if normalized.starts_with("gpt-daybreak-red") {
-			return 400_000;
-		}
-		// chat-latest: 400K context window
-		if normalized.starts_with("chat-latest") {
 			return 400_000;
 		}
 		// GPT-Realtime-2 family (2, 2.1, 2.1-mini): 128K context window
@@ -793,6 +804,13 @@ impl AiProvider for OpenAiProvider {
 		// GPT Audio: 128K context window
 		if normalized.starts_with("gpt-audio") {
 			return 128_000;
+		}
+		// GPT-4o realtime previews: 16K (mini) and 32K context windows
+		if normalized.starts_with("gpt-4o-mini-realtime-preview") {
+			return 16_000;
+		}
+		if normalized.starts_with("gpt-4o-realtime-preview") {
+			return 32_000;
 		}
 		// GPT-4o models: 128K context window
 		if normalized.starts_with("gpt-4o") {

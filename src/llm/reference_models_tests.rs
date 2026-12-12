@@ -430,7 +430,7 @@ fn october_2026_additions_resolve_with_documented_capabilities_and_pricing() {
 	for (model, capabilities, pricing) in [
 		(
 			"openai/gpt-6.1-terra",
-			caps(true, false, true, 1_050_000),
+			caps(true, false, true, 922_000),
 			pricing(1.00, 5.00, 1.25, 0.05),
 		),
 		(
@@ -456,17 +456,17 @@ fn gpt_6_2_models_resolve_with_documented_capabilities_and_pricing() {
 	for (model, capabilities, pricing) in [
 		(
 			"openai/gpt-6.3-astra",
-			caps(true, false, true, 1_050_000),
+			caps(true, false, true, 922_000),
 			pricing(8.00, 40.00, 10.00, 0.40),
 		),
 		(
 			"openai/gpt-6.2-astra",
-			caps(true, false, true, 1_050_000),
+			caps(true, false, true, 922_000),
 			pricing(8.00, 40.00, 10.00, 0.40),
 		),
 		(
 			"openai/gpt-6.2-sol",
-			caps(true, false, true, 1_050_000),
+			caps(true, false, true, 922_000),
 			pricing(2.00, 10.00, 2.50, 0.10),
 		),
 	] {
@@ -1022,7 +1022,7 @@ fn gpt_5_6_sol_reference_uses_standard_rates() {
 /// catalog models. Variants must beat the base rows they extend.
 #[test]
 fn december_5_2026_additions_resolve_with_documented_capabilities_and_pricing() {
-	let gpt = caps(true, false, true, 1_050_000);
+	let gpt = caps(true, false, true, 922_000);
 	for (model, pattern, capabilities, pricing) in [
 		(
 			"openai/gpt-6-cyber",
@@ -1172,10 +1172,10 @@ fn openai_chat_latest_reference_matches_native_and_host_alias() {
 		assert!(capabilities.vision, "{model}");
 		assert!(!capabilities.video, "{model}");
 		assert!(capabilities.structured_output, "{model}");
-		assert_eq!(capabilities.max_input_tokens, 400_000, "{model}");
+		assert_eq!(capabilities.max_input_tokens, 272_000, "{model}");
 		assert!(proxy.supports_vision(model), "{model}");
 		assert!(proxy.supports_structured_output(model), "{model}");
-		assert_eq!(proxy.get_max_input_tokens(model), 400_000, "{model}");
+		assert_eq!(proxy.get_max_input_tokens(model), 272_000, "{model}");
 		let expected = native.get_model_pricing("chat-latest").unwrap();
 		assert_same_pricing(
 			crate::llm::reference_pricing::get_reference_pricing(model).unwrap(),

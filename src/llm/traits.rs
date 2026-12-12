@@ -197,8 +197,8 @@ pub trait AiProvider: Send + Sync {
 	fn cache_lifetime(&self, _model: &str, _use_long_cache: bool) -> Option<Duration> {
 		None
 	}
-	/// Get maximum input tokens for a model (actual context window size)
-	/// This is what we can send to the API - the provider handles output limits internally
+	/// Maximum input tokens the API accepts for a model: the provider's published input
+	/// limit, or the context window when the provider publishes no separate input limit.
 	fn get_max_input_tokens(&self, model: &str) -> usize {
 		crate::llm::reference_models::get_reference_capabilities(model)
 			.map(|c| c.max_input_tokens)

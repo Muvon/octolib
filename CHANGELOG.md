@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.60.1] - 2026-12-12
+
+GPT-6.3-Astra pricing is now supported; published model input-token limits are corrected, and terminal labels match case-insensitively.
+
+### ✨ New Features & Enhancements
+
+- **llm**: support gpt-6.3-astra pricing `f4fbd4d5`
+
+### 🐛 Bug Fixes & Stability
+
+- **llm**: correct published model input-token limits `45293cf3`
+- **terminal**: match labels case-insensitively `588113b0`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.60.0] - 2026-12-11
 
 Anthropic now supports asynchronous tool calls.

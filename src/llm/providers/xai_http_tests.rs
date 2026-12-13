@@ -315,3 +315,52 @@ fn the_api_key_comes_from_the_environment_and_its_absence_is_named() {
 	let _env = EnvGuard::new().set(XAI_API_KEY_ENV, "env-key");
 	assert_eq!(provider.get_api_key().unwrap(), "env-key");
 }
+
+#[tokio::test]
+#[serial_test::serial]
+async fn incomplete_responses_report_why_they_were_cut_off() {
+	for (reason, expected) in [("max_output_tokens", "length"), ("content_filter", "content_filter")] {
+		let body = json!({
+			"id": "resp_cut",
+			"status": "incomplete",
+			"incomplete_details": {"reason": reason},
+			"output": [{"type": "message", "content": [{"type": "output_text", "text": "partial"}]}],
+			"usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+		});
+		let mock = MockHttp::start(vec![(200, body.to_string())]);
+		let _env = EnvGuard::new().set("XAI_API_URL", mock.url.clone());
+
+		let params =
+			ChatCompletionParams::new(&[Message::user("hello")], "grok-4.5", 5).with_api_key("mock-key".to_owned());
+		let response = XaiProvider::new()
+			.chat_completion(params)
+			.await
+			.expect("mock completion");
+
+		assert_eq!(response.finish_reason.as_deref(), Some(expected));
+		assert_eq!(response.content, "partial");
+	}
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_failed_response_is_an_error() {
+	let body = json!({
+		"id": "resp_failed",
+		"status": "failed",
+		"error": {"code": "server_error", "message": "model crashed"},
+		"output": [],
+		"usage": null
+	});
+	let mock = MockHttp::start(vec![(200, body.to_string())]);
+	let _env = EnvGuard::new().set("XAI_API_URL", mock.url.clone());
+
+	let params =
+		ChatCompletionParams::new(&[Message::user("hello")], "grok-4.5", 5).with_api_key("mock-key".to_owned());
+	let error = XaiProvider::new()
+		.chat_completion(params)
+		.await
+		.expect_err("failed response");
+
+	assert!(error.to_string().contains("model crashed"), "{error}");
+}

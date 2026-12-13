@@ -660,6 +660,43 @@ fn specific_patterns_win_over_the_broader_rows_they_extend() {
 	}
 }
 
+#[test]
+fn muse_spark_free_contributor_routes_resolve_to_zero_not_paid_rates() {
+	for (model, pattern) in [
+		("muse-spark-1.3-contributor-free", "muse-spark-1-3-contributor-free"),
+		("muse-spark-1-3-contributor-free", "muse-spark-1-3-contributor-free"),
+		("muse-spark-1.2-contributor-free", "muse-spark-1-2-contributor-free"),
+		("muse-spark-1-2-contributor-free", "muse-spark-1-2-contributor-free"),
+	] {
+		let props = get_reference_model_properties(model).expect("free contributor reference entry");
+		assert_eq!(props.pricing_pattern, Some(pattern), "{model}");
+		assert_eq!(props.capability_pattern, Some(pattern), "{model}");
+		let pricing = props.pricing.expect("zero pricing");
+		assert_eq!(pricing.input_price_per_1m, 0.0, "{model}");
+		assert_eq!(pricing.output_price_per_1m, 0.0, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, 0.0, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, 0.0, "{model}");
+	}
+
+	for model in [
+		"muse-spark-1.3-contributor",
+		"meta/muse-spark-1.3-contributor",
+		"muse-spark-1.2-contributor",
+	] {
+		let pricing = get_reference_pricing(model).expect("paid contributor pricing");
+		assert_eq!(pricing.input_price_per_1m, 0.10, "{model}");
+		assert_eq!(pricing.output_price_per_1m, 0.20, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, 0.10, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, 0.002, "{model}");
+	}
+
+	let standard = get_reference_pricing("muse-spark-1.3").expect("standard pricing");
+	assert_eq!(standard.input_price_per_1m, 1.25);
+	assert_eq!(standard.output_price_per_1m, 4.25);
+	assert_eq!(standard.cache_write_price_per_1m, 1.25);
+	assert_eq!(standard.cache_read_price_per_1m, 0.15);
+}
+
 /// qwen4-max carries the Model Studio international list price.
 #[test]
 fn qwen4_max_resolves_to_its_list_price_row() {

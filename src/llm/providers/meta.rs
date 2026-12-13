@@ -73,8 +73,28 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("muse-ember-1.1", 0.07, 0.35, 0.07, 0.002),
 	// Base tier, prompts up to 200K tokens; see MUSE_EMBER_LONG_CONTEXT_*.
 	("muse-ember-1.0", 0.10, 0.50, 0.10, 0.004),
-	// Contributor tier (1.3 / 1.2): $0.10 in / $0.20 out / $0.002 cached
+	// Free OpenCode Contributor route: deprecated as of 2026-10-17; removed
+	// from OpenCode Zen on/around 2026-10-16/17. Source: models.dev
+	// status: deprecated; anomalyco/opencode#56301 merged 2026-10-17. These ids
+	// are no longer served by the OpenCode free catalogs.
+	("muse-spark-1.3-contributor-free", 0.0, 0.0, 0.0, 0.0),
+	// Deprecated as of 2026-10-17; OpenCode free route removed on/around
+	// 2026-10-16/17 (models.dev status: deprecated; anomalyco/opencode#56301,
+	// merged 2026-10-17); absent from the OpenCode free catalogs.
+	("muse-spark-1-3-contributor-free", 0.0, 0.0, 0.0, 0.0),
+	// Deprecated as of 2026-10-17; OpenCode free route removed on/around
+	// 2026-10-16/17 (models.dev status: deprecated; anomalyco/opencode#56301,
+	// merged 2026-10-17); absent from the OpenCode free catalogs.
+	("muse-spark-1.2-contributor-free", 0.0, 0.0, 0.0, 0.0),
+	// Deprecated as of 2026-10-17; OpenCode free route removed on/around
+	// 2026-10-16/17 (models.dev status: deprecated; anomalyco/opencode#56301,
+	// merged 2026-10-17); absent from the OpenCode free catalogs.
+	("muse-spark-1-2-contributor-free", 0.0, 0.0, 0.0, 0.0),
+	// PAID Contributor tier (1.3): NOT deprecated; no announced sunset date.
+	// Source: https://dev.meta.ai/docs/muse-spark.md (verified 2026-12-13).
 	("muse-spark-1.3-contributor", 0.10, 0.20, 0.10, 0.002),
+	// PAID Contributor tier (1.2): NOT deprecated; no announced sunset date.
+	// Source: https://dev.meta.ai/docs/muse-spark.md (verified 2026-12-13).
 	("muse-spark-1.2-contributor", 0.10, 0.20, 0.10, 0.002),
 	// Standard tier (1.1 / 1.2 / 1.3 share the same rates)
 	("muse-spark-1.3", 1.25, 4.25, 1.25, 0.15),

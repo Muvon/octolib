@@ -115,12 +115,33 @@ fn test_muse_ember_pricing_and_long_context_tier() {
 #[test]
 fn test_pricing_contributor_tier_wins_over_base_pattern() {
 	let provider = MetaProvider::new();
-	for model in ["muse-spark-1.3-contributor", "muse-spark-1.2-contributor"] {
+	for model in [
+		"muse-spark-1.3-contributor",
+		"meta/muse-spark-1.3-contributor",
+		"muse-spark-1.2-contributor",
+	] {
 		let p = provider.get_model_pricing(model).unwrap();
 		assert_eq!(p.input_price_per_1m, 0.10);
 		assert_eq!(p.output_price_per_1m, 0.20);
 		assert_eq!(p.cache_write_price_per_1m, 0.10);
 		assert_eq!(p.cache_read_price_per_1m, 0.002);
+	}
+}
+
+#[test]
+fn test_pricing_deprecated_free_contributor_routes_win_over_paid_pattern() {
+	let provider = MetaProvider::new();
+	for model in [
+		"muse-spark-1.3-contributor-free",
+		"muse-spark-1-3-contributor-free",
+		"muse-spark-1.2-contributor-free",
+		"muse-spark-1-2-contributor-free",
+	] {
+		let p = provider.get_model_pricing(model).unwrap();
+		assert_eq!(p.input_price_per_1m, 0.0, "{model}");
+		assert_eq!(p.output_price_per_1m, 0.0, "{model}");
+		assert_eq!(p.cache_write_price_per_1m, 0.0, "{model}");
+		assert_eq!(p.cache_read_price_per_1m, 0.0, "{model}");
 	}
 }
 

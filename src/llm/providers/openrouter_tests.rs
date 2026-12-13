@@ -230,6 +230,25 @@ fn october_2026_models_are_priced_on_the_aggregator_route() {
 }
 
 #[test]
+fn muse_spark_free_contributor_routes_are_zero_priced_on_the_aggregator() {
+	let provider = OpenRouterProvider::new();
+	for model in [
+		"meta/muse-spark-1.3-contributor-free",
+		"meta/muse-spark-1-3-contributor-free",
+		"meta/muse-spark-1.2-contributor-free",
+		"meta/muse-spark-1-2-contributor-free",
+	] {
+		let pricing = provider
+			.get_model_pricing(model)
+			.unwrap_or_else(|| panic!("{model} must be priced"));
+		assert_eq!(pricing.input_price_per_1m, 0.0, "{model}");
+		assert_eq!(pricing.output_price_per_1m, 0.0, "{model}");
+		assert_eq!(pricing.cache_write_price_per_1m, 0.0, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, 0.0, "{model}");
+	}
+}
+
+#[test]
 fn gpt_6_2_models_are_priced_on_the_aggregator_route() {
 	let provider = OpenRouterProvider::new();
 	for (model, input, output, cache_write, cache_read) in [

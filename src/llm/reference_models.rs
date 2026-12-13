@@ -791,13 +791,35 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(0.05, 0.20, 0.05, 0.03),
 	},
 	ReferenceModelEntry {
+		// Free OpenCode Contributor route: deprecated as of 2026-10-17; removed
+		// from OpenCode Zen on/around 2026-10-16/17. Source: models.dev
+		// status: deprecated; anomalyco/opencode#56301 merged 2026-10-17. These ids
+		// are no longer served by the OpenCode free catalogs.
+		pattern: "muse-spark-1-3-contributor-free",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(0.0, 0.0, 0.0, 0.0),
+	},
+	ReferenceModelEntry {
+		// Free OpenCode Contributor route: deprecated as of 2026-10-17; removed
+		// from OpenCode Zen on/around 2026-10-16/17. Source: models.dev
+		// status: deprecated; anomalyco/opencode#56301 merged 2026-10-17. These ids
+		// are no longer served by the OpenCode free catalogs.
+		pattern: "muse-spark-1-2-contributor-free",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(0.0, 0.0, 0.0, 0.0),
+	},
+	ReferenceModelEntry {
 		// Contributor tiers trade training rights for a much lower rate, so
 		// they must precede their base versions in this substring-matched table.
+		// PAID Contributor tier: NOT deprecated and no announced sunset date.
+		// Source: https://dev.meta.ai/docs/muse-spark.md (verified 2026-12-13).
 		pattern: "muse-spark-1.3-contributor",
 		capabilities: caps(true, true, true, 1_048_576),
 		pricing: pricing(0.10, 0.20, 0.10, 0.002),
 	},
 	ReferenceModelEntry {
+		// PAID Contributor tier: NOT deprecated and no announced sunset date.
+		// Source: https://dev.meta.ai/docs/muse-spark.md (verified 2026-12-13).
 		pattern: "muse-spark-1.2-contributor",
 		capabilities: caps(true, true, true, 1_048_576),
 		pricing: pricing(0.10, 0.20, 0.10, 0.002),

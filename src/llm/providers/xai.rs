@@ -588,6 +588,18 @@ async fn execute_request(
 	}
 
 	let mut response_json: Value = shared::parse_response(&response.body, params.api_key.as_ref())?;
+	// A failed response arrives over HTTP 200 and may carry no usage.
+	if response_json["status"] == "failed" {
+		let error = anyhow::anyhow!("xAI response failed: {}", response_json["error"]);
+		return Err(shared::redact_error(error, params.api_key.as_ref()));
+	}
+	// Responses has no finish_reason; a cut-off response says why here instead.
+	let finish_reason = response_json["incomplete_details"]["reason"]
+		.as_str()
+		.map(|reason| match reason {
+			"max_output_tokens" => "length".to_string(),
+			_ => reason.to_string(),
+		});
 	let output = response_json
 		.get("output")
 		.and_then(Value::as_array)
@@ -622,7 +634,7 @@ async fn execute_request(
 		thinking,
 		exchange,
 		tool_calls: (!calls.is_empty()).then_some(calls),
-		finish_reason: None,
+		finish_reason,
 		structured_output,
 		id,
 	})

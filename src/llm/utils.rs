@@ -184,10 +184,12 @@ fn inject_additional_properties(mut schema: serde_json::Value) -> serde_json::Va
 		obj.insert("additionalProperties".to_string(), serde_json::Value::Bool(false));
 	}
 
-	// Recurse into properties
-	if let Some(properties) = obj.get_mut("properties").and_then(|p| p.as_object_mut()) {
-		for child in properties.values_mut() {
-			*child = inject_additional_properties(child.take());
+	// Recurse into properties, $defs, and definitions
+	for keyword in ["properties", "$defs", "definitions"] {
+		if let Some(children) = obj.get_mut(keyword).and_then(|c| c.as_object_mut()) {
+			for child in children.values_mut() {
+				*child = inject_additional_properties(child.take());
+			}
 		}
 	}
 

@@ -161,6 +161,59 @@ fn test_normalize_strict_schema_noop_when_not_strict() {
 }
 
 #[test]
+fn test_normalize_strict_schema_recurses_into_defs_and_definitions() {
+	// schemars emits `$defs` (draft 2020-12) or `definitions` (draft-07) for nested structs.
+	let schema = serde_json::json!({
+		"type": "object",
+		"properties": {
+			"author": {"$ref": "#/$defs/Author"},
+			"meta": {"$ref": "#/definitions/Metadata"}
+		},
+		"$defs": {
+			"Author": {
+				"type": "object",
+				"properties": {
+					"name": {"type": "string"},
+					"address": {
+						"type": "object",
+						"properties": {"city": {"type": "string"}}
+					}
+				}
+			},
+			"FreeForm": {
+				"type": "object",
+				"additionalProperties": true
+			}
+		},
+		"definitions": {
+			"Metadata": {
+				"type": "object",
+				"properties": {"version": {"type": "integer"}}
+			}
+		}
+	});
+
+	let normalized = normalize_strict_schema(&schema, crate::llm::types::ResponseMode::Strict);
+	assert_eq!(normalized["additionalProperties"], serde_json::json!(false));
+	assert_eq!(
+		normalized["$defs"]["Author"]["additionalProperties"],
+		serde_json::json!(false)
+	);
+	assert_eq!(
+		normalized["$defs"]["Author"]["properties"]["address"]["additionalProperties"],
+		serde_json::json!(false)
+	);
+	assert_eq!(
+		normalized["$defs"]["FreeForm"]["additionalProperties"],
+		serde_json::json!(true)
+	);
+	assert_eq!(
+		normalized["definitions"]["Metadata"]["additionalProperties"],
+		serde_json::json!(false)
+	);
+}
+
+#[test]
 fn test_normalize_tool_schema_collapses_nullable_types() {
 	// Shape schemars emits for Option<f32> / Option<Vec<String>> /
 	// Option<enum> — what octobrain advertises for `memorize`.

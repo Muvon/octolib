@@ -49,6 +49,7 @@ fn test_supports_model() {
 	assert!(provider.supports_model("qwen-3.8-27b"));
 	assert!(provider.supports_model("QWEN-3.8-27B"));
 	assert!(!provider.supports_model(""));
+	assert!(provider.supports_model("inkling-2-small"));
 	assert!(!provider.supports_model("random-model"));
 	// Retired from the Cerebras catalogue (Sep 2026 docs).
 	assert!(!provider.supports_model("llama-3.1-8b"));
@@ -66,6 +67,10 @@ fn test_default_capabilities() {
 	assert!(!provider.supports_video("qwen-3.8-27b"));
 	assert!(provider.supports_structured_output("any-model"));
 	assert_eq!(provider.get_max_input_tokens("gpt-oss-120b"), 131_072);
+	assert!(provider.supports_vision("inkling-2-small"));
+	assert_eq!(provider.get_max_input_tokens("inkling-2-small"), 262_144);
+	assert!(provider.enforces_response_schema("gpt-oss-120b"));
+	assert!(!provider.enforces_response_schema("inkling-2-small"));
 	// Served at 128K on paid tiers, below the 262K native context.
 	assert_eq!(provider.get_max_input_tokens("qwen-3.8-27b"), 131_072);
 }
@@ -79,5 +84,8 @@ fn test_pricing_support_partial() {
 		.expect("qwen-3.8-27b must resolve to pricing");
 	assert_eq!(pricing.input_price_per_1m, 0.99);
 	assert_eq!(pricing.output_price_per_1m, 1.49);
+	let inkling = provider.get_model_pricing("inkling-2-small").unwrap();
+	assert_eq!(inkling.input_price_per_1m, 0.19);
+	assert_eq!(inkling.output_price_per_1m, 1.50);
 	assert!(crate::llm::utils::is_model_in_pricing_table("QWEN-3.8-27B", PRICING));
 }

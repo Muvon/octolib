@@ -66,6 +66,48 @@ fn test_cost_calculation() {
 }
 
 #[test]
+fn m4_highspeed_bills_twice_the_m4_rate() {
+	let provider = MinimaxProvider::new();
+	let pricing = provider.get_model_pricing("MiniMax-M4-Highspeed").unwrap();
+	assert_eq!(pricing.input_price_per_1m, 1.60);
+	assert_eq!(pricing.output_price_per_1m, 6.20);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.10);
+	assert_eq!(
+		provider.get_model_pricing("MiniMax-M4").unwrap().input_price_per_1m,
+		0.80
+	);
+	assert_eq!(provider.get_max_input_tokens("MiniMax-M4-Highspeed"), 1_000_000);
+	assert!(provider.supports_video("MiniMax-M4-Highspeed"));
+	assert_eq!(effort_value("MiniMax-M4-Highspeed", ReasoningEffort::Max), Some("max"));
+}
+
+#[test]
+fn deepseek_flash_bills_a_deepseek_tier_and_takes_its_thinking_fields() {
+	let provider = MinimaxProvider::new();
+	assert!(provider.supports_model("DeepSeek-Flash"));
+	assert!(!provider.supports_model("deepseek-v4-pro"));
+	assert!(provider.supports_vision("DeepSeek-Flash"));
+	assert!(!provider.supports_video("DeepSeek-Flash"));
+	assert!(!provider.enforces_response_schema("DeepSeek-Flash"));
+	assert_eq!(provider.get_max_input_tokens("DeepSeek-Flash"), 1_000_000);
+
+	// Which tier applies depends on the clock; both keep these ratios.
+	let pricing = provider.get_model_pricing("DeepSeek-Flash").unwrap();
+	assert!([0.15, 0.30].contains(&pricing.input_price_per_1m));
+	assert!((pricing.output_price_per_1m - pricing.input_price_per_1m * 4.0).abs() < 1e-9);
+	assert!((pricing.cache_read_price_per_1m - pricing.input_price_per_1m * 0.02).abs() < 1e-9);
+
+	let mut messages = serde_json::json!({});
+	configure_thinking("DeepSeek-Flash", Some(ReasoningEffort::None), &mut messages);
+	assert_eq!(messages, serde_json::json!({ "thinking": { "type": "disabled" } }));
+	for (effort, want) in [(ReasoningEffort::None, "none"), (ReasoningEffort::Max, "max")] {
+		let mut chat = serde_json::json!({});
+		openai_thinking("DeepSeek-Flash", Some(effort), &mut chat);
+		assert_eq!(chat, serde_json::json!({ "reasoning_effort": want }));
+	}
+}
+
+#[test]
 fn test_m3_long_context_tier_boundary() {
 	// Exactly 512k input tokens stays on the ≤512k rate
 	let at_limit = calculate_minimax_cost("MiniMax-M3", 512_000, 0, 0, 0).unwrap();

@@ -267,7 +267,7 @@ fn on_demand_only_models_have_no_fireworks_rate() {
 }
 
 /// Mode and US routes from https://docs.fireworks.ai/serverless/pricing.md
-/// (Dec 9, 2026): each has its own row, so none may fall through to the base
+/// (Dec 15, 2026): each has its own row, so none may fall through to the base
 /// model it shares a prefix with.
 #[test]
 fn mode_and_us_routes_use_their_own_rates() {
@@ -303,6 +303,66 @@ fn mode_and_us_routes_use_their_own_rates() {
 		("accounts/fireworks/routers/glm-5p3-flex", 0.70, 2.20, 0.13),
 		("accounts/fireworks/routers/glm-5p3-flash-flex", 0.075, 0.25, 0.015),
 		("accounts/fireworks/models/glm-5p3-spot", 0.70, 2.20, 0.13),
+		("accounts/fireworks/models/deepseek-v4p1-flash-1214", 0.15, 0.60, 0.003),
+		(
+			"accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast",
+			0.375,
+			1.50,
+			0.0075,
+		),
+		(
+			"accounts/fireworks/routers/deepseek-v4p1-flash-us-spot",
+			0.225,
+			0.90,
+			0.0045,
+		),
+		(
+			"accounts/fireworks/routers/deepseek-v4p1-flash-1017-us-spot",
+			0.225,
+			0.90,
+			0.0045,
+		),
+		(
+			"accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex-spot",
+			0.075,
+			0.30,
+			0.0015,
+		),
+		("accounts/fireworks/routers/kimi-k3p1-pro-us-spot", 1.25, 6.25, 0.125),
+		("accounts/fireworks/routers/kimi-k3p1-pro-spot", 1.00, 5.00, 0.10),
+		("accounts/fireworks/routers/kimi-k3-us-spot", 2.25, 11.25, 0.225),
+		(
+			"accounts/fireworks/routers/glm-5p3-flash-us-spot",
+			0.1125,
+			0.375,
+			0.0225,
+		),
+		(
+			"accounts/fireworks/routers/glm-5p3-flash-flex-spot",
+			0.0375,
+			0.125,
+			0.0075,
+		),
+		("accounts/fireworks/routers/glm-5p3-flash-spot", 0.075, 0.25, 0.015),
+		("accounts/fireworks/routers/glm-5p3-us-spot", 1.05, 3.30, 0.195),
+		("accounts/fireworks/routers/glm-5p3-flex-spot", 0.35, 1.10, 0.065),
+		(
+			"accounts/fireworks/routers/nemotron-lightning-3p5-30b-a3b-spot",
+			0.025,
+			0.10,
+			0.005,
+		),
+		(
+			"accounts/fireworks/routers/nemotron-3-ultra-nvfp4-spot",
+			0.30,
+			1.20,
+			0.06,
+		),
+		("accounts/fireworks/routers/muse-spark-open-spot", 0.625, 2.125, 0.075),
+		("accounts/fireworks/routers/ember-1-spot", 1.50, 7.50, 0.15),
+		("accounts/fireworks/routers/hy4-flash-spot", 0.035, 0.1405, 0.0015),
+		("accounts/fireworks/routers/inkling-2-mini-spot", 0.075, 0.25, 0.0075),
+		("accounts/fireworks/routers/qwen4-max-spot", 0.75, 2.25, 0.0375),
 	] {
 		let pricing = fireworks_model_pricing(model).unwrap();
 		assert_eq!(pricing.input_price_per_1m, input, "{model}");

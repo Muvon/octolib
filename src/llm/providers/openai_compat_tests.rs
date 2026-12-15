@@ -808,6 +808,11 @@ fn test_google_studio_hydrogen_reasoning_effort_reaches_xhigh() {
 #[test]
 fn test_qwen_3_8_no_reasoning_sends_none_on_cerebras_and_groq() {
 	assert_effort_ladder("cerebras", "qwen-3.8-27b", &[(Effort::None, "none")]);
+	assert_effort_ladder(
+		"cerebras",
+		"inkling-2-small",
+		&[(Effort::None, "none"), (Effort::Max, "max")],
+	);
 	assert_effort_ladder("groq", "qwen/qwen3.8-27b", &[(Effort::None, "none")]);
 	assert_eq!(
 		effort_body("cerebras", "gpt-oss-120b", Effort::None),

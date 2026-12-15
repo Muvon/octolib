@@ -187,6 +187,17 @@ fn december_listed_models_resolve_their_own_rows() {
 	assert_eq!(snapshot.input_price_per_1m, 0.225);
 	assert_eq!(snapshot.output_price_per_1m, 0.90);
 
+	// /v1/models, 2026-12-15
+	let flash_1214 = provider
+		.get_model_pricing("deepseek-ai/DeepSeek-V4.1-Flash-1214")
+		.unwrap();
+	assert_eq!(flash_1214.input_price_per_1m, 0.10);
+	assert_eq!(flash_1214.output_price_per_1m, 0.60);
+	assert_eq!(
+		provider.get_max_input_tokens("deepseek-ai/DeepSeek-V4.1-Flash-1214"),
+		262_144
+	);
+
 	let qwen4 = provider.get_model_pricing("Qwen/Qwen4-35B-A3B").unwrap();
 	assert_eq!(qwen4.input_price_per_1m, 0.06);
 	assert_eq!(qwen4.output_price_per_1m, 0.36);

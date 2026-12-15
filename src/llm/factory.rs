@@ -317,7 +317,10 @@ impl ProviderFactory {
 				"minimax",
 				Some(minimax::MINIMAX_API_KEY_ENV),
 				&[],
-				minimax::PRICING.iter().map(|row| row.0),
+				minimax::PRICING
+					.iter()
+					.map(|row| row.0)
+					.chain([minimax::DEEPSEEK_FLASH]),
 			),
 			ProviderSetupInfo::new(
 				"moonshot",

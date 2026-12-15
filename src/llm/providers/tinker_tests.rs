@@ -180,13 +180,13 @@ fn test_pricing_ordering() {
 		65_536
 	);
 
-	// Kimi K3.1 Pro (2026-12-05 models page)
+	// Kimi K3.1 Pro (2026-12-15 models page)
 	let kimi = provider
 		.get_model_pricing("moonshotai/Kimi-K3.1-Pro:peft:262144")
 		.unwrap();
-	assert_eq!(kimi.input_price_per_1m, 6.00);
-	assert_eq!(kimi.output_price_per_1m, 25.00);
-	assert_eq!(kimi.cache_read_price_per_1m, 1.20);
+	assert_eq!(kimi.input_price_per_1m, 4.00);
+	assert_eq!(kimi.output_price_per_1m, 15.00);
+	assert_eq!(kimi.cache_read_price_per_1m, 0.80);
 
 	// Retired from the models page
 	assert!(provider.get_model_pricing("deepseek-ai/DeepSeek-V3.1").is_none());
@@ -238,15 +238,36 @@ fn test_october_2026_checkpoints_use_the_published_rates() {
 			0.114,
 			262_144,
 		),
-		("zai-org/GLM-5.3-Flash:peft:262144", 0.84, 2.11, 0.168, 262_144),
-		("deepseek-ai/DeepSeek-V4.1-Flash:peft:262144", 0.60, 3.60, 0.12, 262_144),
+		("zai-org/GLM-5.3-Flash:peft:262144", 0.60, 1.40, 0.12, 262_144),
+		// https://tinker-docs.thinkingmachines.ai/tinker/models/ (2026-12-15)
+		("moonshotai/Kimi-K3.1-Pro:peft:262144", 4.00, 15.00, 0.80, 262_144),
+		("Qwen/Qwen4-35B-A3B", 0.12, 0.96, 0.012, 65_536),
+		("Qwen/Qwen4-35B-A3B:peft:262144", 0.12, 0.96, 0.012, 262_144),
+		("Qwen/Qwen3.8-27B", 0.50, 3.50, 0.10, 65_536),
+		("Qwen/Qwen3.5-4B", 0.10, 0.50, 0.02, 65_536),
+		("thinkingmachines/Inkling-2-Mini-Base", 0.15, 0.50, 0.015, 524_288),
+		(
+			"thinkingmachines/Inkling-2-Mini-Base:peft:262144",
+			0.15,
+			0.50,
+			0.015,
+			524_288,
+		),
 		(
 			"deepseek-ai/DeepSeek-V4.1-Flash-1017:peft:262144",
-			0.60,
-			3.60,
-			0.12,
+			0.35,
+			1.40,
+			0.035,
 			262_144,
 		),
+		(
+			"deepseek-ai/DeepSeek-V4.1-Flash-1214:peft:262144",
+			0.35,
+			1.40,
+			0.035,
+			262_144,
+		),
+		("deepseek-ai/DeepSeek-V4.1-Flash:peft:262144", 0.60, 3.60, 0.12, 262_144),
 	] {
 		let pricing = provider
 			.get_model_pricing(model)

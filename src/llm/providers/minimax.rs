@@ -22,6 +22,7 @@
 //! for any URL and, with no URL, selects that protocol's default endpoint.
 
 use super::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images, MessagesUsage};
+use super::deepseek;
 use super::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
 use super::shared::{self, CacheMarker};
 use crate::llm::traits::AiProvider;
@@ -36,6 +37,9 @@ use std::env;
 /// Source: https://platform.minimax.io/docs/guides/pricing-paygo (verified Sep 22, 2026)
 /// Format: (model, input, output, cache_write, cache_read)
 pub(crate) const PRICING: &[PricingTuple] = &[
+	// M4 Highspeed (pricing-paygo, 2026-12-15): twice the M4 rates. The API answered
+	// "unknown model" to a pay-as-you-go key that day. Must precede MiniMax-M4.
+	("MiniMax-M4-Highspeed", 1.60, 6.20, 0.0, 0.10),
 	// https://platform.minimax.io/docs/pricing/overview (2026-12-04): flat rate, no cache-write charge.
 	("MiniMax-M4", 0.80, 3.10, 0.0, 0.05),
 	// MiniMax M3.1 Flash Preview: Token Plan / MiniMax Code only, no pay-as-you-go
@@ -55,6 +59,22 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	// https://platform.minimax.io/docs/faq/models.md (2026-12-05); rows removed.
 ];
 
+/// DeepSeek V4.1 Flash hosted by MiniMax. It bills DeepSeek's own peak and off-peak
+/// rates on DeepSeek's schedule (pricing-paygo, 2026-12-15), so it has no `PRICING` row.
+pub(crate) const DEEPSEEK_FLASH: &str = "DeepSeek-Flash";
+
+fn is_deepseek_flash(model: &str) -> bool {
+	model.eq_ignore_ascii_case(DEEPSEEK_FLASH)
+}
+
+/// The rates in force now, as (input, output, cache write, cache read).
+fn model_rates(model: &str) -> Option<(f64, f64, f64, f64)> {
+	if is_deepseek_flash(model) {
+		return get_model_pricing(model, deepseek::pricing_table_at(std::time::SystemTime::now()));
+	}
+	get_model_pricing(model, PRICING)
+}
+
 /// MiniMax M3: the permanent 50% discount applies only to ≤512k input tokens.
 /// Above 512k, the standard (2x) rate applies to input, output, and cache read.
 const M3_DISCOUNT_MAX_INPUT: u64 = 512_000;
@@ -65,7 +85,7 @@ fn is_m3_model(model: &str) -> bool {
 
 fn is_multimodal(model: &str) -> bool {
 	let model = normalize_model_name(model);
-	model == "minimax-m4" || model.contains("minimax-m3")
+	matches!(model.as_str(), "minimax-m4" | "minimax-m4-highspeed") || model.contains("minimax-m3")
 }
 
 /// M4 and M3.1-Flash (including Preview) take `output_config.effort` (defaults to
@@ -73,7 +93,7 @@ fn is_multimodal(model: &str) -> bool {
 fn effort_value(model: &str, effort: ReasoningEffort) -> Option<&'static str> {
 	if !matches!(
 		normalize_model_name(model).as_str(),
-		"minimax-m4" | "minimax-m3.1-flash" | "minimax-m3.1-flash-preview"
+		"minimax-m4" | "minimax-m4-highspeed" | "minimax-m3.1-flash" | "minimax-m3.1-flash-preview"
 	) {
 		return None;
 	}
@@ -99,11 +119,16 @@ fn thinking_value(model: &str, effort: ReasoningEffort) -> Option<serde_json::Va
 /// With no effort requested nothing is sent: the API thinks by default. M4 and M3.1
 /// Flash take `reasoning_effort` (`none` is a 400 there, so it runs at
 /// `low`); M3 takes `thinking: {"type": "disabled"}` to skip thinking and its
-/// `adaptive` default otherwise.
+/// `adaptive` default otherwise. DeepSeek-Flash takes `reasoning_effort`, with
+/// `none` turning thinking off (live, 2026-12-15).
 pub(crate) fn openai_thinking(model: &str, effort: Option<ReasoningEffort>, request: &mut Value) {
 	let Some(effort) = effort else {
 		return;
 	};
+	if is_deepseek_flash(model) {
+		request["reasoning_effort"] = serde_json::json!(deepseek::map_reasoning_effort(Some(effort)).unwrap_or("none"));
+		return;
+	}
 	if let Some(effort) = effort_value(model, effort) {
 		request["reasoning_effort"] = serde_json::json!(effort);
 	}
@@ -113,7 +138,12 @@ pub(crate) fn openai_thinking(model: &str, effort: Option<ReasoningEffort>, requ
 }
 
 /// Thinking knobs for a requested effort on the shared Messages layer.
+/// DeepSeek-Flash takes the fields DeepSeek's own endpoint does (live, 2026-12-15).
 fn configure_thinking(model: &str, effort: Option<ReasoningEffort>, request: &mut Value) {
+	if is_deepseek_flash(model) {
+		deepseek::configure_thinking(model, effort, request);
+		return;
+	}
 	let Some(effort) = effort else {
 		return;
 	};
@@ -150,8 +180,7 @@ struct CacheTokenUsage {
 /// - regular_input_tokens: charged at normal price
 /// - output_tokens: charged at normal price
 fn calculate_cost_with_cache(model: &str, usage: CacheTokenUsage) -> Option<f64> {
-	let (mut input_price, mut output_price, cache_write_price, mut cache_read_price) =
-		get_model_pricing(model, PRICING)?;
+	let (mut input_price, mut output_price, cache_write_price, mut cache_read_price) = model_rates(model)?;
 
 	// MiniMax M3: the 50% discount applies only to ≤512k input tokens.
 	// Above that, the standard (2x) rate applies to input, output, and cache read.
@@ -223,6 +252,9 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 	images: |model| {
 		if is_multimodal(model) {
 			Images::Base64AndUrl
+		} else if is_deepseek_flash(model) {
+			// Inline images read correctly (live, 2026-12-15); URL images are not probed.
+			Images::Base64
 		} else {
 			Images::None
 		}
@@ -290,7 +322,7 @@ impl AiProvider for MinimaxProvider {
 	}
 	fn supports_model(&self, model: &str) -> bool {
 		// MiniMax models - check against pricing table (strict)
-		is_model_in_pricing_table(model, PRICING)
+		is_deepseek_flash(model) || is_model_in_pricing_table(model, PRICING)
 	}
 
 	fn get_api_key(&self) -> Result<String> {
@@ -309,7 +341,7 @@ impl AiProvider for MinimaxProvider {
 	}
 
 	fn supports_vision(&self, model: &str) -> bool {
-		is_multimodal(model)
+		is_multimodal(model) || is_deepseek_flash(model)
 	}
 
 	fn supports_video(&self, model: &str) -> bool {
@@ -325,12 +357,14 @@ impl AiProvider for MinimaxProvider {
 
 	/// M4 returned the prompted array instead of the requested object on both default
 	/// endpoints (2026-12-04, two calls per endpoint for each of json_schema and json_object).
+	/// DeepSeek-Flash did the same on Chat Completions (2026-12-15, three json_schema and
+	/// two json_object calls).
 	fn supports_structured_output(&self, _model: &str) -> bool {
 		false // MiniMax uses Anthropic-compat endpoint which ignores response_format
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
-		let (input_price, output_price, cache_write_price, cache_read_price) = get_model_pricing(model, PRICING)?;
+		let (input_price, output_price, cache_write_price, cache_read_price) = model_rates(model)?;
 
 		Some(crate::llm::types::ModelPricing::new(
 			input_price,
@@ -343,7 +377,7 @@ impl AiProvider for MinimaxProvider {
 	fn get_max_input_tokens(&self, model: &str) -> usize {
 		// MiniMax model context window limits (case-insensitive), per the
 		// Anthropic API model table (M4 verified 2026-12-04)
-		if is_multimodal(model) {
+		if is_multimodal(model) || is_deepseek_flash(model) {
 			1_000_000 // 1M context window
 		} else {
 			128_000 // Default fallback

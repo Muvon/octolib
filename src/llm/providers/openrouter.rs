@@ -117,8 +117,8 @@ where
 }
 
 /// Every `:batch` and `:free` id in OpenRouter's catalog, priced from the catalog
-/// itself: <https://openrouter.ai/api/v1/models>, read Dec 9, 2026 - 92 `:batch` and
-/// 12 `:free` ids. Rows are copied, never derived: batch is not a uniform
+/// itself: <https://openrouter.ai/api/v1/models>, read Dec 15, 2026 - 88 `:batch` and
+/// 13 `:free` ids. Rows are copied, never derived: batch is not a uniform
 /// discount - the catalog lists `moonshotai/kimi-k3.1-pro` at $0.253 per 1M input
 /// and `moonshotai/kimi-k3.1-pro:batch` at $0.372, so a batch rate cannot be
 /// derived from the base route. A `null` cache rate falls back to the prompt rate;
@@ -195,13 +195,10 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("nvidia/nemotron-3-ultra-550b-a55b:free", 0.0, 0.0, 0.0, 0.0),
 	("nvidia/nemotron-3.5-lightning:free", 0.0, 0.0, 0.0, 0.0),
 	("nvidia/nemotron-3.5-super-vl:free", 0.0, 0.0, 0.0, 0.0),
-	("openai/gpt-4.1-mini:batch", 0.2, 0.8, 0.2, 0.05),
-	("openai/gpt-4.1:batch", 1.0, 4.0, 1.0, 0.25),
-	("openai/gpt-4o-mini:batch", 0.075, 0.3, 0.075, 0.0375),
-	("openai/gpt-4o:batch", 1.25, 5.0, 1.25, 0.625),
-	("openai/gpt-5-mini:batch", 0.125, 1.0, 0.125, 0.0125),
-	("openai/gpt-5-nano:batch", 0.025, 0.2, 0.025, 0.0025),
-	("openai/gpt-5-pro:batch", 7.5, 60.0, 7.5, 7.5),
+	("openai/gpt-4.1-mini:batch", 0.2, 0.8, 0.2, 0.2),
+	("openai/gpt-4.1:batch", 1.0, 4.0, 1.0, 1.0),
+	("openai/gpt-4o-mini:batch", 0.075, 0.3, 0.075, 0.075),
+	("openai/gpt-4o:batch", 1.25, 5.0, 1.25, 1.25),
 	("openai/gpt-5.1:batch", 0.625, 5.0, 0.625, 0.0625),
 	("openai/gpt-5.2-pro:batch", 10.5, 84.0, 10.5, 10.5),
 	("openai/gpt-5.2:batch", 0.875, 7.0, 0.875, 0.0875),
@@ -211,13 +208,12 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("openai/gpt-5.4:batch", 1.25, 7.5, 1.25, 0.125),
 	("openai/gpt-5.5-pro:batch", 15.0, 90.0, 15.0, 15.0),
 	("openai/gpt-5.5:batch", 2.5, 15.0, 2.5, 0.25),
-	("openai/gpt-5.6-luna-pro:batch", 0.1, 0.6, 0.1, 0.01),
-	("openai/gpt-5.6-luna:batch", 0.1, 0.6, 0.1, 0.01),
+	("openai/gpt-5.6-luna-pro:batch", 0.1, 0.6, 0.125, 0.01),
+	("openai/gpt-5.6-luna:batch", 0.1, 0.6, 0.125, 0.01),
 	("openai/gpt-5.6-sol-pro:batch", 2.5, 15.0, 3.125, 0.25),
 	("openai/gpt-5.6-sol:batch", 2.5, 15.0, 3.125, 0.25),
-	("openai/gpt-5.6-terra-pro:batch", 1.0, 6.0, 1.0, 0.1),
-	("openai/gpt-5.6-terra:batch", 1.0, 6.0, 1.0, 0.1),
-	("openai/gpt-5:batch", 0.625, 5.0, 0.625, 0.0625),
+	("openai/gpt-5.6-terra-pro:batch", 1.0, 6.0, 1.25, 0.1),
+	("openai/gpt-5.6-terra:batch", 1.0, 6.0, 1.25, 0.1),
 	("openai/gpt-6-astra-pro:batch", 5.0, 25.0, 6.25, 0.5),
 	("openai/gpt-6-astra:batch", 5.0, 25.0, 6.25, 0.5),
 	("openai/gpt-6-luna-pro:batch", 0.05, 0.25, 0.0625, 0.005),
@@ -235,8 +231,6 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("openai/gpt-6.3-astra:batch", 4.0, 20.0, 5.0, 0.2),
 	("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0296),
 	("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
-	("openai/o3:batch", 1.0, 4.0, 1.0, 0.25),
-	("particle-ai/particle-1:free", 0.0, 0.0, 0.0, 0.0),
 	("qwen/qwen3.7-plus:batch", 0.23, 0.92, 0.23, 0.23),
 	("qwen/qwen3.8-27b:batch", 0.16, 2.0, 0.16, 0.04),
 	("qwen/qwen3.8-max-0902:batch", 1.15, 3.45, 1.15, 1.15),
@@ -248,7 +242,9 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("x-ai/grok-4.7:batch", 1.6, 4.8, 1.6, 0.4),
 	("z-ai/glm-5.3-flash:batch", 0.023, 0.068, 0.023, 0.009),
 	("z-ai/glm-5.3:batch", 0.28, 1.249, 0.28, 0.061),
+	("z-ai/glm-5.3:free", 0.0, 0.0, 0.0, 0.0),
 	("~recursive/flint-latest:free", 0.0, 0.0, 0.0, 0.0),
+	("~z-ai/glm-latest:free", 0.0, 0.0, 0.0, 0.0),
 ];
 
 static CATALOG: OnceCell<Vec<CatalogModel>> = OnceCell::const_new();
@@ -556,6 +552,8 @@ impl AiProvider for OpenRouterProvider {
 		// rate ($0.0833 per 1M); the remaining three publish none, so their write rate
 		// is the input rate.
 		if let Some((input, output, cache_write, cache_read)) = match normalized.as_str() {
+			// V4.1-Flash-1214 and the alias that follows it (catalog, Dec 15, 2026).
+			"deepseek/deepseek-v4.1-flash-1214" | "~deepseek/deepseek-flash-latest" => Some((0.08, 0.10, 0.08, 0.006)),
 			"openai/gpt-5-image" => Some((10.00, 10.00, 10.00, 1.25)),
 			"openai/gpt-5.4-image-2" => Some((8.00, 15.00, 8.00, 2.00)),
 			"google/gemini-2.5-flash-image" => Some((0.30, 2.50, 0.0833333333333333, 0.03)),

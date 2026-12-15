@@ -77,6 +77,15 @@ fn december_workers_ai_models_resolve_their_own_rows() {
 		1_048_576
 	);
 
+	// The 1214 snapshot keeps the 1017 rates (pricing page, 2026-12-15).
+	let snapshot = provider
+		.get_model_pricing("@cf/deepseek-ai/deepseek-v4.1-flash-1214")
+		.unwrap();
+	assert_eq!(snapshot.input_price_per_1m, 0.300);
+	assert_eq!(snapshot.cache_read_price_per_1m, 0.006);
+	assert_eq!(snapshot.output_price_per_1m, 1.200);
+	assert!(provider.supports_vision("@cf/deepseek-ai/deepseek-v4.1-flash-1214"));
+
 	let inkling = provider
 		.get_model_pricing("@cf/thinkingmachines/inkling-2-small")
 		.unwrap();

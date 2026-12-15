@@ -42,7 +42,7 @@ const TOGETHER_API_URL: &str = "https://api.together.xyz/v1/chat/completions";
 
 /// Together serverless prices per 1M tokens from https://www.together.ai/pricing,
 /// verified Oct 2, 2026; rows below re-checked against the pricing page on
-/// 2026-12-05. Cached rates from the pricing page are used where the docs differ.
+/// 2026-12-05; GLM-5.3 and the 1017 Spot route read on 2026-12-15. Cached rates from the pricing page are used where the docs differ.
 /// Format: (model pattern, input, output, cache write, cached input).
 /// Models without a listed cache discount use the normal input rate.
 pub(crate) const PRICING: &[PricingTuple] = &[
@@ -57,11 +57,13 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("moonshotai/Kimi-K3.1-Pro", 2.00, 10.00, 2.00, 0.20),
 	("moonshotai/Kimi-K3", 3.00, 15.00, 3.00, 0.30),
 	("zai-org/GLM-5.3-Flash", 0.15, 0.50, 0.15, 0.03),
-	("zai-org/GLM-5.3", 1.40, 4.40, 1.40, 0.26),
+	("zai-org/GLM-5.3", 1.26, 3.96, 1.26, 0.234),
 	("zai-org/GLM-5.2", 1.40, 4.40, 1.40, 0.26),
 	// The 1017 snapshot carries the same rate card as the moving alias; the
 	// longer id must precede it, since lookups are substring matches.
 	("deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", 0.60, 2.40, 0.60, 0.012),
+	// Spot (changelog, Dec 10, 2026) is the cheaper NVFP4 route.
+	("deepseek-ai/DeepSeek-V4.1-Flash-1017-spot", 0.20, 0.80, 0.20, 0.004),
 	("deepseek-ai/DeepSeek-V4.1-Flash-1017", 0.30, 1.20, 0.30, 0.006),
 	("deepseek-ai/DeepSeek-V4.1-Flash", 0.30, 1.20, 0.30, 0.006),
 	("deepseek-ai/DeepSeek-V4-Pro-0813", 1.32, 3.96, 1.32, 0.13),

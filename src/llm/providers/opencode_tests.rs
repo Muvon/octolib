@@ -200,6 +200,21 @@ fn test_session_header_is_added_unless_caller_set_it() {
 }
 
 #[test]
+fn deepseek_fast_routes_cost_more_than_the_standard_route() {
+	let provider = OpenCodeZenProvider::new();
+	// https://opencode.ai/zen/v1/models (2026-12-15)
+	for (model, input, output, cache_read) in [
+		("deepseek-v4.1-flash-fast", 0.6, 2.4, 0.012),
+		("deepseek-v4.1-flash-ultra-fast", 1.2, 4.8, 0.024),
+	] {
+		let pricing = provider.get_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+	}
+}
+
+#[test]
 fn haiku_5_5_opencode_reference_fallback() {
 	let model = "claude-haiku-5-5";
 	let pricing = crate::llm::reference_models::get_reference_pricing(model).unwrap();

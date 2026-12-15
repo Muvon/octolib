@@ -68,6 +68,8 @@ const PRICING: &[PricingTuple] = &[
 	("RadixArk/DaisyRose-27B", 0.40, 3.00, 0.40, 0.40),
 	("Amazon-FMR/Ergo", 1.00, 3.00, 1.00, 1.00),
 	// /v1/models (2026-12-05) lists no cached rate for these rows.
+	// /v1/models (2026-12-15); no cached rate listed.
+	("deepseek-ai/DeepSeek-V4.1-Flash-1214", 0.10, 0.60, 0.10, 0.10),
 	("deepseek-ai/DeepSeek-V4.1-Flash-1017", 0.225, 0.90, 0.225, 0.225),
 	("deepseek-ai/DeepSeek-V4.1-Flash", 0.30, 1.20, 0.30, 0.03),
 	("deepseek-ai/DeepSeek-V4-Flash-0731", 0.14, 0.28, 0.14, 0.03),
@@ -175,7 +177,8 @@ impl AiProvider for FeatherlessProvider {
 			| "tencent/hy4"
 			| "tencent/hy4-flash"
 			| "moonshotai/kimi-k3.1-pro"
-			| "stepfun-ai/step-5-preview" => 262_144,
+			| "stepfun-ai/step-5-preview"
+			| "deepseek-ai/deepseek-v4.1-flash-1214" => 262_144,
 			_ => {
 				crate::llm::reference_models::get_reference_capabilities(model).map_or(262_144, |c| c.max_input_tokens)
 			}

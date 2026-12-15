@@ -56,9 +56,9 @@ fn newly_listed_serverless_models_use_together_rates() {
 	let provider = TogetherProvider::new();
 
 	let glm = provider.get_model_pricing("zai-org/GLM-5.3").unwrap();
-	assert_eq!(glm.input_price_per_1m, 1.40);
-	assert_eq!(glm.cache_read_price_per_1m, 0.26);
-	assert_eq!(glm.output_price_per_1m, 4.40);
+	assert_eq!(glm.input_price_per_1m, 1.26);
+	assert_eq!(glm.cache_read_price_per_1m, 0.234);
+	assert_eq!(glm.output_price_per_1m, 3.96);
 	assert_eq!(provider.get_max_input_tokens("zai-org/GLM-5.3"), 1_048_575);
 
 	let glm_flash = provider.get_model_pricing("zai-org/GLM-5.3-Flash").unwrap();
@@ -129,6 +129,18 @@ fn deepseek_v4_1_flash_1017_fast_costs_more_than_the_standard_snapshot() {
 	assert_eq!(pricing.input_price_per_1m, 0.60);
 	assert_eq!(pricing.cache_read_price_per_1m, 0.012);
 	assert_eq!(pricing.output_price_per_1m, 2.40);
+}
+
+#[test]
+fn deepseek_v4_1_flash_1017_spot_costs_less_than_the_standard_snapshot() {
+	let provider = TogetherProvider::new();
+	// https://docs.together.ai/docs/changelog (2026-12-10)
+	let pricing = provider
+		.get_model_pricing("deepseek-ai/DeepSeek-V4.1-Flash-1017-spot")
+		.unwrap();
+	assert_eq!(pricing.input_price_per_1m, 0.20);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.004);
+	assert_eq!(pricing.output_price_per_1m, 0.80);
 }
 
 #[test]

@@ -50,12 +50,14 @@ pub(crate) const CEREBRAS_API_KEY_ENV: &str = "CEREBRAS_API_KEY";
 const CEREBRAS_API_URL_ENV: &str = "CEREBRAS_API_URL";
 const CEREBRAS_API_URL: &str = "https://api.cerebras.ai/v1/chat/completions";
 
-/// Cerebras supported model IDs (Sep 2026 docs)
+/// Cerebras supported model IDs (docs read 2026-12-15)
 /// Source: https://inference-docs.cerebras.ai/models/overview
 pub(crate) const SUPPORTED_MODELS: &[&str] = &[
 	// Shared-tier production models
 	"gpt-oss-120b",
 	"qwen-3.8-27b",
+	// Limited preview
+	"inkling-2-small",
 ];
 
 /// Cerebras model pricing (per 1M tokens in USD)
@@ -63,11 +65,14 @@ pub(crate) const SUPPORTED_MODELS: &[&str] = &[
 ///
 /// Source: https://www.cerebras.ai/pricing (gpt-oss-120b, checked Mar 31,
 /// 2026) and https://inference-docs.cerebras.ai/models/qwen-3.8-27b
-/// (checked Sep 13, 2026). No separate cache rates are published, so
+/// (checked Sep 13, 2026), and
+/// https://inference-docs.cerebras.ai/models/inkling-2-small (checked Dec 15,
+/// 2026). No separate cache rates are published, so
 /// cache fields mirror input.
 const PRICING: &[PricingTuple] = &[
 	("qwen-3.8-27b", 0.99, 1.49, 0.99, 0.99),
 	("gpt-oss-120b", 0.35, 0.75, 0.35, 0.35),
+	("inkling-2-small", 0.19, 1.50, 0.19, 0.19),
 ];
 
 fn calculate_cost(model: &str, input_tokens: u64, cache_read_tokens: u64, output_tokens: u64) -> Option<f64> {
@@ -122,8 +127,11 @@ impl AiProvider for CerebrasProvider {
 		true
 	}
 
-	fn enforces_response_schema(&self, _model: &str) -> bool {
-		true
+	/// The docs list structured outputs for inkling-2-small, but no live call
+	/// has confirmed that the schema is enforced (the probe key got "Payment
+	/// required" on 2026-12-15), so schema requests take the forced-tool path.
+	fn enforces_response_schema(&self, model: &str) -> bool {
+		normalize_model_name(model) != "inkling-2-small"
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
@@ -146,7 +154,7 @@ impl AiProvider for CerebrasProvider {
 				provider_name: "cerebras",
 				usage_fallback_cost: None,
 				use_response_cost: true,
-				enforces_response_schema: true,
+				enforces_response_schema: self.enforces_response_schema(&model),
 				supports_required_tool_choice: false,
 				supports_parallel_tool_calls: true,
 				cache_marker: None,

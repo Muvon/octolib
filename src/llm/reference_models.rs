@@ -1400,6 +1400,19 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(0.3, 1.2, 0.3, 0.006),
 	},
 	ReferenceModelEntry {
+		// OpenCode Zen's faster V4.1 Flash routes, priced from its own catalog
+		// (https://opencode.ai/zen/v1/models, 2026-12-15). Both must precede
+		// deepseek-v4.1-flash.
+		pattern: "deepseek-v4.1-flash-ultra-fast",
+		capabilities: caps(true, false, true, 1_000_000),
+		pricing: pricing(1.2, 4.8, 1.2, 0.024),
+	},
+	ReferenceModelEntry {
+		pattern: "deepseek-v4.1-flash-fast",
+		capabilities: caps(true, false, true, 1_000_000),
+		pricing: pricing(0.6, 2.4, 0.6, 0.012),
+	},
+	ReferenceModelEntry {
 		// The same V4.1-Flash weights under their model-card name, which is how
 		// ollama (`deepseek-v4.1-flash:cloud`) and Alibaba spell it. It must sit
 		// ahead of the generic `deepseek-v4` row: that spelling contains it too,

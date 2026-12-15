@@ -69,7 +69,10 @@ fn test_provider_setup_models_are_unique_and_supported() {
 	let setup = ProviderFactory::provider_setup_info();
 	let info = |name| setup.iter().find(|info| info.name == name).unwrap();
 	assert!(!info("openai").models.is_empty());
-	assert_eq!(info("cerebras").models, ["gpt-oss-120b", "qwen-3.8-27b"]);
+	assert_eq!(
+		info("cerebras").models,
+		["gpt-oss-120b", "qwen-3.8-27b", "inkling-2-small"]
+	);
 	assert_eq!(info("hetzner").models, ["Qwen3.8-27B", "Qwen/Qwen3.6-35B-A3B-FP8"]);
 	assert_eq!(info("reflection").models, ["Beam-1.0-501B-A23B"]);
 	assert_eq!(info("octohub").models, ["auto"]);
@@ -130,6 +133,7 @@ fn test_provider_setup_omits_pricing_patterns_and_remote_catalogs() {
 		assert!(!info("featherless").models.iter().any(|model| model == pattern));
 	}
 	assert!(info("minimax").models.iter().any(|model| model == "MiniMax-M4"));
+	assert!(info("minimax").models.iter().any(|model| model == "DeepSeek-Flash"));
 	assert_eq!(
 		info("amazon").models,
 		[

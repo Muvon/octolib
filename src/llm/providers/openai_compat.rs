@@ -198,7 +198,8 @@ const fn levels(levels: &'static [Effort], none: bool) -> EffortLevels {
 ///   Nov 2026). kimi-k3 was verified live: Go returns 400 "must be one of:
 ///   low, high, max".
 /// - Cerebras (reasoning guide, Oct 2026): qwen-3.8-27b thinks at `high` by
-///   default; `"none"` disables it.
+///   default; `"none"` disables it. inkling-2-small (model page, Dec 2026)
+///   takes all five levels and `"none"`.
 /// - Groq (reasoning guide, Oct 2026): qwen3.8-27b takes `"none"` to disable
 ///   reasoning; `low|medium|high` enable it.
 /// - WebWright (pricing page, Oct 2026): the Standard tier includes low and
@@ -253,6 +254,7 @@ const HOSTED_EFFORT_LEVELS: &[(&str, &str, EffortLevels)] = &[
 	("opencode", "qwen3.8", levels(LOW_MEDIUM_XHIGH, false)),
 	("opencode", "qwen4-max", levels(LOW_HIGH_XHIGH, false)),
 	("cerebras", "qwen-3.8", levels(LOW_MEDIUM_HIGH, true)),
+	("cerebras", "inkling-2-small", levels(FULL, true)),
 	("groq", "qwen3.8", levels(LOW_MEDIUM_HIGH, true)),
 	("webwright", "wren-r1", levels(LOW_MEDIUM, false)),
 	("reflection", "beam", levels(FULL, false)),

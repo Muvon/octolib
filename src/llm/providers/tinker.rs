@@ -248,6 +248,9 @@ const PRICING: &[PricingTuple] = &[
 	// Neither Inkling 2 model is on Tinker's serverless tier (Inkling and Inkling-Small
 	// only): their `:sampling-nvfp4` ids answer 400 "Sampling is not supported".
 	("thinkingmachines/inkling-2-mini:peft:65536:free", 0.0, 0.0, 0.0, 0.0),
+	// Inkling 2 Mini Base (Dec 2026) covers its `:peft:262144` id too and precedes the
+	// bare inkling-2-mini row, which it contains.
+	("thinkingmachines/inkling-2-mini-base", 0.15, 0.50, 0.15, 0.015),
 	("thinkingmachines/inkling-2-mini:peft:262144", 0.15, 0.50, 0.15, 0.015),
 	("thinkingmachines/inkling-2-small:peft:262144", 0.30, 1.00, 0.30, 0.03),
 	("thinkingmachines/inkling-small:peft:262144", 0.58, 1.44, 0.58, 0.116),
@@ -307,15 +310,18 @@ const PRICING: &[PricingTuple] = &[
 		0.114,
 	),
 	("nvidia/nvidia-nemotron-3-super-120b-a12b-bf16", 0.57, 1.44, 0.57, 0.114),
-	// GLM / Kimi
-	("zai-org/glm-5.3-flash:peft:262144", 0.84, 2.11, 0.84, 0.168),
+	// GLM / Kimi. GLM-5.3-Flash and Kimi K3.1 Pro rates read 2026-12-15.
+	("zai-org/glm-5.3-flash:peft:262144", 0.60, 1.40, 0.60, 0.12),
 	("zai-org/glm-5.3:peft:262144", 3.78, 12.15, 3.78, 0.756),
-	("moonshotai/kimi-k3.1-pro:peft:262144", 6.00, 25.00, 6.00, 1.20),
+	("moonshotai/kimi-k3.1-pro:peft:262144", 4.00, 15.00, 4.00, 0.80),
 	("moonshotai/kimi-k2.6:peft:131072", 2.205, 5.49, 2.205, 0.441),
 	("moonshotai/kimi-k2.6", 2.205, 5.49, 2.205, 0.441),
 	// Qwen. Qwen3.5-35B-A3B-Base, Qwen3.5-9B-Base and Qwen3-8B are listed "Retiring Dec 14, 2026".
-	("qwen/qwen3.8-27b:peft:262144", 0.6975, 5.595, 0.6975, 0.1395),
-	("qwen/qwen3.8-27b", 0.6975, 5.595, 0.6975, 0.1395),
+	// Qwen4-35B-A3B, Qwen3.8-27B and Qwen3.5-4B rates read 2026-12-15.
+	("qwen/qwen4-35b-a3b:peft:262144", 0.12, 0.96, 0.12, 0.012),
+	("qwen/qwen4-35b-a3b", 0.12, 0.96, 0.12, 0.012),
+	("qwen/qwen3.8-27b:peft:262144", 0.50, 3.50, 0.50, 0.10),
+	("qwen/qwen3.8-27b", 0.50, 3.50, 0.50, 0.10),
 	("qwen/qwen3.6-35b-a3b:peft:262144", 0.45, 1.335, 0.45, 0.09),
 	("qwen/qwen3.6-35b-a3b", 0.45, 1.335, 0.45, 0.09),
 	("qwen/qwen3.5-397b-a17b:peft:262144", 1.65, 7.50, 1.65, 0.33),
@@ -323,8 +329,8 @@ const PRICING: &[PricingTuple] = &[
 	("qwen/qwen3.5-35b-a3b-base", 0.54, 1.335, 0.54, 0.108),
 	("qwen/qwen3.5-9b-base", 0.30, 0.807, 0.30, 0.06),
 	("qwen/qwen3.5-9b", 0.30, 0.807, 0.30, 0.06),
-	("qwen/qwen3.5-4b:peft:262144", 0.33, 1.005, 0.33, 0.066),
-	("qwen/qwen3.5-4b", 0.33, 1.005, 0.33, 0.066),
+	("qwen/qwen3.5-4b:peft:262144", 0.10, 0.50, 0.10, 0.02),
+	("qwen/qwen3.5-4b", 0.10, 0.50, 0.10, 0.02),
 	("qwen/qwen3-8b", 0.195, 0.60, 0.195, 0.039),
 	// OpenAI GPT-OSS. gpt-oss-20b is listed "Retiring Dec 14, 2026".
 	("openai/gpt-oss-120b:peft:131072", 0.33, 0.84, 0.33, 0.066),
@@ -332,12 +338,20 @@ const PRICING: &[PricingTuple] = &[
 	("openai/gpt-oss-20b", 0.18, 0.45, 0.18, 0.036),
 	// DeepSeek
 	("deepseek-ai/deepseek-v4.1-flash:peft:262144", 0.60, 3.60, 0.60, 0.12),
+	// 1017 and 1214 rates read 2026-12-15.
 	(
 		"deepseek-ai/deepseek-v4.1-flash-1017:peft:262144",
-		0.60,
-		3.60,
-		0.60,
-		0.12,
+		0.35,
+		1.40,
+		0.35,
+		0.035,
+	),
+	(
+		"deepseek-ai/deepseek-v4.1-flash-1214:peft:262144",
+		0.35,
+		1.40,
+		0.35,
+		0.035,
 	),
 ];
 
@@ -351,6 +365,8 @@ const CONTEXTS: &[(&str, usize)] = &[
 	("thinkingmachines/inkling-small:peft:262144:sampling-nvfp4", 262_144),
 	("thinkingmachines/inkling:peft:262144:sampling-nvfp4", 262_144),
 	("thinkingmachines/inkling-2-mini:peft:65536:free", 65_536),
+	// "64K train / 512K sample" and "256K train / 512K sample" (2026-12-15).
+	("thinkingmachines/inkling-2-mini-base", 524_288),
 	("thinkingmachines/inkling-2-mini:peft:262144", 1_048_576),
 	("thinkingmachines/inkling-2-small:peft:262144", 1_048_576),
 	("thinkingmachines/inkling-small:peft:262144", 262_144),
@@ -375,6 +391,8 @@ const CONTEXTS: &[(&str, usize)] = &[
 	("moonshotai/kimi-k3.1-pro:peft:262144", 262_144),
 	("moonshotai/kimi-k2.6:peft:131072", 131_072),
 	("moonshotai/kimi-k2.6", 32_768),
+	("qwen/qwen4-35b-a3b:peft:262144", 262_144),
+	("qwen/qwen4-35b-a3b", 65_536),
 	("qwen/qwen3.8-27b:peft:262144", 262_144),
 	("qwen/qwen3.8-27b", 65_536),
 	("qwen/qwen3.6-35b-a3b:peft:262144", 262_144),
@@ -392,6 +410,7 @@ const CONTEXTS: &[(&str, usize)] = &[
 	("openai/gpt-oss-20b", 32_768),
 	("deepseek-ai/deepseek-v4.1-flash:peft:262144", 262_144),
 	("deepseek-ai/deepseek-v4.1-flash-1017:peft:262144", 262_144),
+	("deepseek-ai/deepseek-v4.1-flash-1214:peft:262144", 262_144),
 ];
 
 /// The short names resolve to the SERVERLESS INFERENCE ids, not the bare base

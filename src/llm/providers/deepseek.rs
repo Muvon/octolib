@@ -14,12 +14,12 @@
 
 //! DeepSeek provider implementation
 //!
-//! PRICING VERIFIED: 2026-10-02 — peak/off-peak billing (peak windows
+//! PRICING VERIFIED: 2026-12-15 — peak/off-peak billing (peak windows
 //! 01:00-04:00 and 06:00-10:00 UTC Monday-Friday excluding Chinese public
 //! holidays, off-peak rates are half of peak).
 //! Source: <https://api-docs.deepseek.com/quick_start/pricing>
 //!
-//! deepseek-flash — DeepSeek-V4.1-Flash (1M context, 384K max output, vision,
+//! deepseek-flash — DeepSeek-V4.1-Flash-1214 (1M context, 384K max output, vision,
 //! thinking by default), peak/off-peak (effective 2026-09-10 04:00 UTC):
 //! - Cache Hit: $0.006 / $0.003
 //! - Cache Miss (Input): $0.3 / $0.15
@@ -61,7 +61,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::env;
 
-// Model pricing (per 1M tokens in USD) - Verified Sep 2026
+// Model pricing (per 1M tokens in USD) - Verified Dec 15, 2026
 // Source: https://api-docs.deepseek.com/quick_start/pricing
 /// Format: (model, input, output, cache_write, cache_read)
 /// Note: DeepSeek uses cache_hit/cache_miss model - cache_write = cache_miss (input), cache_read = cache_hit
@@ -99,9 +99,10 @@ const fn epoch_day(year: u64, month: u64, day: u64) -> u64 {
 }
 
 /// Chinese public holidays as inclusive `(first, last)` spans of days off,
-/// in China-calendar dates. Source: State Council General Office notice
-/// 国办发明电〔2025〕7号, <https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm>.
-/// Covers 2026 only: the 2027 notice was not yet published on 2026-10-02.
+/// in China-calendar dates. Source: State Council General Office notices
+/// 国办发明电〔2025〕7号, <https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm>, and
+/// 国办发明电〔2026〕10号, <https://www.gov.cn/zhengce/content/202611/content_7085101.htm>.
+/// Covers 2026 and 2027; the notice for the next year comes out each November.
 /// Weekend make-up working days (调休上班) are deliberately absent: DeepSeek's
 /// peak hours are Monday-Friday only, so those weekends stay off-peak.
 const CHINESE_PUBLIC_HOLIDAYS: &[(u64, u64)] = &[
@@ -112,6 +113,13 @@ const CHINESE_PUBLIC_HOLIDAYS: &[(u64, u64)] = &[
 	(epoch_day(2026, 6, 19), epoch_day(2026, 6, 21)), // Dragon Boat
 	(epoch_day(2026, 9, 25), epoch_day(2026, 9, 27)), // Mid-Autumn
 	(epoch_day(2026, 10, 1), epoch_day(2026, 10, 7)), // National Day
+	(epoch_day(2027, 1, 1), epoch_day(2027, 1, 3)),   // New Year's Day
+	(epoch_day(2027, 2, 5), epoch_day(2027, 2, 13)),  // Spring Festival
+	(epoch_day(2027, 4, 3), epoch_day(2027, 4, 5)),   // Qingming
+	(epoch_day(2027, 5, 1), epoch_day(2027, 5, 5)),   // Labour Day
+	(epoch_day(2027, 6, 9), epoch_day(2027, 6, 9)),   // Dragon Boat
+	(epoch_day(2027, 9, 15), epoch_day(2027, 9, 15)), // Mid-Autumn
+	(epoch_day(2027, 10, 1), epoch_day(2027, 10, 7)), // National Day
 ];
 
 /// Peak billing windows: Monday-Friday, 01:00-04:00 and 06:00-10:00 UTC,
@@ -130,7 +138,7 @@ fn is_peak_window(days_since_epoch: u64, utc_hour: u64) -> bool {
 
 /// Pick the pricing table that applies at `time` (tier decided by UTC weekday,
 /// hour and Chinese public holidays)
-fn pricing_table_at(time: std::time::SystemTime) -> &'static [PricingTuple] {
+pub(crate) fn pricing_table_at(time: std::time::SystemTime) -> &'static [PricingTuple] {
 	let secs = time
 		.duration_since(std::time::SystemTime::UNIX_EPOCH)
 		.map(|d| d.as_secs())
@@ -148,7 +156,7 @@ fn pricing_table_at(time: std::time::SystemTime) -> &'static [PricingTuple] {
 /// and "xhigh" but maps both UP to "high". Intermediate internal levels
 /// instead floor to the nearest lower tier so the adapter never increases
 /// effort (Medium → "low", deviating from the API's own medium → "high").
-fn map_reasoning_effort(effort: Option<crate::llm::types::ReasoningEffort>) -> Option<&'static str> {
+pub(crate) fn map_reasoning_effort(effort: Option<crate::llm::types::ReasoningEffort>) -> Option<&'static str> {
 	use crate::llm::types::ReasoningEffort;
 	match effort {
 		Some(ReasoningEffort::Low) | Some(ReasoningEffort::Medium) => Some("low"),
@@ -261,7 +269,7 @@ fn select_endpoint(mode: Option<&str>, api_url: Option<&str>) -> Result<(ApiMode
 /// Thinking knobs on the Messages endpoint. The Chat API's `reasoning_effort`
 /// field is not sent: the endpoint took `thinking` and `output_config.effort`
 /// on deepseek-flash (2026-11-26).
-fn configure_thinking(_model: &str, effort: Option<ReasoningEffort>, request: &mut serde_json::Value) {
+pub(crate) fn configure_thinking(_model: &str, effort: Option<ReasoningEffort>, request: &mut serde_json::Value) {
 	// No effort asked for: the endpoint's own default (thinking on) stands.
 	let Some(effort) = effort else {
 		return;

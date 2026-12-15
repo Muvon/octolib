@@ -239,6 +239,43 @@ fn test_chinese_public_holidays_are_off_peak() {
 		}
 	}
 
+	// 2027: the first and last weekday off of each holiday are off-peak.
+	for day in [
+		epoch_day(2027, 1, 1),
+		epoch_day(2027, 2, 5),
+		epoch_day(2027, 2, 12),
+		epoch_day(2027, 4, 5),
+		epoch_day(2027, 5, 3),
+		epoch_day(2027, 5, 5),
+		epoch_day(2027, 6, 9),
+		epoch_day(2027, 9, 15),
+		epoch_day(2027, 10, 1),
+		epoch_day(2027, 10, 7),
+	] {
+		for hour in [1, 3, 6, 9] {
+			assert_eq!(pricing_table_at(at(day, hour)), PRICING_OFF_PEAK);
+		}
+	}
+	// The nearest working weekdays around them are peak.
+	for day in [
+		epoch_day(2026, 12, 31),
+		epoch_day(2027, 1, 4),
+		epoch_day(2027, 2, 4),
+		epoch_day(2027, 2, 15),
+		epoch_day(2027, 4, 2),
+		epoch_day(2027, 4, 6),
+		epoch_day(2027, 4, 30),
+		epoch_day(2027, 5, 6),
+		epoch_day(2027, 6, 8),
+		epoch_day(2027, 6, 10),
+		epoch_day(2027, 9, 14),
+		epoch_day(2027, 9, 16),
+		epoch_day(2027, 9, 30),
+		epoch_day(2027, 10, 8),
+	] {
+		assert_eq!(pricing_table_at(at(day, 2)), PRICING_PEAK);
+	}
+
 	// Saturday 2026-10-10 is a make-up working day in China but DeepSeek's
 	// peak is Monday-Friday only, so it stays off-peak.
 	assert_eq!(pricing_table_at(at(epoch_day(2026, 10, 10), 2)), PRICING_OFF_PEAK);

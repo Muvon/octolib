@@ -19,7 +19,7 @@ use crate::test_support::env::EnvGuard;
 use crate::test_support::mock_http::{self, MockHttp};
 use serde_json::{json, Value};
 
-const DEEPSEEK: &str = "deepseek-v4.1-flash-1017-fast";
+const DEEPSEEK: &str = "deepseek-v4.1-flash";
 const GLM: &str = "glm-5.3-flash";
 
 /// The catalog's shape, as fetched 2026-11-27: an `apis` block per protocol.
@@ -531,14 +531,14 @@ fn cache_lifetime_is_the_measured_floor_of_both_protocols() {
 fn pricing_uses_isoquant_rates() {
 	let provider = IsoquantProvider::new();
 	let deepseek = provider.get_model_pricing(DEEPSEEK).unwrap();
-	assert_eq!(deepseek.input_price_per_1m, 0.035);
-	assert_eq!(deepseek.output_price_per_1m, 0.37);
+	assert_eq!(deepseek.input_price_per_1m, 0.06);
+	assert_eq!(deepseek.output_price_per_1m, 0.39);
 	assert_eq!(deepseek.cache_read_price_per_1m, 0.005);
 
 	let glm = provider.get_model_pricing(GLM).unwrap();
 	assert_eq!(glm.input_price_per_1m, 0.07);
 	assert_eq!(glm.output_price_per_1m, 0.15);
-	assert_eq!(glm.cache_read_price_per_1m, 0.025);
+	assert_eq!(glm.cache_read_price_per_1m, 0.029);
 }
 
 #[test]
@@ -633,7 +633,7 @@ async fn messages_request_carries_x_api_key_zdr_effort_and_model() {
 	assert_eq!(usage.total_tokens, 150);
 	let cost = provider_cost(DEEPSEEK, 100, 0, 0, 50);
 	assert_eq!(usage.cost, Some(cost));
-	assert!((cost - 2.2e-5).abs() < 1e-12, "{cost}");
+	assert!((cost - 2.55e-5).abs() < 1e-12, "{cost}");
 
 	assert_eq!(
 		mock.requests()
@@ -798,7 +798,7 @@ async fn messages_refuses_what_the_model_is_not_known_to_take() {
 	assert!(
 		error
 			.to_string()
-			.contains("isoquant model deepseek-v4.1-flash-1017-fast does not accept URL images"),
+			.contains("isoquant model deepseek-v4.1-flash does not accept URL images"),
 		"unexpected error: {error}"
 	);
 

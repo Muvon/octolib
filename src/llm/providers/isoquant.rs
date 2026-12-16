@@ -97,19 +97,16 @@ const EFFORT_LADDER: &[(ReasoningEffort, &str)] = &[
 ];
 
 /// Used until the catalog loads, or when it cannot be reached. From
-/// `GET /v1/models`, 2026-11-27. Format: (model, input, output, cached input,
+/// `GET /v1/models`, 2026-12-16. Format: (model, input, output, cached input,
 /// reasoning levels), prices per 1M tokens. Isoquant publishes no cache-write
 /// price, so writes bill at the input rate. GLM-5.3 has no `none` level: the
 /// host answers 400, and a request for no reasoning runs at `low`.
+/// Isoquant renamed `deepseek-v4.1-flash-1017-fast` to `deepseek-v4.1-flash`
+/// (now the 1214 snapshot) by 2026-12-16; the probes cited below ran under the
+/// old id.
 pub(crate) const KNOWN_MODELS: &[(&str, f64, f64, f64, &[&str])] = &[
-	(
-		"deepseek-v4.1-flash-1017-fast",
-		0.035,
-		0.37,
-		0.005,
-		&["none", "low", "high", "max"],
-	),
-	("glm-5.3-flash", 0.07, 0.15, 0.025, &["low", "high", "max"]),
+	("deepseek-v4.1-flash", 0.06, 0.39, 0.005, &["none", "low", "high", "max"]),
+	("glm-5.3-flash", 0.07, 0.15, 0.029, &["low", "high", "max"]),
 ];
 
 /// On 2026-11-29, a strict object schema required `verdict` ("yes" or "no") and
@@ -119,10 +116,10 @@ pub(crate) const KNOWN_MODELS: &[(&str, f64, f64, f64, &[&str])] = &[
 /// 3 of 3 with `output_config.format` on Messages, both using `json_schema`.
 /// Without `output_config`, both models returned the array on Messages.
 /// Newly added models claim enforcement only after a live probe.
-const SCHEMA_ENFORCING_MODELS: &[&str] = &["deepseek-v4.1-flash-1017-fast", "glm-5.3-flash"];
+const SCHEMA_ENFORCING_MODELS: &[&str] = &["deepseek-v4.1-flash", "glm-5.3-flash"];
 /// Cache lifetimes measured on both protocols; see `cache_lifetime`.
 const MEASURED_CACHE_LIFETIMES: &[(&str, Duration)] = &[
-	("deepseek-v4.1-flash-1017-fast", Duration::from_secs(5 * 60)),
+	("deepseek-v4.1-flash", Duration::from_secs(5 * 60)),
 	("glm-5.3-flash", Duration::from_secs(3 * 60)),
 ];
 

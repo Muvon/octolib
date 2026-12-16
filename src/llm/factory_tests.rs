@@ -78,7 +78,7 @@ fn test_provider_setup_models_are_unique_and_supported() {
 	assert_eq!(info("octohub").models, ["auto"]);
 	assert_eq!(
 		info("isoquant").models,
-		["deepseek-v4.1-flash-1017-fast", "glm-5.3-flash"]
+		["deepseek-v4.1-flash", "glm-5.3-flash"]
 	);
 	assert_eq!(info("google-studio").models, info("google-vertex").models);
 }

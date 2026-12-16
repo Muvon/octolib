@@ -76,10 +76,7 @@ fn test_provider_setup_models_are_unique_and_supported() {
 	assert_eq!(info("hetzner").models, ["Qwen3.8-27B", "Qwen/Qwen3.6-35B-A3B-FP8"]);
 	assert_eq!(info("reflection").models, ["Beam-1.0-501B-A23B"]);
 	assert_eq!(info("octohub").models, ["auto"]);
-	assert_eq!(
-		info("isoquant").models,
-		["deepseek-v4.1-flash", "glm-5.3-flash"]
-	);
+	assert_eq!(info("isoquant").models, ["deepseek-v4.1-flash", "glm-5.3-flash"]);
 	assert_eq!(info("google-studio").models, info("google-vertex").models);
 }
 

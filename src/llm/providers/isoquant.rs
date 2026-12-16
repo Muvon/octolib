@@ -105,7 +105,13 @@ const EFFORT_LADDER: &[(ReasoningEffort, &str)] = &[
 /// (now the 1214 snapshot) by 2026-12-16; the probes cited below ran under the
 /// old id.
 pub(crate) const KNOWN_MODELS: &[(&str, f64, f64, f64, &[&str])] = &[
-	("deepseek-v4.1-flash", 0.06, 0.39, 0.005, &["none", "low", "high", "max"]),
+	(
+		"deepseek-v4.1-flash",
+		0.06,
+		0.39,
+		0.005,
+		&["none", "low", "high", "max"],
+	),
 	("glm-5.3-flash", 0.07, 0.15, 0.029, &["low", "high", "max"]),
 ];
 

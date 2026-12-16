@@ -293,8 +293,15 @@ fn december_2026_router_pricing() {
 		("~google/gemini-neon-latest", 3.0, 15.0, 1.0 / 12.0, 0.15),
 		("~moonshotai/kimi-pro-latest", 0.2403, 8.1523, 0.2403, 0.2),
 		("minimax/minimax-m4", 0.8, 3.1, 0.0, 0.05),
-		("deepseek/deepseek-v4.1-flash-1214", 0.08, 0.10, 0.08, 0.006),
-		("~deepseek/deepseek-flash-latest", 0.08, 0.10, 0.08, 0.006),
+		// Peak rates of DeepSeek's own card (catalog, Dec 16, 2026).
+		("deepseek/deepseek-v4.1-flash-1214", 0.3, 1.2, 0.3, 0.006),
+		("~deepseek/deepseek-flash-latest", 0.3, 1.2, 0.3, 0.006),
+		// Routes sold below the maker's card (catalog, Dec 16, 2026).
+		("deepseek/deepseek-v4-flash", 0.09, 0.18, 0.09, 0.018),
+		("deepseek/deepseek-v4-flash-vision-exp", 0.2156, 0.6468, 0.2156, 0.00686),
+		("deepseek/deepseek-v4-flash-0731", 0.06, 0.18, 0.06, 0.015),
+		("~deepseek/deepseek-v4-flash-latest", 0.06, 0.18, 0.06, 0.015),
+		("deepseek/deepseek-v4-pro", 0.888188, 1.5082, 0.888188, 0.2),
 	] {
 		let p = provider.get_model_pricing(model).unwrap();
 		assert_eq!(
@@ -946,9 +953,9 @@ fn december_5_2026_routes_are_priced_on_the_aggregator_route() {
 		("~openai/gpt-sol-latest", 2.00, 10.00, 2.50, 0.10),
 		("~openai/gpt-terra-latest", 1.00, 5.00, 1.25, 0.05),
 		("~openai/gpt-luna-latest", 0.10, 0.50, 0.125, 0.01),
-		("~deepseek/deepseek-pro-latest", 0.1307, 4.40, 0.1307, 0.13),
-		("deepseek/deepseek-v4.1-flash-1017", 0.02, 0.20, 0.02, 0.001),
-		("deepseek/deepseek-v4.1-flash", 0.30, 1.20, 0.30, 0.006),
+		("~deepseek/deepseek-pro-latest", 1.32, 3.96, 1.32, 0.044),
+		("deepseek/deepseek-v4.1-flash-1017", 0.045, 0.25, 0.045, 0.0025),
+		("deepseek/deepseek-v4.1-flash", 0.05, 0.48, 0.05, 0.018),
 		("openai/gpt-6-cyber", 20.00, 100.00, 25.00, 2.00),
 		("openai/gpt-6-rosalind", 10.00, 50.00, 12.50, 1.00),
 		("openai/gpt-6.2-astra-law", 8.00, 40.00, 10.00, 0.40),
@@ -1035,6 +1042,7 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("anthropic/claude-sonnet-5:batch", 1.0, 5.0, 1.25, 0.1),
 		("deepseek/deepseek-v4-flash-0731:batch", 0.048, 0.144, 0.048, 0.012),
 		("deepseek/deepseek-v4.1-flash-1017:batch", 0.035, 0.149, 0.035, 0.0029),
+		("deepseek/deepseek-v4.1-flash-1214:batch", 0.05, 0.20, 0.05, 0.002),
 		("deepseek/deepseek-v4.1-flash:batch", 0.05, 0.15, 0.05, 0.004),
 		("google/gemini-3-flash-preview:batch", 0.25, 1.5, 0.25, 0.25),
 		("google/gemini-3.1-flash-lite-image:batch", 0.125, 0.75, 0.0, 0.0125),

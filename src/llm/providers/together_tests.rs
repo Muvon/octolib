@@ -144,6 +144,22 @@ fn deepseek_v4_1_flash_1017_spot_costs_less_than_the_standard_snapshot() {
 }
 
 #[test]
+fn deepseek_v4_1_flash_1214_routes_use_together_rates() {
+	let provider = TogetherProvider::new();
+	// Pricing page and /v1/models, 2026-12-16
+	for (model, input, output, cache_read) in [
+		("deepseek-ai/DeepSeek-V4.1-Flash-1214", 0.24, 0.96, 0.0048),
+		("deepseek-ai/DeepSeek-V4.1-Flash-1214-spot", 0.06, 0.24, 0.0012),
+	] {
+		let pricing = provider.get_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+		assert_eq!(provider.get_max_input_tokens(model), 1_000_000, "{model}");
+	}
+}
+
+#[test]
 fn kimi_k3_1_pro_is_priced_below_kimi_k3() {
 	let provider = TogetherProvider::new();
 	// https://www.together.ai/pricing (2026-12-05)

@@ -59,6 +59,11 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("zai-org/GLM-5.3-Flash", 0.15, 0.50, 0.15, 0.03),
 	("zai-org/GLM-5.3", 1.26, 3.96, 1.26, 0.234),
 	("zai-org/GLM-5.2", 1.40, 4.40, 1.40, 0.26),
+	// The 1214 snapshot bills below the moving alias: pricing page (2026-12-16);
+	// its Spot route is listed only in /v1/models (2026-12-16). Both longer ids
+	// precede the alias, since lookups are substring matches.
+	("deepseek-ai/DeepSeek-V4.1-Flash-1214-spot", 0.06, 0.24, 0.06, 0.0012),
+	("deepseek-ai/DeepSeek-V4.1-Flash-1214", 0.24, 0.96, 0.24, 0.0048),
 	// The 1017 snapshot carries the same rate card as the moving alias; the
 	// longer id must precede it, since lookups are substring matches.
 	("deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", 0.60, 2.40, 0.60, 0.012),

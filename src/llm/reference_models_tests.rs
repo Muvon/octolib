@@ -264,6 +264,40 @@ fn deepseek_v4_1_flash_resolves_by_its_model_card_name() {
 	}
 }
 
+/// The 1214 snapshot and Zen's free route each need their own row: both ids
+/// contain `deepseek-v4.1-flash`, whose row would bill the free route and
+/// report 1214 as a fuzzy match rather than its own model.
+#[test]
+fn deepseek_v4_1_flash_1214_and_free_routes_resolve_their_own_rows() {
+	let snapshot = get_reference_pricing("deepseek/deepseek-v4.1-flash-1214").unwrap();
+	assert_eq!(
+		(
+			snapshot.input_price_per_1m,
+			snapshot.output_price_per_1m,
+			snapshot.cache_write_price_per_1m,
+			snapshot.cache_read_price_per_1m
+		),
+		(0.3, 1.2, 0.3, 0.006)
+	);
+	let caps = get_reference_capabilities("deepseek-v4.1-flash-1214").unwrap();
+	assert!(caps.vision);
+	assert_eq!(caps.max_input_tokens, 1_048_576);
+	assert_eq!(
+		reference_model_id("deepseek-ai/DeepSeek-V4.1-Flash-1214"),
+		Some("deepseek-v4.1-flash-1214")
+	);
+
+	let free = get_reference_pricing("deepseek-v4.1-flash-free").unwrap();
+	assert_eq!(free.input_price_per_1m, 0.0);
+	assert_eq!(free.output_price_per_1m, 0.0);
+	assert_eq!(
+		get_reference_capabilities("deepseek-v4.1-flash-free")
+			.unwrap()
+			.max_input_tokens,
+		200_000
+	);
+}
+
 fn assert_same_capabilities(left: ModelCapabilities, right: ModelCapabilities) {
 	assert_eq!(left.vision, right.vision);
 	assert_eq!(left.video, right.video);
@@ -1137,13 +1171,13 @@ fn december_5_2026_additions_resolve_with_documented_capabilities_and_pricing() 
 			"~deepseek/deepseek-pro-latest",
 			"deepseek-pro-latest",
 			caps(false, false, true, 1_048_576),
-			pricing(0.1307, 4.40, 0.1307, 0.13),
+			pricing(1.32, 3.96, 1.32, 0.044),
 		),
 		(
 			"deepseek/deepseek-v4.1-flash-1017",
 			"deepseek-v4.1-flash-1017",
 			caps(true, false, true, 1_048_576),
-			pricing(0.02, 0.20, 0.02, 0.001),
+			pricing(0.045, 0.25, 0.045, 0.0025),
 		),
 		(
 			"qwen/qwen4-35b-a3b",

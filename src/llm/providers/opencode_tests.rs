@@ -214,6 +214,44 @@ fn deepseek_fast_routes_cost_more_than_the_standard_route() {
 	}
 }
 
+/// Zen sells the V4.1 Flash 1214 alias below the reference row Go uses, and its
+/// free route at $0 (https://opencode.ai/zen/v1/models, 2026-12-16).
+#[test]
+fn deepseek_v4_1_flash_uses_zen_rates_on_zen_only() {
+	let zen = OpenCodeZenProvider::new()
+		.get_model_pricing("deepseek-v4.1-flash")
+		.unwrap();
+	assert_eq!(
+		(
+			zen.input_price_per_1m,
+			zen.output_price_per_1m,
+			zen.cache_read_price_per_1m
+		),
+		(0.12, 0.48, 0.0024)
+	);
+	let go = OpenCodeGoProvider::new()
+		.get_model_pricing("deepseek-v4.1-flash")
+		.unwrap();
+	assert_eq!((go.input_price_per_1m, go.output_price_per_1m), (0.3, 1.2));
+	let free = OpenCodeZenProvider::new()
+		.get_model_pricing("deepseek-v4.1-flash-free")
+		.unwrap();
+	assert_eq!((free.input_price_per_1m, free.output_price_per_1m), (0.0, 0.0));
+
+	let usage = TokenUsage {
+		input_tokens: 1_000_000,
+		cache_read_tokens: 1_000_000,
+		cache_write_tokens: 0,
+		output_tokens: 1_000_000,
+		reasoning_tokens: 0,
+		total_tokens: 3_000_000,
+		cost: None,
+		request_time_ms: None,
+	};
+	let cost = resolve_opencode_cost("opencode-zen", "deepseek-v4.1-flash", None, &usage).unwrap();
+	assert!((cost - (0.12 + 0.0024 + 0.48)).abs() < 1e-12);
+}
+
 #[test]
 fn haiku_5_5_opencode_reference_fallback() {
 	let model = "claude-haiku-5-5";

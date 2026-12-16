@@ -141,6 +141,7 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("anthropic/claude-sonnet-5:batch", 1.0, 5.0, 1.25, 0.1),
 	("deepseek/deepseek-v4-flash-0731:batch", 0.048, 0.144, 0.048, 0.012),
 	("deepseek/deepseek-v4.1-flash-1017:batch", 0.035, 0.149, 0.035, 0.0029),
+	("deepseek/deepseek-v4.1-flash-1214:batch", 0.05, 0.20, 0.05, 0.002),
 	("deepseek/deepseek-v4.1-flash:batch", 0.05, 0.15, 0.05, 0.004),
 	("google/gemini-3-flash-preview:batch", 0.25, 1.5, 0.25, 0.25),
 	("google/gemini-3.1-flash-lite-image:batch", 0.125, 0.75, 0.0, 0.0125),
@@ -540,6 +541,7 @@ impl AiProvider for OpenRouterProvider {
 				| "~openai/gpt-terra-latest"
 				| "~openai/gpt-luna-latest"
 				| "~deepseek/deepseek-pro-latest"
+				| "~deepseek/deepseek-flash-latest"
 		) {
 			return crate::llm::reference_models::get_reference_pricing(model);
 		}
@@ -552,8 +554,14 @@ impl AiProvider for OpenRouterProvider {
 		// rate ($0.0833 per 1M); the remaining three publish none, so their write rate
 		// is the input rate.
 		if let Some((input, output, cache_write, cache_read)) = match normalized.as_str() {
-			// V4.1-Flash-1214 and the alias that follows it (catalog, Dec 15, 2026).
-			"deepseek/deepseek-v4.1-flash-1214" | "~deepseek/deepseek-flash-latest" => Some((0.08, 0.10, 0.08, 0.006)),
+			// DeepSeek routes sold below the maker's card (catalog, Dec 16, 2026).
+			// V4.1-Flash-1214 is not listed here: it follows DeepSeek's own
+			// peak/off-peak card and resolves to its reference row.
+			"deepseek/deepseek-v4.1-flash" => Some((0.05, 0.48, 0.05, 0.018)),
+			"deepseek/deepseek-v4-flash" => Some((0.09, 0.18, 0.09, 0.018)),
+			"deepseek/deepseek-v4-flash-vision-exp" => Some((0.2156, 0.6468, 0.2156, 0.00686)),
+			"deepseek/deepseek-v4-flash-0731" | "~deepseek/deepseek-v4-flash-latest" => Some((0.06, 0.18, 0.06, 0.015)),
+			"deepseek/deepseek-v4-pro" => Some((0.888188, 1.5082, 0.888188, 0.2)),
 			"openai/gpt-5-image" => Some((10.00, 10.00, 10.00, 1.25)),
 			"openai/gpt-5.4-image-2" => Some((8.00, 15.00, 8.00, 2.00)),
 			"google/gemini-2.5-flash-image" => Some((0.30, 2.50, 0.0833333333333333, 0.03)),

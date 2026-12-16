@@ -31,7 +31,10 @@ use crate::llm::providers::openai_compat::{
 };
 use crate::llm::traits::{AiProvider, KeepalivePolicy};
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
-use crate::llm::utils::{calculate_cost_from_pricing_table, get_model_pricing, PricingTuple};
+use crate::llm::utils::{
+	calculate_cost_from_pricing_table, contains_ignore_ascii_case, get_model_pricing, utc_day_and_hour, utc_weekday,
+	PricingTuple,
+};
 use anyhow::Result;
 
 /// Ollama provider
@@ -91,6 +94,32 @@ const PRICING: &[PricingTuple] = &[
 	("nemotron-3-ultra", 0.10, 3.00, 0.10, 0.10),
 ];
 
+/// Rows Ollama Cloud also lists at an off-peak rate, half of every peak rate
+/// (https://ollama.com/pricing, 2026-12-16).
+const OFF_PEAK_MODELS: &[&str] = &["deepseek-v4.1-flash", "deepseek-v4-pro"];
+const OFF_PEAK_RATE_SHARE: f64 = 0.5;
+/// "Off-peak pricing apply outside 12:00 and 18:00 UTC on weekdays and all day
+/// on weekends" (https://ollama.com/pricing, 2026-12-16): peak is 12:00-18:00
+/// UTC, Monday to Friday.
+const PEAK_HOURS_UTC: std::ops::Range<u64> = 12..18;
+const WEEKDAYS: std::ops::Range<u64> = 0..5;
+
+/// Share of the `PRICING` rate billed at `time`: off-peak hours halve the rows
+/// that have an off-peak rate.
+fn rate_share_at(model: &str, time: std::time::SystemTime) -> f64 {
+	let (day, hour) = utc_day_and_hour(time);
+	let peak = WEEKDAYS.contains(&utc_weekday(day)) && PEAK_HOURS_UTC.contains(&hour);
+	if !peak
+		&& OFF_PEAK_MODELS
+			.iter()
+			.any(|pattern| contains_ignore_ascii_case(model, pattern))
+	{
+		OFF_PEAK_RATE_SHARE
+	} else {
+		1.0
+	}
+}
+
 #[async_trait::async_trait]
 impl AiProvider for OllamaProvider {
 	fn name(&self) -> &str {
@@ -141,6 +170,7 @@ impl AiProvider for OllamaProvider {
 		false
 	}
 
+	/// Peak list rates; the cost of a finished request applies `rate_share_at`.
 	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
 		get_model_pricing(model, PRICING)
 			.map(|(input, output, cache_write, cache_read)| {
@@ -189,6 +219,7 @@ impl AiProvider for OllamaProvider {
 					usage.cache_read_tokens,
 					usage.billable_output_tokens(),
 				)
+				.map(|cost| cost * rate_share_at(&model, std::time::SystemTime::now()))
 				.or_else(|| {
 					crate::llm::reference_models::calculate_reference_cost(
 						&model,

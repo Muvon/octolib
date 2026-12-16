@@ -23,6 +23,39 @@ fn test_supports_model() {
 }
 
 #[test]
+fn deepseek_v4_1_flash_1214_tag_uses_the_flash_row() {
+	let provider = OllamaProvider::new();
+	// /v1/models lists the snapshot as `deepseek-v4.1-flash:1214`; the library
+	// page tags it `1214-cloud` (2026-12-16). Same peak rates as the alias.
+	for model in ["deepseek-v4.1-flash:1214", "deepseek-v4.1-flash:1214-cloud"] {
+		let pricing = provider.get_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, 0.30, "{model}");
+		assert_eq!(pricing.output_price_per_1m, 1.20, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, 0.006, "{model}");
+		assert!(provider.supports_vision(model), "{model}");
+	}
+}
+
+#[test]
+fn deepseek_bills_half_outside_weekday_peak_hours() {
+	use std::time::{Duration, SystemTime};
+	// Wednesday 2026-12-16 and Saturday 2026-12-19, 00:00 UTC.
+	const WEDNESDAY: u64 = 1_797_379_200;
+	const SATURDAY: u64 = 1_797_638_400;
+	let at = |midnight: u64, hour: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(midnight + hour * 3_600);
+
+	for model in ["deepseek-v4.1-flash:1214", "deepseek-v4-pro:0813"] {
+		assert_eq!(rate_share_at(model, at(WEDNESDAY, 12)), 1.0, "{model}");
+		assert_eq!(rate_share_at(model, at(WEDNESDAY, 17)), 1.0, "{model}");
+		assert_eq!(rate_share_at(model, at(WEDNESDAY, 11)), 0.5, "{model}");
+		assert_eq!(rate_share_at(model, at(WEDNESDAY, 18)), 0.5, "{model}");
+		assert_eq!(rate_share_at(model, at(SATURDAY, 13)), 0.5, "{model}");
+	}
+	// No off-peak rate is listed for other models.
+	assert_eq!(rate_share_at("glm-5.4", at(SATURDAY, 13)), 1.0);
+}
+
+#[test]
 fn test_default_capabilities() {
 	let provider = OllamaProvider::new();
 	assert_eq!(provider.name(), "ollama");

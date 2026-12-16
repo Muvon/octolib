@@ -125,8 +125,7 @@ const CHINESE_PUBLIC_HOLIDAYS: &[(u64, u64)] = &[
 /// Peak billing windows: Monday-Friday, 01:00-04:00 and 06:00-10:00 UTC,
 /// excluding Chinese public holidays.
 fn is_peak_window(days_since_epoch: u64, utc_hour: u64) -> bool {
-	// 1970-01-01 was Thursday. Map Monday..Sunday to 0..6.
-	let weekday = (days_since_epoch + 3) % 7;
+	let weekday = crate::llm::utils::utc_weekday(days_since_epoch);
 	// The peak hours are 09:00-12:00 and 14:00-18:00 Beijing time (UTC+8), so
 	// within them the UTC date is the China date the holiday table is keyed on.
 	weekday < 5
@@ -139,11 +138,8 @@ fn is_peak_window(days_since_epoch: u64, utc_hour: u64) -> bool {
 /// Pick the pricing table that applies at `time` (tier decided by UTC weekday,
 /// hour and Chinese public holidays)
 pub(crate) fn pricing_table_at(time: std::time::SystemTime) -> &'static [PricingTuple] {
-	let secs = time
-		.duration_since(std::time::SystemTime::UNIX_EPOCH)
-		.map(|d| d.as_secs())
-		.unwrap_or(0);
-	if is_peak_window(secs / 86_400, (secs % 86_400) / 3_600) {
+	let (day, hour) = crate::llm::utils::utc_day_and_hour(time);
+	if is_peak_window(day, hour) {
 		PRICING_PEAK
 	} else {
 		PRICING_OFF_PEAK

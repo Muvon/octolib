@@ -44,8 +44,8 @@ use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
 use crate::llm::traits::AiProvider;
-use crate::llm::types::{ChatCompletionParams, Message, ProviderResponse, ReasoningEffort, TokenUsage};
-use crate::llm::utils::contains_ignore_ascii_case;
+use crate::llm::types::{ChatCompletionParams, Message, ModelPricing, ProviderResponse, ReasoningEffort, TokenUsage};
+use crate::llm::utils::{contains_ignore_ascii_case, PricingTuple};
 use anyhow::Result;
 use std::env;
 use std::sync::LazyLock;
@@ -100,6 +100,18 @@ fn adjust_reasoning_effort(model: &str, effort: Option<ReasoningEffort>) -> Opti
 	}
 }
 
+/// Zen's own rates for ids whose Zen price differs from the reference row they
+/// resolve to (<https://opencode.ai/zen/v1/models>, 2026-12-16). Matched on the
+/// whole id: Zen's `-fast` and `-free` routes are separate models.
+const ZEN_PRICING: &[PricingTuple] = &[("deepseek-v4.1-flash", 0.12, 0.48, 0.12, 0.0024)];
+
+fn zen_pricing(model: &str) -> Option<ModelPricing> {
+	ZEN_PRICING
+		.iter()
+		.find(|row| row.0.eq_ignore_ascii_case(model))
+		.map(|&(_, input, output, cache_write, cache_read)| ModelPricing::new(input, output, cache_write, cache_read))
+}
+
 /// Resolve a cloud-equivalent request cost for an OpenCode response.
 ///
 /// Go is subscription-backed and currently returns zero in the OpenAI-shaped
@@ -119,6 +131,14 @@ fn resolve_opencode_cost(
 	};
 
 	response_cost.or_else(|| {
+		if let Some(pricing) = zen_pricing(model).filter(|_| provider_name == "opencode-zen") {
+			return Some(pricing.calculate_cost(
+				usage.input_tokens,
+				usage.cache_write_tokens,
+				usage.cache_read_tokens,
+				usage.billable_output_tokens(),
+			));
+		}
 		crate::llm::reference_models::calculate_reference_cost_with_cache(
 			model,
 			usage.input_tokens,
@@ -248,6 +268,10 @@ impl AiProvider for OpenCodeZenProvider {
 
 	fn get_api_key(&self) -> Result<String> {
 		get_opencode_api_key("opencode-zen")
+	}
+
+	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
+		zen_pricing(model).or_else(|| crate::llm::reference_models::get_reference_pricing(model))
 	}
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {

@@ -489,6 +489,33 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 
 const QWEN_PLUS_LONG_CONTEXT_THRESHOLD: u64 = 256_000;
 
+/// Rows Model Studio bills busy/idle. On the model-pricing page (2026-12-16) their
+/// off-peak input and output rates are half the peak ones, and so is the V4.1
+/// Flash cache hit ($0.003 against $0.006); the dated V4 snapshots list no cache
+/// rate per tier, so their cache hit is halved with the rest. The moving
+/// `deepseek-v4-pro` and `deepseek-v4-flash` aliases have flat rates.
+const OFF_PEAK_MODELS: &[&str] = &["deepseek-v4.1-flash", "deepseek-v4-pro-0813", "deepseek-v4-flash-0731"];
+const OFF_PEAK_RATE_SHARE: f64 = 0.5;
+/// "Off-peak hours are from 22:00 to 8:00 the next day (UTC+8), and all other
+/// hours are Peak hours" (model-pricing page, 2026-12-16): peak is 00:00-14:00
+/// UTC, every day.
+const PEAK_HOURS_UTC: std::ops::Range<u64> = 0..14;
+
+/// Share of the `PRICING` rate billed at `time`: off-peak hours halve the rows
+/// that bill busy/idle.
+fn rate_share_at(model: &str, time: std::time::SystemTime) -> f64 {
+	let (_, hour) = crate::llm::utils::utc_day_and_hour(time);
+	if !PEAK_HOURS_UTC.contains(&hour)
+		&& OFF_PEAK_MODELS
+			.iter()
+			.any(|pattern| contains_ignore_ascii_case(model, pattern))
+	{
+		OFF_PEAK_RATE_SHARE
+	} else {
+		1.0
+	}
+}
+
 // Implicit cache lifetimes, for models without the explicit cache. Model Studio gives
 // the implicit cache "no fixed validity period"
 // (<https://www.alibabacloud.com/help/en/model-studio/context-cache>). Measured
@@ -538,12 +565,11 @@ fn calculate_local_usage_cost(
 		cache_read = input * EXPLICIT_CACHE_HIT_SHARE;
 	}
 
-	Some(
-		(input_tokens as f64 / 1_000_000.0) * input
-			+ (cache_write_tokens as f64 / 1_000_000.0) * cache_write
-			+ (cache_read_tokens as f64 / 1_000_000.0) * cache_read
-			+ (output_tokens as f64 / 1_000_000.0) * output,
-	)
+	let list_cost = (input_tokens as f64 / 1_000_000.0) * input
+		+ (cache_write_tokens as f64 / 1_000_000.0) * cache_write
+		+ (cache_read_tokens as f64 / 1_000_000.0) * cache_read
+		+ (output_tokens as f64 / 1_000_000.0) * output;
+	Some(list_cost * rate_share_at(model, std::time::SystemTime::now()))
 }
 
 #[async_trait::async_trait]
@@ -623,6 +649,7 @@ impl AiProvider for AlibabaProvider {
 		configured_mode() == ApiMode::OpenAi && natively_enforces_response_schema(model)
 	}
 
+	/// Peak list rates; the cost of a finished request applies `rate_share_at`.
 	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
 		model_pricing(model)
 	}

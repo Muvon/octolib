@@ -188,10 +188,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(0.10, 0.50, 0.125, 0.01),
 	},
 	ReferenceModelEntry {
-		// OpenRouter's moving alias for DeepSeek's Pro tier; rates as listed there.
+		// OpenRouter's moving alias for DeepSeek's Pro tier. It bills V4 Pro's
+		// peak/off-peak card there (catalog, 2026-12-16): peak rates as the static
+		// baseline, off-peak is half.
 		pattern: "deepseek-pro-latest",
 		capabilities: caps(false, false, true, 1_048_576),
-		pricing: pricing(0.1307, 4.40, 0.1307, 0.13),
+		pricing: pricing(1.32, 3.96, 1.32, 0.044),
 	},
 	ReferenceModelEntry {
 		// Vertical GPT-6 models at OpenAI's rates (matches providers/openai.rs).
@@ -236,11 +238,20 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(2.00, 10.00, 2.00, 0.10),
 	},
 	ReferenceModelEntry {
-		// DeepSeek V4.1 Flash October 17 update (OpenRouter, OpenCode Go). Must
-		// precede deepseek-v4.1-flash, whose rates are the earlier release's.
+		// DeepSeek V4.1 Flash October 17 snapshot at OpenRouter's catalog rate
+		// (2026-12-16). Must precede deepseek-v4.1-flash.
 		pattern: "deepseek-v4.1-flash-1017",
 		capabilities: caps(true, false, true, 1_048_576),
-		pricing: pricing(0.02, 0.20, 0.02, 0.001),
+		pricing: pricing(0.045, 0.25, 0.045, 0.0025),
+	},
+	ReferenceModelEntry {
+		// DeepSeek V4.1 Flash December 14 snapshot, served as `deepseek-flash`:
+		// DeepSeek's peak rates as the static baseline, off-peak is half
+		// (https://api-docs.deepseek.com/quick_start/pricing, 2026-12-16).
+		// Must precede deepseek-v4.1-flash.
+		pattern: "deepseek-v4.1-flash-1214",
+		capabilities: caps(true, false, true, 1_048_576),
+		pricing: pricing(0.3, 1.2, 0.3, 0.006),
 	},
 	ReferenceModelEntry {
 		// Qwen4-35B-A3B: Alibaba international list price; cache read from OpenRouter.
@@ -1398,6 +1409,14 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pattern: "deepseek-flash",
 		capabilities: caps(true, false, true, 1_000_000),
 		pricing: pricing(0.3, 1.2, 0.3, 0.006),
+	},
+	ReferenceModelEntry {
+		// OpenCode Zen's free V4.1 Flash 1214 route: 200K context, $0
+		// (https://opencode.ai/zen/v1/models, 2026-12-16). Must precede
+		// deepseek-v4.1-flash.
+		pattern: "deepseek-v4.1-flash-free",
+		capabilities: caps(true, false, true, 200_000),
+		pricing: pricing(0.0, 0.0, 0.0, 0.0),
 	},
 	ReferenceModelEntry {
 		// OpenCode Zen's faster V4.1 Flash routes, priced from its own catalog

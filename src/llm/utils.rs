@@ -93,6 +93,24 @@ pub fn calculate_cost_from_pricing_table(
 	Some(regular_input_cost + cache_write_cost + cache_read_cost + output_cost)
 }
 
+const SECONDS_PER_DAY: u64 = 86_400;
+const SECONDS_PER_HOUR: u64 = 3_600;
+
+/// Whole days since 1970-01-01 and the hour of the day, both in UTC, for the
+/// providers that bill by time of day. A time before the epoch reads as the epoch.
+pub(crate) fn utc_day_and_hour(time: std::time::SystemTime) -> (u64, u64) {
+	let secs = time
+		.duration_since(std::time::SystemTime::UNIX_EPOCH)
+		.map(|elapsed| elapsed.as_secs())
+		.unwrap_or(0);
+	(secs / SECONDS_PER_DAY, (secs % SECONDS_PER_DAY) / SECONDS_PER_HOUR)
+}
+
+/// Monday is 0 and Sunday 6; 1970-01-01 was a Thursday.
+pub(crate) fn utc_weekday(days_since_epoch: u64) -> u64 {
+	(days_since_epoch + 3) % 7
+}
+
 /// Normalize a tool-parameter JSON schema to scalar `"type"` keywords.
 ///
 /// Collapses `"type": [T, "null"]` to `T` and `anyOf: [X, {"type": "null"}]`

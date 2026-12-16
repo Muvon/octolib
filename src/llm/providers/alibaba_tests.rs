@@ -164,6 +164,34 @@ fn test_macaron_models_use_their_list_prices() {
 }
 
 #[test]
+fn deepseek_busy_idle_rows_bill_half_off_peak() {
+	use std::time::{Duration, SystemTime};
+	// Wednesday 2026-12-16 00:00 UTC; peak is 00:00-14:00 UTC (08:00-22:00 UTC+8).
+	const WEDNESDAY: u64 = 1_797_379_200;
+	let at = |hour: u64| SystemTime::UNIX_EPOCH + Duration::from_secs(WEDNESDAY + hour * 3_600);
+
+	for model in [
+		"deepseek-v4.1-flash-1214",
+		"deepseek-v4-pro-0813",
+		"deepseek-v4-flash-0731",
+	] {
+		assert_eq!(rate_share_at(model, at(0)), 1.0, "{model}");
+		assert_eq!(rate_share_at(model, at(13)), 1.0, "{model}");
+		assert_eq!(rate_share_at(model, at(14)), 0.5, "{model}");
+		assert_eq!(rate_share_at(model, at(23)), 0.5, "{model}");
+	}
+	// The moving aliases and other models keep one rate all day.
+	for model in ["deepseek-v4-pro", "deepseek-v4-flash", "qwen3.8-max"] {
+		assert_eq!(rate_share_at(model, at(20)), 1.0, "{model}");
+	}
+	// The 1214 snapshot lists the alias's International rate (2026-12-16).
+	let p = AlibabaProvider::new()
+		.get_model_pricing("deepseek-v4.1-flash-1214")
+		.unwrap();
+	assert_eq!((p.input_price_per_1m, p.output_price_per_1m), (0.30, 1.20));
+}
+
+#[test]
 fn test_pricing_qwen() {
 	let provider = AlibabaProvider::new();
 

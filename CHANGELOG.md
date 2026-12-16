@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.61.1] - 2026-12-16
+
+DeepSeek V4 pricing is updated across providers.
+
+### 🐛 Bug Fixes & Stability
+
+- **llm**: update DeepSeek V4 pricing across providers `d0d7484b`
+
 ## [0.61.0] - 2026-12-16
 
 Provider model and pricing catalogs expand, while failed Responses statuses and strict-schema handling are corrected.

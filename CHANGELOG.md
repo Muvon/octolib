@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.61.0] - 2026-12-16
+
+Provider model and pricing catalogs expand, while failed Responses statuses and strict-schema handling are corrected.
+
+### ✨ New Features & Enhancements
+
+- **llm**: extend provider model and pricing catalogs `d9a2bf89`
+
+### 🔧 Improvements & Optimizations
+
+- **llm**: format isoquant model metadata `297c0f0a`
+
+### 🐛 Bug Fixes & Stability
+
+- **xai**: report incomplete and failed Responses statuses `450f3b27`
+- **llm**: inject additionalProperties into $defs and definitions in strict schema `366cb4d3`
+- **isoquant**: refresh Isoquant model catalog metadata `5cada3bc`
+- **llm**: deprecate free Muse Spark contributor routes `5a0e82f6`
+
 ## [0.60.1] - 2026-12-12
 
 GPT-6.3-Astra pricing is now supported; published model input-token limits are corrected, and terminal labels match case-insensitively.

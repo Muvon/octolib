@@ -64,7 +64,7 @@ reqwest = { version = "0.12", features = ["json", "multipart", "rustls-tls", "ru
 # 0.5.x shares the existing reqwest 0.12 client and its TLS/proxy configuration.
 reqwest-websocket = { version = "0.5.1", optional = true }
 futures-util = { version = "0.3", features = ["sink"], optional = true }
-tokio = { version = "1.54.1", features = ["time", "sync", "macros", "rt-multi-thread", "net", "io-util"] }
+tokio = { version = "1.54.2", features = ["time", "sync", "macros", "rt-multi-thread", "net", "io-util"] }
 # Only the `Layer`/`Service` traits, for the connect-timing layer.
 tower = { version = "0.5", default-features = false }
 arc-swap = "1"
@@ -72,7 +72,7 @@ base64 = { version = "0.22", optional = true }
 crossterm = { version = "0.29.0", optional = true }
 fuzzy-matcher = { version = "0.3.7", optional = true }
 thiserror = "2.0.21"
-tracing = "0.1.44"
+tracing = "0.1.45"
 dirs = "7.0.0"
 jsonwebtoken = { version = "10", optional = true }
 # Schema validation only — no $ref resolution over HTTP/file needed (client
@@ -86,7 +86,7 @@ hex = "0.4"
 # Configuration file handling (utils::config_migration / utils::config_file):
 # toml_edit preserves user comments and formatting across migrations, fs4 gives
 # the cross-platform advisory lock, uuid names the atomic-write temp file.
-toml_edit = "0.25.21"
+toml_edit = "0.25.22"
 fs4 = "0.8.4"
 uuid = { version = "1", features = ["v4"] }
 
@@ -226,7 +226,7 @@ name = "reranker_comparison"
 required-features = ["reranker"]
 
 [dev-dependencies]
-tokio = { version = "1.54.1", features = ["test-util"] }
+tokio = { version = "1.54.2", features = ["test-util"] }
 tokio-tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }
 # Examples encode local media inline regardless of which features are on.
 base64 = "0.22"
@@ -244,12 +244,12 @@ strip = "symbols"
 # Keep Apple dependencies off other platforms without a separate helper crate.
 [target.'cfg(target_os = "macos")'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "api-24", "coreml"], optional = true }
-fastembed = { version = "7.8.1", default-features = false, features = ["hf-hub-rustls-tls", "ort-download-binaries-rustls-tls"], optional = true }
+fastembed = { version = "7.8.2", default-features = false, features = ["hf-hub-rustls-tls", "ort-download-binaries-rustls-tls"], optional = true }
 candle-core = { version = "0.11.1", features = ["metal"], optional = true }
 candle-nn = { version = "0.11.1", features = ["metal"], optional = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-fastembed = { version = "7.8.1", default-features = false, features = ["hf-hub-rustls-tls", "ort-download-binaries-rustls-tls"], optional = true }
+fastembed = { version = "7.8.2", default-features = false, features = ["hf-hub-rustls-tls", "ort-download-binaries-rustls-tls"], optional = true }
 candle-core = { version = "0.11.1", optional = true }
 candle-nn = { version = "0.11.1", optional = true }
 

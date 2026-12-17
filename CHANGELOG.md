@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.61.2] - 2026-12-17
+
+OpenAI tool outputs now preserve cache breakpoints.
+
+### 🔧 Improvements & Optimizations
+
+- **workflows**: use shared Rust toolchain workflow `daf8791e`
+
+### 🐛 Bug Fixes & Stability
+
+- **openai**: preserve cache breakpoints on tool outputs `719d11e1`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.61.1] - 2026-12-16
 
 DeepSeek V4 pricing is updated across providers.

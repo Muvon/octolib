@@ -448,6 +448,120 @@ async fn responses_providers_keep_the_complete_terminal_response() {
 	}
 }
 
+async fn openai_cache_request(
+	mock: &MockHttp,
+	messages: &[crate::llm::types::Message],
+	model: &str,
+) -> Result<crate::llm::types::ProviderResponse> {
+	use crate::llm::providers::OpenAiProvider;
+	use crate::llm::traits::AiProvider;
+	use crate::llm::types::ChatCompletionParams;
+	use crate::test_support::env::EnvGuard;
+
+	let _env = EnvGuard::new().set("OPENAI_API_URL", &mock.url);
+	let mut params = ChatCompletionParams::new(messages, model, 100)
+		.with_api_key("mock-key".to_owned())
+		.with_prompt_cache_key("stable-session");
+	params.max_retries = 0;
+	OpenAiProvider::new().chat_completion(params).await
+}
+
+fn openai_cache_mock() -> MockHttp {
+	let body = json!({
+		"id": "resp_mock",
+		"status": "completed",
+		"output": [{"type": "message", "content": [{"type": "output_text", "text": "hello"}]}],
+		"usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+	});
+	MockHttp::start(vec![(
+		200,
+		wire(&[json!({"type": "response.completed", "response": body})], false),
+	)])
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn openai_tool_cache_breakpoints_reach_the_responses_upstream() {
+	use crate::llm::types::Message;
+
+	let mock = openai_cache_mock();
+	let mut assistant = Message::assistant("");
+	assistant.id = Some("resp_previous".to_owned());
+	assistant.provider_items = Some(json!({"items": [
+		{"type": "function_call", "call_id": "call_function", "name": "read", "arguments": "{}"},
+		{"type": "custom_tool_call", "call_id": "call_custom", "name": "code", "input": "run()"},
+		{"type": "function_call", "call_id": "call_plain", "name": "read", "arguments": "{}"}
+	]}));
+	let messages = [
+		assistant,
+		Message::tool("function result", "call_function", "read").with_cache_marker(),
+		Message::tool("custom result", "call_custom", "code").with_cache_marker(),
+		Message::tool("plain result", "call_plain", "read"),
+	];
+
+	for (model, explicit) in [("gpt-5.5", false), ("gpt-5.6", true)] {
+		assert_eq!(
+			openai_cache_request(&mock, &messages, model).await.unwrap().content,
+			"hello"
+		);
+		let requests = mock.requests();
+		let request: Value = serde_json::from_str(&requests.last().unwrap().body).unwrap();
+		assert_eq!(request["previous_response_id"], "resp_previous");
+		assert_eq!(request["prompt_cache_key"], "stable-session");
+		let input = request["input"].as_array().unwrap();
+		assert_eq!(input.len(), 3);
+		for (item, (kind, call_id, text)) in input.iter().zip([
+			("function_call_output", "call_function", "function result"),
+			("custom_tool_call_output", "call_custom", "custom result"),
+		]) {
+			assert_eq!(item["type"], kind);
+			assert_eq!(item["call_id"], call_id);
+			let expected = if explicit {
+				json!([{"type": "input_text", "text": text, "prompt_cache_breakpoint": {"mode": "explicit"}}])
+			} else {
+				json!(text)
+			};
+			assert_eq!(item["output"], expected, "{model}: {kind}");
+		}
+		assert_eq!(
+			input[2],
+			json!({"type": "function_call_output", "call_id": "call_plain", "output": "plain result"})
+		);
+		if explicit {
+			assert_eq!(
+				request["prompt_cache_options"],
+				json!({"mode": "explicit", "ttl": "30m"})
+			);
+		} else {
+			assert!(request.get("prompt_cache_options").is_none());
+		}
+	}
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn openai_tool_cache_breakpoints_share_the_message_limit() {
+	use crate::llm::types::Message;
+
+	let mock = openai_cache_mock();
+	let mut messages = vec![
+		Message::system("instructions").with_cache_marker(),
+		Message::user("request").with_cache_marker(),
+		Message::assistant("prior answer").with_cache_marker(),
+		Message::tool("result", "call_first", "read").with_cache_marker(),
+	];
+	openai_cache_request(&mock, &messages, "gpt-5.6").await.unwrap();
+	assert_eq!(mock.requests().len(), 1);
+
+	messages.push(Message::tool("second result", "call_second", "read").with_cache_marker());
+	let result = openai_cache_request(&mock, &messages, "gpt-5.6").await;
+	assert_eq!(mock.requests().len(), 1, "five mixed breakpoints must fail before HTTP");
+	assert_eq!(
+		result.unwrap_err().to_string(),
+		"OpenAI GPT-5.6 supports at most 4 explicit prompt cache breakpoints per request; got 5"
+	);
+}
+
 #[tokio::test]
 #[serial_test::serial(retry_log)]
 async fn truncated_stream_retries_but_malformed_and_permanent_errors_do_not() {

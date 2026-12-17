@@ -1268,9 +1268,27 @@ fn tool_images_use_responses_output_blocks_in_replay_and_continuation() {
 			assert_eq!(input[0]["output"][2]["image_url"], "https://example.com/screenshot.jpg");
 		}
 	}
-	let text = Message::tool("body", "call_text", "view").with_cache_marker();
-	let input = messages_to_input(&[text], None, true, None, None).unwrap();
-	assert_eq!(input[0]["output"], "body");
+}
+
+#[test]
+fn cached_video_only_tool_results_do_not_emit_video_blocks() {
+	use crate::llm::types::{SourceType, VideoAttachment};
+
+	let message = Message::tool("body", "call_text", "view")
+		.with_cache_marker()
+		.with_videos(vec![VideoAttachment {
+			data: VideoData::Url("https://example.com/clip.mp4".to_owned()),
+			media_type: "video/mp4".to_owned(),
+			source_type: SourceType::Url,
+			dimensions: None,
+			size_bytes: None,
+			duration_secs: None,
+		}]);
+	let input = messages_to_input(&[message], None, true, None, None).unwrap();
+	assert_eq!(
+		input[0]["output"],
+		serde_json::json!([{"type": "input_text", "text": "body", "prompt_cache_breakpoint": {"mode": "explicit"}}])
+	);
 }
 
 #[test]

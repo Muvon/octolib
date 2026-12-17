@@ -253,7 +253,8 @@ pub(super) fn messages_to_input(
 			"input_text"
 		};
 
-		if !has_images && !has_videos {
+		// Video-only tool results use the text output shape.
+		if !has_images && (!has_videos || msg.role == "tool") {
 			// No attachments: keep the simple string shape unless a cache breakpoint
 			// is explicitly requested.
 			if explicit_cache_breakpoints && msg.cached {
@@ -386,7 +387,9 @@ pub(super) fn messages_to_input(
 				items.push(serde_json::json!({
 					"type": if is_custom { "custom_tool_call_output" } else { "function_call_output" },
 					"call_id": call_id,
-					"output": if msg.images.as_ref().is_some_and(|images| !images.is_empty()) {
+					"output": if (explicit_cache_breakpoints && msg.cached)
+						|| msg.images.as_ref().is_some_and(|images| !images.is_empty())
+					{
 						content(msg)
 					} else {
 						serde_json::json!(msg.content)
@@ -461,7 +464,8 @@ fn resolve_previous_response_id(messages: &[Message], explicit: Option<String>) 
 fn count_explicit_cache_breakpoints(input: &[serde_json::Value]) -> usize {
 	input
 		.iter()
-		.filter_map(|item| item.get("content").and_then(serde_json::Value::as_array))
+		.flat_map(|item| [item.get("content"), item.get("output")])
+		.filter_map(|value| value.and_then(serde_json::Value::as_array))
 		.flatten()
 		.filter(|block| block.get("prompt_cache_breakpoint").is_some())
 		.count()

@@ -191,13 +191,16 @@ const GOOGLE_APPLICATION_CREDENTIALS_ENV: &str = "GOOGLE_APPLICATION_CREDENTIALS
 const GOOGLE_VERTEX_PROJECT_ID_ENV: &str = "GOOGLE_VERTEX_PROJECT_ID";
 const GOOGLE_VERTEX_LOCATION_ENV: &str = "GOOGLE_VERTEX_LOCATION";
 const GOOGLE_VERTEX_API_URL_ENV: &str = "GOOGLE_VERTEX_API_URL";
-const GOOGLE_VERTEX_API_URL_TEMPLATE: &str =
-	"https://aiplatform.googleapis.com/v1/projects/{project}/locations/{location}/endpoints/openapi/chat/completions";
 
 fn default_vertex_api_url(project: &str, location: &str) -> String {
-	GOOGLE_VERTEX_API_URL_TEMPLATE
-		.replace("{project}", project)
-		.replace("{location}", location)
+	let location = location.trim();
+	let loc_lower = location.to_ascii_lowercase();
+	let host = match loc_lower.as_str() {
+		"global" => "aiplatform.googleapis.com".to_string(),
+		"us" | "eu" => format!("aiplatform.{loc_lower}.rep.googleapis.com"),
+		_ => format!("{location}-aiplatform.googleapis.com"),
+	};
+	format!("https://{host}/v1/projects/{project}/locations/{location}/endpoints/openapi/chat/completions")
 }
 
 /// Whether a normalized id belongs to the Gemini 4 generation. Helium's id
@@ -541,7 +544,8 @@ impl AiProvider for GoogleVertexProvider {
 			let project = resolve_vertex_project_id(&credentials_file)?;
 			let location = env::var(GOOGLE_VERTEX_LOCATION_ENV)
 				.ok()
-				.filter(|s| !s.trim().is_empty())
+				.map(|s| s.trim().to_string())
+				.filter(|s| !s.is_empty())
 				.unwrap_or_else(|| default_vertex_location(&params.model).to_string());
 			default_vertex_api_url(&project, &location)
 		};

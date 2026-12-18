@@ -1738,6 +1738,7 @@ fn an_unknown_role_is_dropped_from_the_request() {
 fn reasoning_details_become_one_thinking_block() {
 	let message = |details: serde_json::Value| OpenAiCompatResponseMessage {
 		content: Some("answer".to_owned()),
+		refusal: None,
 		tool_calls: None,
 		reasoning_details: Some(details),
 		reasoning: None,
@@ -1841,6 +1842,32 @@ async fn a_native_ollama_reply_is_read_from_message() {
 	.await
 	.unwrap_err();
 	assert!(error.to_string().contains("No choices/message in response"), "{error}");
+}
+
+#[tokio::test]
+async fn refusal_is_surfaced_when_content_is_null_or_empty() {
+	use crate::test_support::mock_http::MockHttp;
+	let body = r#"{"id":"chatcmpl-1","choices":[{"message":{"role":"assistant","content":null,"refusal":"I cannot assist with that."},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#;
+	let mock = MockHttp::start(vec![(200, body.to_string())]);
+	let mut params = ChatCompletionParams::new(&[Message::user("hi")], "gpt-4o", 10);
+	params.max_retries = 0;
+	let response = chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "local",
+			usage_fallback_cost: None,
+			use_response_cost: false,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		"test-key".to_string(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap();
+	assert_eq!(response.content, "I cannot assist with that.");
 }
 
 /// A tool call of a type other than function is dropped, and the turn's

@@ -230,6 +230,15 @@ fn rebased_history_replays_encrypted_reasoning_before_function_calls() {
 }
 
 #[test]
+fn text_from_output_surfaces_refusal() {
+	let output = vec![json!({
+		"type": "message",
+		"content": [{"type": "refusal", "refusal": "I cannot assist with that."}]
+	})];
+	assert_eq!(text_from_output(&output), "I cannot assist with that.");
+}
+
+#[test]
 fn xai_ids_gate_automatic_stateful_continuation() {
 	let mut assistant = Message::assistant("");
 	assistant.id = Some("xai_response:abc-123".to_string());

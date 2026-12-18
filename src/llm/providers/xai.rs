@@ -455,10 +455,13 @@ fn text_from_output(output: &[Value]) -> String {
 	{
 		if let Some(parts) = item.get("content").and_then(Value::as_array) {
 			for part in parts {
-				if part.get("type").and_then(Value::as_str) == Some("output_text") {
-					if let Some(value) = part.get("text").and_then(Value::as_str) {
-						text.push(value);
-					}
+				let piece = match part.get("type").and_then(Value::as_str) {
+					Some("output_text") => part.get("text").and_then(Value::as_str),
+					Some("refusal") => part.get("refusal").and_then(Value::as_str),
+					_ => None,
+				};
+				if let Some(value) = piece {
+					text.push(value);
 				}
 			}
 		}

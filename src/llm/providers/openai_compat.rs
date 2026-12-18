@@ -716,6 +716,8 @@ struct OpenAiCompatResponseMessage {
 	#[serde(default)]
 	content: Option<String>,
 	#[serde(default)]
+	refusal: Option<String>,
+	#[serde(default)]
 	tool_calls: Option<Vec<OpenAiCompatToolCall>>,
 	#[serde(default)]
 	reasoning_details: Option<serde_json::Value>,
@@ -1145,7 +1147,10 @@ async fn execute_request(
 		return Err(anyhow::anyhow!("No choices/message in response"));
 	};
 
-	let content = message.content.clone().unwrap_or_default();
+	let content = match message.content.as_deref() {
+		Some(c) if !c.is_empty() => c.to_string(),
+		_ => message.refusal.clone().unwrap_or_default(),
+	};
 
 	let reasoning_details = &message.reasoning_details;
 	let (content, mut thinking) = if uses_google_thought_summaries(config.provider_name, &params.model) {

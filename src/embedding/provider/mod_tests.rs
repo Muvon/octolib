@@ -656,3 +656,20 @@ fn a_reply_must_carry_one_nonempty_numeric_vector_per_input() {
 		assert!(error.to_string().contains(expected), "{name}: {error}");
 	}
 }
+
+#[test]
+#[serial_test::serial]
+fn blank_api_key_is_treated_as_unset() {
+	let config = crate::embedding::types::EmbeddingConfig::default();
+	for (provider, var) in [
+		(EmbeddingProviderType::Jina, "JINA_API_KEY"),
+		(EmbeddingProviderType::Voyage, "VOYAGE_API_KEY"),
+		(EmbeddingProviderType::Google, "GOOGLE_API_KEY"),
+		(EmbeddingProviderType::Local, "LOCAL_EMBED_API_KEY"),
+	] {
+		for blank in ["", "  \t "] {
+			let _env = crate::test_support::env::EnvGuard::new().set(var, blank);
+			assert_eq!(config.get_api_key(&provider), None, "{provider:?} with {blank:?}");
+		}
+	}
+}

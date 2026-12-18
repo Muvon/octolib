@@ -14,7 +14,7 @@
 
 //! Jina AI reranker provider implementation
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -107,7 +107,7 @@ impl JinaProvider {
 		documents: Vec<String>,
 		top_k: Option<usize>,
 	) -> Result<RerankResponse> {
-		let jina_api_key = std::env::var("JINA_API_KEY").context("JINA_API_KEY environment variable not set")?;
+		let jina_api_key = super::require_api_key("JINA_API_KEY")?;
 
 		let mut request_body = json!({
 			"query": query,

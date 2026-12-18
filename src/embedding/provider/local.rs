@@ -103,7 +103,7 @@ impl LocalEmbeddingProvider {
 	}
 
 	fn api_key() -> Option<String> {
-		std::env::var(LOCAL_EMBED_API_KEY_ENV).ok()
+		super::optional_api_key(LOCAL_EMBED_API_KEY_ENV)
 	}
 }
 

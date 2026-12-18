@@ -14,7 +14,7 @@
 
 //! Voyage AI reranker provider implementation
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -122,7 +122,7 @@ impl VoyageProvider {
 		top_k: Option<usize>,
 		truncation: bool,
 	) -> Result<RerankResponse> {
-		let voyage_api_key = std::env::var("VOYAGE_API_KEY").context("VOYAGE_API_KEY environment variable not set")?;
+		let voyage_api_key = super::require_api_key("VOYAGE_API_KEY")?;
 
 		// Build request body
 		let mut request_body = json!({

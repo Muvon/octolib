@@ -54,7 +54,7 @@ impl LocalRerankerProvider {
 	}
 
 	fn api_key() -> Option<String> {
-		std::env::var(LOCAL_RERANK_API_KEY_ENV).ok()
+		super::optional_api_key(LOCAL_RERANK_API_KEY_ENV)
 	}
 }
 

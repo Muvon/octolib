@@ -14,7 +14,7 @@
 
 //! OpenRouter embedding provider implementation
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
@@ -29,7 +29,7 @@ static SUPPORTED_MODELS: OnceLock<Vec<String>> = OnceLock::new();
 /// Fetch the list of supported embedding model IDs from OpenRouter.
 /// Returns an empty vec on failure so callers degrade gracefully.
 async fn fetch_supported_models() -> Vec<String> {
-	let Ok(api_key) = std::env::var("OPENROUTER_API_KEY") else {
+	let Some(api_key) = super::optional_api_key("OPENROUTER_API_KEY") else {
 		return Vec::new();
 	};
 
@@ -163,7 +163,7 @@ impl OpenRouterProvider {
 		model: &str,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
-		let api_key = std::env::var("OPENROUTER_API_KEY").context("OPENROUTER_API_KEY environment variable not set")?;
+		let api_key = super::require_api_key("OPENROUTER_API_KEY")?;
 
 		// Apply input type prefixes - OpenRouter does not have a native input_type field
 		let processed_texts: Vec<String> = texts.into_iter().map(|text| input_type.apply_prefix(&text)).collect();

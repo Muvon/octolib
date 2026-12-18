@@ -120,7 +120,7 @@ impl GoogleProvider {
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
 		// Google's embedContent returns no token usage, so estimate with tiktoken.
 		let est_tokens: u64 = texts.iter().map(|t| crate::embedding::count_tokens(t) as u64).sum();
-		let google_api_key = std::env::var("GOOGLE_API_KEY").context("GOOGLE_API_KEY environment variable not set")?;
+		let google_api_key = super::require_api_key("GOOGLE_API_KEY")?;
 
 		// For batch processing, we'll need to send individual requests as Google's API structure is different
 		let mut all_embeddings = Vec::new();

@@ -46,6 +46,16 @@ fn http_client() -> Client {
 	(*HTTP_CLIENT.load_full()).clone()
 }
 
+/// Read an optional API key from the environment, treating blank values as unset.
+pub(crate) fn optional_api_key(var: &str) -> Option<String> {
+	std::env::var(var).ok().filter(|key| !key.trim().is_empty())
+}
+
+/// Read a required API key from the environment, treating blank values as unset.
+pub(super) fn require_api_key(var: &str) -> Result<String> {
+	optional_api_key(var).with_context(|| format!("{var} environment variable not set"))
+}
+
 // Feature-specific provider modules
 #[cfg(feature = "fastembed")]
 pub mod fastembed;

@@ -14,7 +14,7 @@
 
 //! OpenAI embedding provider implementation
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::{json, Value};
 
 use super::super::types::InputType;
@@ -120,7 +120,7 @@ impl OpenAIProvider {
 		model: &str,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
-		let openai_api_key = std::env::var("OPENAI_API_KEY").context("OPENAI_API_KEY environment variable not set")?;
+		let openai_api_key = super::require_api_key("OPENAI_API_KEY")?;
 
 		// Apply input type prefixes since OpenAI doesn't have native input_type support
 		let processed_texts: Vec<String> = texts.into_iter().map(|text| input_type.apply_prefix(&text)).collect();

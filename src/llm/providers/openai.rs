@@ -979,9 +979,11 @@ struct ResponseOutput {
 #[derive(Deserialize, Debug)]
 struct ResponseContent {
 	#[serde(rename = "type")]
-	content_type: String, // "output_text"
+	content_type: String, // "output_text" | "refusal"
 	#[serde(default)]
 	text: Option<String>,
+	#[serde(default)]
+	refusal: Option<String>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -1183,13 +1185,16 @@ pub(super) fn parse_responses_api_response(
 			"message" => {
 				if let Some(content_array) = &output.content {
 					for content_item in content_array {
-						if content_item.content_type == "output_text" {
-							if let Some(text) = &content_item.text {
-								if !content.is_empty() {
-									content.push('\n');
-								}
-								content.push_str(text);
+						let piece = match content_item.content_type.as_str() {
+							"output_text" => content_item.text.as_deref(),
+							"refusal" => content_item.refusal.as_deref(),
+							_ => None,
+						};
+						if let Some(text) = piece {
+							if !content.is_empty() {
+								content.push('\n');
 							}
+							content.push_str(text);
 						}
 					}
 				}

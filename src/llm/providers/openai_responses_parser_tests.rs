@@ -49,7 +49,7 @@ fn message_outputs_join_with_newlines_and_set_content() {
 fn non_text_content_items_are_ignored() {
 	let response = json!({
 		"output": [
-			{"type": "message", "content": [{"type": "refusal", "refusal": "no"}]}
+			{"type": "message", "content": [{"type": "output_audio", "data": "abc"}]}
 		],
 		"usage": usage_json(1, 1, 2)
 	});
@@ -58,6 +58,21 @@ fn non_text_content_items_are_ignored() {
 		parse_responses_api_response(json!({"model": "gpt-4o"}), response, "openai", 0, HashMap::new(), None).unwrap();
 
 	assert_eq!(parsed.content, "");
+}
+
+#[test]
+fn refusal_content_items_are_surfaced() {
+	let response = json!({
+		"output": [
+			{"type": "message", "content": [{"type": "refusal", "refusal": "I cannot assist with that."}]}
+		],
+		"usage": usage_json(1, 1, 2)
+	});
+
+	let parsed =
+		parse_responses_api_response(json!({"model": "gpt-4o"}), response, "openai", 0, HashMap::new(), None).unwrap();
+
+	assert_eq!(parsed.content, "I cannot assist with that.");
 }
 
 #[test]

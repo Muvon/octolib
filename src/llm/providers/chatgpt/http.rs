@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::{auth, with_usage_guidance, ResponseEvents, RetryableStreamError, SESSION_HEADER};
+use super::{auth, with_guidance, ResponseEvents, RetryableStreamError, SESSION_HEADER};
 use crate::llm::{
 	providers::{shared, streaming},
 	retry,
@@ -107,18 +107,18 @@ pub(super) async fn complete(params: &ChatCompletionParams, request_body: &Value
 				};
 
 				if !captured.status.is_success() {
-					let code = serde_json::from_str::<Value>(&captured.body)
-						.ok()
-						.and_then(|body| body["error"]["code"].as_str().map(str::to_owned));
+					let error = serde_json::from_str::<Value>(&captured.body)
+						.map(|body| body["error"].clone())
+						.unwrap_or_default();
 					let message = format!("ChatGPT API error {}: {}", captured.status, captured.body);
 					if retry::is_retryable_status(captured.status.as_u16())
-						&& !code
-							.as_deref()
+						&& !error["code"]
+							.as_str()
 							.is_some_and(|code| code.starts_with("subscription_sharing_usage"))
 					{
 						return Err(retry::retryable_status_error(&captured, message));
 					}
-					return Ok(Err(with_usage_guidance(code.as_deref(), message)));
+					return Ok(Err(with_guidance(&error, message)));
 				}
 
 				let turn_state = if capture_turn_state {

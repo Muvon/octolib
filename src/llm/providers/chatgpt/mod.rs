@@ -208,6 +208,14 @@ const TRANSIENT_ERROR_CODES: [&str; 6] = [
 	"websocket_connection_limit_reached",
 ];
 
+/// The whole text of a refusal OpenAI does not explain. It arrives under generic
+/// codes (`invalid_request_error`, `invalid_prompt`), so only the message
+/// identifies it; policy blocks such as `cyber_policy` carry their own code.
+const REQUEST_BLOCKED_MESSAGE: &str = "Request blocked.";
+const REQUEST_BLOCKED_GUIDANCE: &str = "OpenAI blocked this request without giving a reason. \
+	Retry once; if it is blocked again, switch to another model or start a new session, \
+	because content already in this conversation may keep triggering the block.";
+
 /// A stream failure a retry can clear. Every other terminal event is the
 /// outcome of the request, which a retry would not change.
 #[derive(Debug, thiserror::Error)]
@@ -226,7 +234,16 @@ fn terminal_error(error: &Value, message: String) -> anyhow::Error {
 	if code.is_some_and(|code| TRANSIENT_ERROR_CODES.contains(&code)) {
 		RetryableStreamError::Transient(message).into()
 	} else {
-		with_usage_guidance(code, message)
+		with_guidance(error, message)
+	}
+}
+
+/// Lead an error the user can act on with guidance; any other stays as it is.
+fn with_guidance(error: &Value, message: String) -> anyhow::Error {
+	if error["message"] == REQUEST_BLOCKED_MESSAGE {
+		anyhow::Error::msg(format!("{REQUEST_BLOCKED_GUIDANCE}\n{message}"))
+	} else {
+		with_usage_guidance(error["code"].as_str(), message)
 	}
 }
 

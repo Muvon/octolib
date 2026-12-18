@@ -377,6 +377,43 @@ async fn request_faults_reported_mid_stream_are_not_retried() {
 }
 
 #[tokio::test]
+async fn unexplained_blocks_lead_with_guidance_and_keep_the_raw_error() {
+	// Shape of the plan-route event observed in a live session.
+	let blocked = r#"data: {"type":"error","error":{"message":"Request blocked.","type":"invalid_request_error","param":null,"code":"invalid_request_error"},"response_id":"resp_1","sequence_number":3}"#;
+	let error = merge_stream(blocked).await.unwrap_err();
+	assert!(!error.is::<RetryableStreamError>());
+	let text = error.to_string();
+	assert!(
+		text.starts_with("OpenAI blocked this request without giving a reason. Retry once;"),
+		"{}",
+		text
+	);
+	assert!(text.contains("\nChatGPT stream error: "), "{}", text);
+	assert!(text.contains("resp_1"), "{}", text);
+
+	let failed = r#"data: {"type":"response.failed","response":{"error":{"code":"invalid_prompt","message":"Request blocked."}}}"#;
+	let text = merge_stream(failed).await.unwrap_err().to_string();
+	assert!(text.starts_with(REQUEST_BLOCKED_GUIDANCE), "{}", text);
+	assert!(text.contains("\nChatGPT response failed: "), "{}", text);
+
+	// The same refusal can arrive as an HTTP 400 instead of a stream event.
+	let raw = "ChatGPT API error 400 Bad Request: {}";
+	let rejected = json!({"code": "invalid_prompt", "message": "Request blocked."});
+	let text = with_guidance(&rejected, raw.to_string()).to_string();
+	assert_eq!(text, format!("{REQUEST_BLOCKED_GUIDANCE}\n{raw}"));
+
+	// A body without a readable error, or with another message, stays as it is.
+	for other in [
+		Value::Null,
+		json!({}),
+		json!({"message": ""}),
+		json!({"message": "Invalid prompt."}),
+	] {
+		assert_eq!(with_guidance(&other, raw.to_string()).to_string(), raw);
+	}
+}
+
+#[tokio::test]
 async fn plan_usage_errors_lead_with_guidance_and_keep_the_raw_error() {
 	// Verbatim shape of the plan-route event observed when the app limit was hit.
 	let limit = r#"data: {"type":"error","error":{"type":"invalid_request_error","code":"subscription_sharing_usage_limit_exceeded","message":"The ChatGPT user has reached their Subscription Sharing usage limit.","param":null},"sequence_number":2}"#;

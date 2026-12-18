@@ -121,7 +121,7 @@ pub async fn download_artifact(
 						))
 					}
 				};
-				let key = std::env::var(environment).map_err(|_| MediaError::MissingApiKey(environment.to_string()))?;
+				let key = providers::shared::api_key(environment)?;
 				request = request.bearer_auth(key);
 			}
 			let mut response = request.send().await?;

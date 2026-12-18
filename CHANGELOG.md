@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.61.3] - 2026-12-18
+
+ChatGPT now shows guidance when requests are blocked without explanation.
+
+### 🐛 Bug Fixes & Stability
+
+- **chatgpt**: show guidance for unexplained request blocks `1add7caa`
+
 ## [0.61.2] - 2026-12-17
 
 OpenAI tool outputs now preserve cache breakpoints.

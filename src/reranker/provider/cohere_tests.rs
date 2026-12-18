@@ -159,3 +159,29 @@ fn test_cohere_model_validation() {
 		assert!(provider.is_model_supported());
 	}
 }
+
+#[tokio::test]
+#[serial_test::serial]
+async fn blank_api_key_is_treated_as_unset() {
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![]);
+	let provider = CohereProvider::new("rerank-english-v3.0").unwrap();
+	for blank in ["", "  \t "] {
+		let _env = crate::test_support::env::EnvGuard::new().set("COHERE_API_KEY", blank);
+		let error = provider
+			.rerank_at(
+				&format!("{}/v2/rerank", mock.base_url()),
+				"query",
+				vec!["doc".to_owned()],
+				None,
+			)
+			.await
+			.unwrap_err();
+		assert!(
+			error
+				.to_string()
+				.contains("COHERE_API_KEY environment variable not set"),
+			"blank={blank:?}: {error}"
+		);
+	}
+	assert!(mock.requests().is_empty());
+}

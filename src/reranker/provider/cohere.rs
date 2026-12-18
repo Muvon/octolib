@@ -14,7 +14,7 @@
 
 //! Cohere reranker provider implementation
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -68,7 +68,7 @@ impl CohereProvider {
 		documents: Vec<String>,
 		top_k: Option<usize>,
 	) -> Result<RerankResponse> {
-		let cohere_api_key = std::env::var("COHERE_API_KEY").context("COHERE_API_KEY environment variable not set")?;
+		let cohere_api_key = super::require_api_key("COHERE_API_KEY")?;
 
 		let mut request_body = json!({
 			"query": query,

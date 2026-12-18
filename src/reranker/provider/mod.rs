@@ -14,7 +14,7 @@
 
 //! Reranker providers module
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use reqwest::Client;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -55,6 +55,16 @@ pub use self::fastembed::FastEmbedProvider;
 
 #[cfg(feature = "huggingface")]
 pub use self::huggingface::HuggingFaceReranker;
+
+/// Read an optional API key from the environment, treating blank values as unset.
+pub(super) fn optional_api_key(var: &str) -> Option<String> {
+	std::env::var(var).ok().filter(|key| !key.trim().is_empty())
+}
+
+/// Read a required API key from the environment, treating blank values as unset.
+pub(super) fn require_api_key(var: &str) -> Result<String> {
+	optional_api_key(var).with_context(|| format!("{var} environment variable not set"))
+}
 
 /// The document a result at `index` scored, or an error when the reply names
 /// an index outside the documents that were sent.

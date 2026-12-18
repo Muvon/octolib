@@ -14,7 +14,7 @@
 
 //! Voyage AI embedding provider implementation
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::{json, Value};
 
 use super::super::types::InputType;
@@ -162,7 +162,7 @@ impl VoyageProvider {
 		// Voyage returns a real `usage.total_tokens`, so this rarely applies.
 		let est_tokens: u64 = texts.iter().map(|t| crate::embedding::count_tokens(t) as u64).sum();
 		let input_count = texts.len();
-		let voyage_api_key = std::env::var("VOYAGE_API_KEY").context("VOYAGE_API_KEY environment variable not set")?;
+		let voyage_api_key = super::require_api_key("VOYAGE_API_KEY")?;
 
 		// Build request body with optional input_type
 		let mut request_body = json!({

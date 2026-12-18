@@ -14,7 +14,7 @@
 
 //! Jina AI embedding provider implementation
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::{json, Value};
 
 use super::super::types::InputType;
@@ -161,7 +161,7 @@ impl JinaProvider {
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
 		let est_tokens: u64 = texts.iter().map(|t| crate::embedding::count_tokens(t) as u64).sum();
 		let input_count = texts.len();
-		let jina_api_key = std::env::var("JINA_API_KEY").context("JINA_API_KEY environment variable not set")?;
+		let jina_api_key = super::require_api_key("JINA_API_KEY")?;
 
 		let response_json: Value = super::request::send_json(
 			"jina",

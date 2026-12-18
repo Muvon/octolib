@@ -14,7 +14,7 @@
 
 //! Mixedbread AI reranker provider implementation
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -100,7 +100,7 @@ impl MixedbreadProvider {
 		documents: Vec<String>,
 		top_k: Option<usize>,
 	) -> Result<RerankResponse> {
-		let api_key = std::env::var("MXBAI_API_KEY").context("MXBAI_API_KEY environment variable not set")?;
+		let api_key = super::require_api_key("MXBAI_API_KEY")?;
 
 		let mut request_body = json!({
 			"model": self.model_name,

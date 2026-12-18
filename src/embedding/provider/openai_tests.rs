@@ -229,3 +229,27 @@ fn test_model_validation() {
 		assert!(provider.is_model_supported());
 	}
 }
+
+#[tokio::test]
+#[serial_test::serial]
+async fn blank_api_key_is_treated_as_unset() {
+	let mock = MockHttp::start(vec![]);
+	for blank in ["", "  \t "] {
+		let _env = EnvGuard::new().set("OPENAI_API_KEY", blank);
+		let error = OpenAIProvider::generate_embeddings_batch_at(
+			&endpoint(&mock),
+			vec!["hello".to_owned()],
+			"text-embedding-3-small",
+			InputType::None,
+		)
+		.await
+		.unwrap_err();
+		assert!(
+			error
+				.to_string()
+				.contains("OPENAI_API_KEY environment variable not set"),
+			"blank={blank:?}: {error}"
+		);
+	}
+	assert!(mock.requests().is_empty());
+}

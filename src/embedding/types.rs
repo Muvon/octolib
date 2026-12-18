@@ -165,10 +165,10 @@ impl EmbeddingConfig {
 	/// Get API key for a specific provider (from environment variables only)
 	pub fn get_api_key(&self, provider: &EmbeddingProviderType) -> Option<String> {
 		match provider {
-			EmbeddingProviderType::Jina => std::env::var("JINA_API_KEY").ok(),
-			EmbeddingProviderType::Voyage => std::env::var("VOYAGE_API_KEY").ok(),
-			EmbeddingProviderType::Google => std::env::var("GOOGLE_API_KEY").ok(),
-			EmbeddingProviderType::Local => std::env::var("LOCAL_EMBED_API_KEY").ok(),
+			EmbeddingProviderType::Jina => super::provider::optional_api_key("JINA_API_KEY"),
+			EmbeddingProviderType::Voyage => super::provider::optional_api_key("VOYAGE_API_KEY"),
+			EmbeddingProviderType::Google => super::provider::optional_api_key("GOOGLE_API_KEY"),
+			EmbeddingProviderType::Local => super::provider::optional_api_key("LOCAL_EMBED_API_KEY"),
 			_ => None, // FastEmbed, HuggingFace, Onnx, OctoHub, OpenAI, OpenRouter don't use this path
 		}
 	}

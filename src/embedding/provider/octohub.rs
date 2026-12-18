@@ -97,7 +97,7 @@ impl OctoHubEmbeddingProvider {
 	}
 
 	fn api_key() -> Option<String> {
-		std::env::var(OCTOHUB_API_KEY_ENV).ok()
+		super::optional_api_key(OCTOHUB_API_KEY_ENV)
 	}
 
 	async fn call_api(&self, input: Value) -> Result<Value> {

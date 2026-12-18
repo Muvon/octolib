@@ -930,6 +930,15 @@ async fn an_authenticated_artifact_needs_a_recognized_provider_and_its_key() {
 			matches!(error, MediaError::MissingApiKey(ref name) if name == environment),
 			"{provider} gave {error}"
 		);
+
+		let _env = EnvGuard::new().set(environment, "  ");
+		let error = download_artifact(&authenticated, 1024, None)
+			.await
+			.expect_err("blank key");
+		assert!(
+			matches!(error, MediaError::MissingApiKey(ref name) if name == environment),
+			"{provider} with a blank key gave {error}"
+		);
 	}
 }
 

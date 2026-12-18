@@ -100,8 +100,13 @@ pub(crate) fn validate_https_url(value: &str, field: &str) -> MediaResult<()> {
 	Ok(())
 }
 
+/// A blank value is no key: container env files pass unset variables through
+/// as empty strings, and sending one only earns the provider's rejection.
 pub(crate) fn api_key(environment_variable: &str) -> MediaResult<String> {
-	std::env::var(environment_variable).map_err(|_| MediaError::MissingApiKey(environment_variable.to_string()))
+	std::env::var(environment_variable)
+		.ok()
+		.filter(|key| !key.trim().is_empty())
+		.ok_or_else(|| MediaError::MissingApiKey(environment_variable.to_string()))
 }
 
 pub(crate) fn provider_options(options: &ProviderOptions, provider: &str) -> MediaResult<Map<String, Value>> {
@@ -772,3 +777,7 @@ mod tests {
 #[cfg(test)]
 #[path = "shared_transport_tests.rs"]
 mod transport_tests;
+
+#[cfg(test)]
+#[path = "shared_api_key_tests.rs"]
+mod api_key_tests;

@@ -803,6 +803,22 @@ fn test_google_studio_hydrogen_reasoning_effort_reaches_xhigh() {
 	);
 }
 
+/// AI Studio lists `none` and `xhigh` among gemini-helium's valid values and
+/// answers 400 to `max` (live, 2026-12-19).
+#[test]
+fn test_google_studio_helium_reasoning_effort_reaches_xhigh() {
+	assert_effort_ladder(
+		"google-studio",
+		"gemini-helium",
+		&[
+			(Effort::None, "none"),
+			(Effort::High, "high"),
+			(Effort::XHigh, "xhigh"),
+			(Effort::Max, "xhigh"),
+		],
+	);
+}
+
 /// Cerebras and Groq disable Qwen3.8 reasoning with "none"; gpt-oss has no
 /// off level there, so nothing is sent.
 #[test]

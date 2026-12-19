@@ -27,8 +27,8 @@
 //! chat_completion() call. The list is cached for the lifetime of the process.
 
 use crate::llm::providers::google_vertex::{
-	calculate_usage_cost, fetch_available_models, gemini_max_input_tokens, get_cached_input_limit, is_model_cached,
-	CachedModel, PRICING,
+	calculate_usage_cost, fetch_available_models, gemini_max_input_tokens, get_cached_input_limit,
+	is_gemini_4_generation, is_model_cached, CachedModel, PRICING,
 };
 use crate::llm::providers::openai_compat::{chat_completion, get_api_url, OpenAiCompatConfig};
 use crate::llm::traits::AiProvider;
@@ -107,7 +107,7 @@ impl AiProvider for GoogleStudioProvider {
 	// at the cache-read rate — same behavior as the Vertex lane.
 	fn supports_caching(&self, model: &str) -> bool {
 		let normalized = normalize_model_name(model);
-		normalized.contains("gemini-4") || normalized.contains("gemini-3") || normalized.contains("gemini-2.5")
+		is_gemini_4_generation(&normalized) || normalized.contains("gemini-3") || normalized.contains("gemini-2.5")
 	}
 
 	/// See `MEASURED_CACHE_MODELS` for the evidence.

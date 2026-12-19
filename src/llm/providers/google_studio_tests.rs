@@ -89,6 +89,7 @@ fn test_default_capabilities() {
 	assert_eq!(provider.name(), "google-studio");
 	assert!(provider.supports_caching("gemini-3.5-flash"));
 	assert!(provider.supports_caching("gemini-4-argon"));
+	assert!(provider.supports_caching("gemini-helium"));
 	assert!(provider.supports_caching("gemini-2.5-pro"));
 	assert!(!provider.supports_caching("gemini-1.5-pro"));
 	assert!(provider.supports_vision("gemini-3.1-pro"));
@@ -96,6 +97,7 @@ fn test_default_capabilities() {
 	assert_eq!(provider.get_max_input_tokens("gemini-3.6-flash"), 1_048_576);
 	assert_eq!(provider.get_max_input_tokens("gemini-4-argon"), 1_048_576);
 	assert_eq!(provider.get_max_input_tokens("gemini-4-neon"), 1_048_576);
+	assert_eq!(provider.get_max_input_tokens("gemini-helium"), 1_048_576);
 	assert_eq!(provider.get_max_input_tokens("gemini-nano-banana-2.1"), 131_072);
 }
 

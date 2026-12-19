@@ -302,6 +302,18 @@ fn december_2026_router_pricing() {
 		("deepseek/deepseek-v4-flash-0731", 0.06, 0.18, 0.06, 0.015),
 		("~deepseek/deepseek-v4-flash-latest", 0.06, 0.18, 0.06, 0.015),
 		("deepseek/deepseek-v4-pro", 0.888188, 1.5082, 0.888188, 0.2),
+		// Catalog, Dec 19, 2026.
+		("google/gemini-helium", 1.5, 7.5, 1.5, 0.075),
+		("~google/gemini-helium-latest", 1.5, 7.5, 1.5, 0.075),
+		("google/gemini-helium:batch", 0.75, 3.75, 0.75, 0.0375),
+		("prime-intellect/intellect-4", 0.10, 0.40, 0.10, 0.01),
+		("prime-intellect/intellect-4:free", 0.0, 0.0, 0.0, 0.0),
+		("mistralai/mistral-5-flash", 0.084, 0.24, 0.084, 0.01),
+		("mistralai/mistral-5-nano", 0.042, 0.12, 0.042, 0.005),
+		("nex-agi/nex-ic", 0.60, 2.40, 0.60, 0.012),
+		("juice/juice-1", 3.20, 17.60, 3.20, 3.20),
+		("scaledown/toolcall-fast:free", 0.0, 0.0, 0.0, 0.0),
+		("amazon/ergo-1.0:batch", 0.5, 1.5, 0.5, 0.015),
 	] {
 		let p = provider.get_model_pricing(model).unwrap();
 		assert_eq!(
@@ -513,6 +525,12 @@ fn schema_enforcement_follows_live_verified_routes() {
 		"~google/gemini-carbon-latest",
 		"~google/gemini-neon-latest",
 		"~moonshotai/kimi-pro-latest",
+		"google/gemini-helium",
+		"~google/gemini-helium-latest",
+		"prime-intellect/intellect-4",
+		"mistralai/mistral-5-flash",
+		"mistralai/mistral-5-nano",
+		"nex-agi/nex-ic",
 		"openai/gpt-6-luna",
 		"anthropic/claude-haiku-5.5",
 		"xiaomi/mimo-v2.6-flash",
@@ -525,6 +543,9 @@ fn schema_enforcement_follows_live_verified_routes() {
 	for model in [
 		"minimax/minimax-m4",
 		"scaledown/toolcall:free",
+		"scaledown/toolcall-fast:free",
+		"juice/juice-1",
+		"prime-intellect/intellect-4:free",
 		"recursive/flint-v1.1:free",
 		"~recursive/flint-latest:free",
 		"inclusionai/ling-3.2-air",
@@ -1025,6 +1046,7 @@ fn december_9_2026_catalog_routes_are_priced_before_maker_delegation() {
 fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 	let provider = OpenRouterProvider::new();
 	for (model, input, output, cache_write, cache_read) in [
+		("amazon/ergo-1.0:batch", 0.5, 1.5, 0.5, 0.015),
 		("anthropic/claude-fable-5.1:batch", 5.0, 25.0, 6.25, 0.125),
 		("anthropic/claude-fable-5.2:batch", 4.0, 20.0, 5.0, 0.1),
 		("anthropic/claude-fable-5:batch", 5.0, 25.0, 6.25, 0.5),
@@ -1076,6 +1098,7 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("google/gemini-4-hydrogen:batch", 0.75, 3.75, 0.0833333333333333, 0.0375),
 		// 1/12: the catalog prints the same rate rounded to 15 digits.
 		("google/gemini-4-neon:batch", 1.5, 7.5, 0.08333333333333333, 0.075),
+		("google/gemini-helium:batch", 0.75, 3.75, 0.75, 0.0375),
 		("google/gemini-nano-banana-2.1:batch", 0.75, 3.75, 0.0, 0.075),
 		("google/gemma-4-26b-a4b-it:free", 0.0, 0.0, 0.0, 0.0),
 		("google/gemma-4-31b-it:free", 0.0, 0.0, 0.0, 0.0),
@@ -1134,8 +1157,10 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
 		("qwen/qwen3.7-plus:batch", 0.23, 0.92, 0.23, 0.23),
 		("qwen/qwen3.8-27b:batch", 0.16, 2.0, 0.16, 0.04),
+		("prime-intellect/intellect-4:free", 0.0, 0.0, 0.0, 0.0),
 		("qwen/qwen3.8-max-0902:batch", 1.15, 3.45, 1.15, 1.15),
 		("recursive/flint-v1.1:free", 0.0, 0.0, 0.0, 0.0),
+		("scaledown/toolcall-fast:free", 0.0, 0.0, 0.0, 0.0),
 		("scaledown/toolcall:free", 0.0, 0.0, 0.0, 0.0),
 		("thinkingmachines/inkling-small:batch", 0.36, 0.96, 0.36, 0.08),
 		("x-ai/grok-4.3:batch", 1.0, 2.0, 1.0, 0.16),

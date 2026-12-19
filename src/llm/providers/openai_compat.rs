@@ -211,7 +211,9 @@ const fn levels(levels: &'static [Effort], none: bool) -> EffortLevels {
 /// - Google AI Studio (live, 2026-11-17): gemini-4-hydrogen takes `xhigh`,
 ///   which gemini-4-carbon and gemini-4-argon answer with a 400, so only
 ///   Hydrogen is listed. `none` is accepted there and cut thinking on a
-///   one-line answer from 137 tokens to 40.
+///   one-line answer from 137 tokens to 40. gemini-helium (live, 2026-12-19)
+///   answers 400 to `max`: "Valid values are: high, low, medium, minimal, none,
+///   xhigh".
 const HOSTED_EFFORT_LEVELS: &[(&str, &str, EffortLevels)] = &[
 	// AWS Ergo model card: all five levels, but none is rejected.
 	("amazon", "amazon.ergo-1.0", levels(FULL, false)),
@@ -221,6 +223,7 @@ const HOSTED_EFFORT_LEVELS: &[(&str, &str, EffortLevels)] = &[
 	("alibaba", "glm-5.1", levels(UP_TO_XHIGH, true)),
 	("alibaba", "qwen4-max", levels(LOW_HIGH_XHIGH, false)),
 	("google-studio", "gemini-4-hydrogen", levels(UP_TO_XHIGH, true)),
+	("google-studio", "gemini-helium", levels(UP_TO_XHIGH, true)),
 	("ollama", "glm-5.3", levels(LOW_HIGH_MAX, false)),
 	("ollama", "glm-5.2", levels(HIGH_MAX, true)),
 	("ollama", "kimi-k3", levels(LOW_HIGH_MAX, true)),

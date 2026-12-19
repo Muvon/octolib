@@ -343,6 +343,7 @@ fn reference_pricing_matches_first_party_provider_tables() {
 		"gemini-4-argon",
 		"gemini-4-carbon",
 		"gemini-4-hydrogen",
+		"gemini-helium",
 		"gemini-3.8-flash",
 		"gemini-3.7-flash",
 		"gemini-3.6-flash",
@@ -863,6 +864,56 @@ fn late_november_2026_gemini_models_resolve_with_documented_capabilities_and_pri
 			"google/gemini-2.5-flash-image",
 			caps(true, false, false, 32_768),
 			pricing(0.30, 2.50, 0.30, 0.30),
+		),
+	] {
+		assert_same_capabilities(get_reference_capabilities(model).unwrap(), capabilities.unwrap());
+		assert_same_pricing(get_reference_pricing(model).unwrap(), pricing.unwrap());
+	}
+}
+
+/// Ids OpenRouter's catalog listed between Dec 15 and Dec 19, 2026.
+#[test]
+fn mid_december_2026_models_resolve_with_documented_capabilities_and_pricing() {
+	for (model, capabilities, pricing) in [
+		(
+			"google/gemini-helium",
+			caps(true, true, true, 1_048_576),
+			pricing(1.50, 7.50, 1.50, 0.075),
+		),
+		(
+			"~google/gemini-helium-latest",
+			caps(true, true, true, 1_048_576),
+			pricing(1.50, 7.50, 1.50, 0.075),
+		),
+		(
+			"prime-intellect/intellect-4",
+			caps(false, false, true, 1_048_576),
+			pricing(0.10, 0.40, 0.10, 0.01),
+		),
+		(
+			"mistralai/mistral-5-flash",
+			caps(true, false, true, 1_048_576),
+			pricing(0.084, 0.24, 0.084, 0.01),
+		),
+		(
+			"mistralai/mistral-5-nano",
+			caps(true, false, true, 1_048_576),
+			pricing(0.042, 0.12, 0.042, 0.005),
+		),
+		(
+			"nex-agi/nex-ic",
+			caps(true, false, true, 262_144),
+			pricing(0.60, 2.40, 0.60, 0.012),
+		),
+		(
+			"juice/juice-1",
+			caps(true, false, false, 32_000),
+			pricing(3.20, 17.60, 3.20, 3.20),
+		),
+		(
+			"scaledown/toolcall-fast:free",
+			caps(false, false, false, 100_000),
+			pricing(0.0, 0.0, 0.0, 0.0),
 		),
 	] {
 		assert_same_capabilities(get_reference_capabilities(model).unwrap(), capabilities.unwrap());

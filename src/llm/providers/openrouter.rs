@@ -117,13 +117,14 @@ where
 }
 
 /// Every `:batch` and `:free` id in OpenRouter's catalog, priced from the catalog
-/// itself: <https://openrouter.ai/api/v1/models>, read Dec 15, 2026 - 88 `:batch` and
-/// 13 `:free` ids. Rows are copied, never derived: batch is not a uniform
+/// itself: <https://openrouter.ai/api/v1/models>, read Dec 19, 2026 - 90 `:batch` and
+/// 14 `:free` ids. Rows are copied, never derived: batch is not a uniform
 /// discount - the catalog lists `moonshotai/kimi-k3.1-pro` at $0.253 per 1M input
 /// and `moonshotai/kimi-k3.1-pro:batch` at $0.372, so a batch rate cannot be
 /// derived from the base route. A `null` cache rate falls back to the prompt rate;
 /// `:free` ids are 0 on all four rates.
 const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
+	("amazon/ergo-1.0:batch", 0.5, 1.5, 0.5, 0.015),
 	("anthropic/claude-fable-5.1:batch", 5.0, 25.0, 6.25, 0.125),
 	("anthropic/claude-fable-5.2:batch", 4.0, 20.0, 5.0, 0.1),
 	("anthropic/claude-fable-5:batch", 5.0, 25.0, 6.25, 0.5),
@@ -176,6 +177,7 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	// The catalog prints this write rate rounded to 15 digits (0.0833333333333333);
 	// 1/12 is the same rate and is what the December route test has always pinned.
 	("google/gemini-4-neon:batch", 1.5, 7.5, 0.08333333333333333, 0.075),
+	("google/gemini-helium:batch", 0.75, 3.75, 0.75, 0.0375),
 	("google/gemini-nano-banana-2.1:batch", 0.75, 3.75, 0.0, 0.075),
 	("google/gemma-4-26b-a4b-it:free", 0.0, 0.0, 0.0, 0.0),
 	("google/gemma-4-31b-it:free", 0.0, 0.0, 0.0, 0.0),
@@ -234,8 +236,10 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
 	("qwen/qwen3.7-plus:batch", 0.23, 0.92, 0.23, 0.23),
 	("qwen/qwen3.8-27b:batch", 0.16, 2.0, 0.16, 0.04),
+	("prime-intellect/intellect-4:free", 0.0, 0.0, 0.0, 0.0),
 	("qwen/qwen3.8-max-0902:batch", 1.15, 3.45, 1.15, 1.15),
 	("recursive/flint-v1.1:free", 0.0, 0.0, 0.0, 0.0),
+	("scaledown/toolcall-fast:free", 0.0, 0.0, 0.0, 0.0),
 	("scaledown/toolcall:free", 0.0, 0.0, 0.0, 0.0),
 	("thinkingmachines/inkling-small:batch", 0.36, 0.96, 0.36, 0.08),
 	("x-ai/grok-4.3:batch", 1.0, 2.0, 1.0, 0.16),
@@ -490,7 +494,8 @@ impl AiProvider for OpenRouterProvider {
 	fn enforces_response_schema(&self, model: &str) -> bool {
 		let normalized = normalize_model_name(model);
 		// Two conflicting strict-schema probes per exact route returned the object
-		// on 2026-12-04. Do not extend these results to other IDs by prefix.
+		// on 2026-12-04; the Helium alias, intellect-4, mistral-5-flash, mistral-5-nano
+		// and nex-ic did on 2026-12-19. Do not extend these results to other IDs by prefix.
 		if matches!(
 			normalized.as_str(),
 			"amazon/ergo-1.0"
@@ -503,6 +508,11 @@ impl AiProvider for OpenRouterProvider {
 				| "~google/gemini-carbon-latest"
 				| "~google/gemini-neon-latest"
 				| "~moonshotai/kimi-pro-latest"
+				| "~google/gemini-helium-latest"
+				| "prime-intellect/intellect-4"
+				| "mistralai/mistral-5-flash"
+				| "mistralai/mistral-5-nano"
+				| "nex-agi/nex-ic"
 		) {
 			return true;
 		}

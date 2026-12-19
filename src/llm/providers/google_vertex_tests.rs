@@ -55,6 +55,14 @@ fn test_model_pricing() {
 	assert_eq!(p.output_price_per_1m, 7.50);
 	assert_eq!(p.cache_read_price_per_1m, 0.075);
 
+	// Helium's id has no "gemini-4" in it; it bills at Hydrogen's rates.
+	let p = provider.get_model_pricing("gemini-helium").unwrap();
+	assert_eq!(p.input_price_per_1m, 1.50);
+	assert_eq!(p.output_price_per_1m, 7.50);
+	assert_eq!(p.cache_write_price_per_1m, 1.50);
+	assert_eq!(p.cache_read_price_per_1m, 0.075);
+	assert!(provider.supports_caching("gemini-helium"));
+
 	// Flat rate, no time limit
 	let p = provider.get_model_pricing("gemini-4-neon").unwrap();
 	assert_eq!(p.input_price_per_1m, 3.00);
@@ -149,6 +157,7 @@ fn test_max_input_tokens_fallback() {
 	let provider = GoogleVertexProvider::new();
 	assert_eq!(provider.get_max_input_tokens("gemini-4-argon"), 1_048_576);
 	assert_eq!(provider.get_max_input_tokens("gemini-4-neon"), 1_048_576);
+	assert_eq!(provider.get_max_input_tokens("gemini-helium"), 1_048_576);
 	assert_eq!(provider.get_max_input_tokens("gemini-nano-banana-2.1"), 131_072);
 	assert_eq!(provider.get_max_input_tokens("gemini-2.5-flash-image"), 32_768);
 	assert_eq!(provider.get_max_input_tokens("gemini-3-flash"), 1_048_576);
@@ -169,6 +178,7 @@ fn gemini_4_defaults_to_a_supported_vertex_location() {
 	assert_eq!(default_vertex_location("gemini-4-carbon"), "global");
 	assert_eq!(default_vertex_location("gemini-4-hydrogen"), "global");
 	assert_eq!(default_vertex_location("gemini-4-neon"), "global");
+	assert_eq!(default_vertex_location("gemini-helium"), "global");
 	assert_eq!(default_vertex_location("gemini-2.5-pro"), "us-central1");
 	assert_eq!(
 		default_vertex_api_url("project", "global"),

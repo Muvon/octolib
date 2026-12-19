@@ -76,6 +76,11 @@ pub(super) const PRICING: &[PricingTuple] = &[
 	// becomes $1.875 effective Jan 12, 2027 (Vertex pricing page footnote
 	// "Pricing for cache write effective January 12, 2027", verified Dec 9, 2026).
 	("gemini-4-hydrogen", 1.50, 7.50, 1.50, 0.075),
+	// Gemini Helium (`gemini-helium`, Dec 2026) — Hydrogen's rates, flat at every
+	// context length, implicit caching only (AI Studio model page and Vertex
+	// pricing page, verified Dec 19, 2026). Cache write becomes $1.875 effective
+	// Jan 12, 2027 (same Vertex footnote, verified Dec 19, 2026).
+	("gemini-helium", 1.50, 7.50, 1.50, 0.075),
 	// Gemini 4 Neon — GA Nov 18, 2026; flat rates at every context length, implicit
 	// caching only (pricing page, verified Nov 26, 2026). Cache write becomes
 	// $3.75 effective Jan 12, 2027 (same footnote, verified Dec 9, 2026).
@@ -195,11 +200,20 @@ fn default_vertex_api_url(project: &str, location: &str) -> String {
 		.replace("{location}", location)
 }
 
+/// Whether a normalized id belongs to the Gemini 4 generation. Helium's id
+/// carries no version number, but Google lists it with the Gemini 4 models and
+/// serves it the same way: 1,048,576-token window, implicit caching, global
+/// endpoint (AI Studio models page and Vertex model page, read Dec 19, 2026).
+pub(super) fn is_gemini_4_generation(normalized: &str) -> bool {
+	normalized.contains("gemini-4") || normalized.contains("gemini-helium")
+}
+
 fn default_vertex_location(model: &str) -> &'static str {
 	// Gemini 4 models are served in global/us/eu, not the legacy us-central1
-	// region (Argon, Carbon and Hydrogen model pages, Nov 2026).
+	// region (Argon, Carbon and Hydrogen model pages, Nov 2026). Helium's page
+	// lists `global` only (Dec 19, 2026).
 	// https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-argon
-	if normalize_model_name(model).contains("gemini-4") {
+	if is_gemini_4_generation(&normalize_model_name(model)) {
 		"global"
 	} else {
 		"us-central1"
@@ -315,7 +329,8 @@ pub(super) fn gemini_max_input_tokens(model: &str) -> usize {
 		65_536
 	} else if normalized.contains("gemini-nano-banana-3") {
 		131_072
-	} else if normalized.contains("gemini-4") || normalized.contains("gemini-3") || normalized.contains("gemini-2") {
+	} else if is_gemini_4_generation(&normalized) || normalized.contains("gemini-3") || normalized.contains("gemini-2")
+	{
 		1_048_576 // Gemini 2.x/3.x/4.x has ~1M context
 	} else if normalized.contains("gemini-1.5") {
 		1_000_000 // Gemini 1.5 has 1M context
@@ -480,7 +495,7 @@ impl AiProvider for GoogleVertexProvider {
 
 	fn supports_caching(&self, model: &str) -> bool {
 		let normalized = normalize_model_name(model);
-		normalized.contains("gemini-4") || normalized.contains("gemini-3") || normalized.contains("gemini-2.5")
+		is_gemini_4_generation(&normalized) || normalized.contains("gemini-3") || normalized.contains("gemini-2.5")
 	}
 
 	fn supports_vision(&self, model: &str) -> bool {

@@ -78,6 +78,47 @@ const fn pricing(
 /// Unified reference table. Entries are sorted by pattern specificity so
 /// substring matching resolves aliases such as `gpt-4o-mini` before `gpt-4o`.
 const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
+	// December 19, 2026: OpenRouter /api/v1/models. A catalog entry with no
+	// cache rate bills cache tokens at the input rate.
+	ReferenceModelEntry {
+		// Gemini Helium, also behind OpenRouter's `~google/gemini-helium-latest`
+		// alias. Matches providers/google_vertex.rs
+		pattern: "gemini-helium",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(1.50, 7.50, 1.50, 0.075),
+	},
+	ReferenceModelEntry {
+		pattern: "intellect-4",
+		capabilities: caps(false, false, true, 1_048_576),
+		pricing: pricing(0.10, 0.40, 0.10, 0.01),
+	},
+	ReferenceModelEntry {
+		pattern: "mistral-5-flash",
+		capabilities: caps(true, false, true, 1_048_576),
+		pricing: pricing(0.084, 0.24, 0.084, 0.01),
+	},
+	ReferenceModelEntry {
+		pattern: "mistral-5-nano",
+		capabilities: caps(true, false, true, 1_048_576),
+		pricing: pricing(0.042, 0.12, 0.042, 0.005),
+	},
+	ReferenceModelEntry {
+		pattern: "nex-ic",
+		capabilities: caps(true, false, true, 262_144),
+		pricing: pricing(0.60, 2.40, 0.60, 0.012),
+	},
+	ReferenceModelEntry {
+		// The catalog lists no `response_format` support, and the route answered
+		// 400 to both `json_schema` and `json_object` (live, 2026-12-19).
+		pattern: "juice-1",
+		capabilities: caps(true, false, false, 32_000),
+		pricing: pricing(3.20, 17.60, 3.20, 3.20),
+	},
+	ReferenceModelEntry {
+		pattern: "toolcall-fast:free",
+		capabilities: caps(false, false, false, 100_000),
+		pricing: pricing(0.0, 0.0, 0.0, 0.0),
+	},
 	// December 4, 2026: OpenRouter /api/v1/models (including its moving ~ aliases),
 	// Bedrock global CRIS for Ergo, and OpenCode Zen for flint-40b-free.
 	ReferenceModelEntry {

@@ -991,6 +991,7 @@ async fn messages_refuse_video_before_any_request() {
 #[test]
 fn test_native_schema_capability_is_model_specific() {
 	assert!(natively_enforces_response_schema("qwen3.8-flash"));
+	assert!(natively_enforces_response_schema("qwen4-35b-a3b"));
 	assert!(natively_enforces_response_schema("qwen3.8-flash-2026-08-26"));
 	assert!(natively_enforces_response_schema("qwen3.7-plus"));
 	assert!(natively_enforces_response_schema("qwen3.7-flash"));

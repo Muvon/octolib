@@ -735,10 +735,17 @@ impl AiProvider for AlibabaProvider {
 /// on 5 of 5 calls, 3 with thinking and 2 with `enable_thinking: false`. The
 /// pay-as-you-go endpoint was not probed (no key for it); its model page lists
 /// JSON Schema as supported.
+/// qwen4-35b-a3b was probed live on 2026-12-19 with a nested strict schema
+/// (boolean, bounded integer, array of objects, two enums) and prompts that
+/// asked for prose or another shape: the Token Plan Chat endpoint returned the
+/// schema object on 12 of 12 calls, 8 with thinking and 4 with
+/// `enable_thinking: false`, and the pay-as-you-go endpoint on 12 of 12 with a
+/// flat three-field schema.
 fn natively_enforces_response_schema(model: &str) -> bool {
 	let model = normalize_model_name(model);
 	[
 		"qwen4-max",
+		"qwen4-35b-a3b",
 		"qwen3.8-max",
 		"qwen3.8-flash",
 		"qwen3.7-max",

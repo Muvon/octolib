@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.61.4] - 2026-12-19
+
+Newly listed model variants are supported across providers; Vertex endpoints follow locations, blank keys are treated as missing, and refusal text is surfaced.
+
+### ✨ New Features & Enhancements
+
+- **llm**: support newly listed model variants across providers `a126f91e`
+
+### 🐛 Bug Fixes & Stability
+
+- **google-vertex**: normalize Vertex locations in API URLs `8c6036ee`
+- **embedding,reranker**: treat blank API key env vars as unset `e882c048`
+- **vertex**: select Vertex AI endpoint host by location `b2161bae`
+- **llm**: surface refusal text in OpenAI, xAI, and OpenAI-compat responses `c72997bd`
+- **media**: treat a blank API key as missing `214a9e6c`
+
 ## [0.61.3] - 2026-12-18
 
 ChatGPT now shows guidance when requests are blocked without explanation.

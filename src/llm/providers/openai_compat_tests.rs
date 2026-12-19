@@ -1886,6 +1886,38 @@ async fn refusal_is_surfaced_when_content_is_null_or_empty() {
 	assert_eq!(response.content, "I cannot assist with that.");
 }
 
+/// OpenAI streams a refusal as `delta.refusal` fragments with `content: null`
+/// (Chat Completions streaming reference); the accumulated text is the content.
+#[tokio::test]
+async fn a_streamed_refusal_is_surfaced_as_content() {
+	use crate::test_support::mock_http::MockHttp;
+	let wire = concat!(
+		"data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"refusal\":\"I cannot \"}}]}\n\n",
+		"data: {\"choices\":[{\"index\":0,\"delta\":{\"refusal\":\"assist with that.\"},\"finish_reason\":\"stop\"}]}\n\n",
+		"data: [DONE]\n\n"
+	);
+	let mock = MockHttp::start(vec![(200, wire.to_owned())]);
+	let mut params = ChatCompletionParams::new(&[Message::user("hi")], "gpt-4o", 10);
+	params.max_retries = 0;
+	let response = chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "local",
+			usage_fallback_cost: None,
+			use_response_cost: false,
+			enforces_response_schema: false,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		"test-key".to_string(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap();
+	assert_eq!(response.content, "I cannot assist with that.");
+}
+
 /// A tool call of a type other than function is dropped, and the turn's
 /// usable calls still come through.
 #[tokio::test]

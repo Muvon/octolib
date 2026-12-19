@@ -193,11 +193,11 @@ const GOOGLE_VERTEX_LOCATION_ENV: &str = "GOOGLE_VERTEX_LOCATION";
 const GOOGLE_VERTEX_API_URL_ENV: &str = "GOOGLE_VERTEX_API_URL";
 
 fn default_vertex_api_url(project: &str, location: &str) -> String {
-	let location = location.trim();
-	let loc_lower = location.to_ascii_lowercase();
-	let host = match loc_lower.as_str() {
+	// Google's location ids are lowercase; the host and the path take the same form.
+	let location = location.trim().to_ascii_lowercase();
+	let host = match location.as_str() {
 		"global" => "aiplatform.googleapis.com".to_string(),
-		"us" | "eu" => format!("aiplatform.{loc_lower}.rep.googleapis.com"),
+		"us" | "eu" => format!("aiplatform.{location}.rep.googleapis.com"),
 		_ => format!("{location}-aiplatform.googleapis.com"),
 	};
 	format!("https://{host}/v1/projects/{project}/locations/{location}/endpoints/openapi/chat/completions")

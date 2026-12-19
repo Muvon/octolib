@@ -213,6 +213,14 @@ fn default_vertex_api_url_selects_host_by_location() {
 		default_vertex_api_url("project", "  us-central1  "),
 		"https://us-central1-aiplatform.googleapis.com/v1/projects/project/locations/us-central1/endpoints/openapi/chat/completions"
 	);
+	assert_eq!(
+		default_vertex_api_url("project", "US"),
+		"https://aiplatform.us.rep.googleapis.com/v1/projects/project/locations/us/endpoints/openapi/chat/completions"
+	);
+	assert_eq!(
+		default_vertex_api_url("project", "Europe-West4"),
+		"https://europe-west4-aiplatform.googleapis.com/v1/projects/project/locations/europe-west4/endpoints/openapi/chat/completions"
+	);
 }
 
 /// Rates from the AI Studio and Vertex pricing pages on Dec 9, 2026.

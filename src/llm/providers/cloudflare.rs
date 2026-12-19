@@ -41,6 +41,7 @@
 //! window, vision, function calling and pricing. The compiled tables below are
 //! the offline fallback and the source for anything the catalog omits.
 
+use super::shared;
 use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
@@ -50,7 +51,6 @@ use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
 use anyhow::{anyhow, Context, Result};
 use serde::Deserialize;
 use serde_json::Value;
-use std::env;
 use tokio::sync::OnceCell;
 
 const CLOUDFLARE_API_BASE: &str = "https://api.cloudflare.com/client/v4/accounts";
@@ -236,7 +236,7 @@ impl CloudflareWorkersAiProvider {
 
 	/// Get Cloudflare API token
 	fn get_api_token(&self) -> Result<String> {
-		env::var(CLOUDFLARE_API_KEY_ENV).map_err(|_| {
+		shared::env_non_blank(CLOUDFLARE_API_KEY_ENV).map_err(|_| {
 			anyhow::anyhow!(
 				"Cloudflare API token not found. Set {} environment variable.\n\
                 To create an API token:\n\
@@ -250,7 +250,7 @@ impl CloudflareWorkersAiProvider {
 
 	/// Get Cloudflare Account ID
 	fn get_account_id(&self) -> Result<String> {
-		env::var(CLOUDFLARE_ACCOUNT_ID_ENV).map_err(|_| {
+		shared::env_non_blank(CLOUDFLARE_ACCOUNT_ID_ENV).map_err(|_| {
 			anyhow::anyhow!(
 				"Cloudflare Account ID not found. Set {} environment variable.\n\
                 Find your Account ID in Cloudflare Dashboard → Workers & Pages (in URL or sidebar)",

@@ -411,7 +411,7 @@ impl AnthropicProvider {
 	fn auth_headers(&self, params: &ChatCompletionParams) -> Result<reqwest::header::HeaderMap> {
 		let mut headers = reqwest::header::HeaderMap::new();
 		if params.api_key.is_none() {
-			if let Ok(token) = env::var(ANTHROPIC_OAUTH_TOKEN_ENV) {
+			if let Ok(token) = shared::env_non_blank(ANTHROPIC_OAUTH_TOKEN_ENV) {
 				headers.insert("Authorization", shared::sensitive_header(&format!("Bearer {token}"))?);
 				return Ok(headers);
 			}
@@ -485,7 +485,7 @@ impl AiProvider for AnthropicProvider {
 
 	fn get_api_key(&self) -> Result<String> {
 		// Check for OAuth token first (priority)
-		if env::var(ANTHROPIC_OAUTH_TOKEN_ENV).is_ok() {
+		if shared::env_non_blank(ANTHROPIC_OAUTH_TOKEN_ENV).is_ok() {
 			return Err(anyhow::anyhow!(
 				"Using OAuth authentication. API key not available when {} is set.",
 				ANTHROPIC_OAUTH_TOKEN_ENV
@@ -493,7 +493,7 @@ impl AiProvider for AnthropicProvider {
 		}
 
 		// Fall back to API key
-		match env::var(ANTHROPIC_API_KEY_ENV) {
+		match shared::env_non_blank(ANTHROPIC_API_KEY_ENV) {
             Ok(key) => Ok(key),
             Err(_) => Err(anyhow::anyhow!(
                 "Anthropic API key not found in environment variable: {}. Set either {} for API key auth or {} for OAuth.",

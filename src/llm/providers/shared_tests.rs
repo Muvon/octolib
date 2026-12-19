@@ -309,3 +309,116 @@ fn anthropic_tool_blocks_preserve_images_and_text_only_shape() {
 		);
 	}
 }
+
+struct EnvGuard {
+	key: &'static str,
+	original: Option<std::ffi::OsString>,
+}
+
+impl EnvGuard {
+	fn set(key: &'static str, value: &str) -> Self {
+		let original = std::env::var_os(key);
+		std::env::set_var(key, value);
+		Self { key, original }
+	}
+
+	fn remove(key: &'static str) -> Self {
+		let original = std::env::var_os(key);
+		std::env::remove_var(key);
+		Self { key, original }
+	}
+}
+
+impl Drop for EnvGuard {
+	fn drop(&mut self) {
+		match &self.original {
+			Some(value) => std::env::set_var(self.key, value),
+			None => std::env::remove_var(self.key),
+		}
+	}
+}
+
+#[test]
+#[serial_test::serial]
+fn test_blank_api_key_env_vars_treated_as_unset() {
+	use crate::llm::factory::ProviderFactory;
+
+	let _openai_oauth = EnvGuard::remove("OPENAI_OAUTH_ACCESS_TOKEN");
+	let _anthropic_oauth = EnvGuard::remove("ANTHROPIC_OAUTH_ACCESS_TOKEN");
+	let _model_api_key = EnvGuard::remove("MODEL_API_KEY");
+	let _cf_account = EnvGuard::set("CLOUDFLARE_ACCOUNT_ID", "test-account");
+
+	for (provider_name, env_var) in [
+		("openai", "OPENAI_API_KEY"),
+		("anthropic", "ANTHROPIC_API_KEY"),
+		("meta", "META_API_KEY"),
+		("cloudflare", "CLOUDFLARE_API_KEY"),
+		("alibaba", "ALIBABA_API_KEY"),
+		("byteplus", "BYTEPLUS_API_KEY"),
+		("cerebras", "CEREBRAS_API_KEY"),
+		("deepseek", "DEEPSEEK_API_KEY"),
+		("featherless", "FEATHERLESS_API_KEY"),
+		("fireworks", "FIREWORKS_API_KEY"),
+		("groq", "GROQ_API_KEY"),
+		("hetzner", "HETZNER_API_KEY"),
+		("inception", "INCEPTION_API_KEY"),
+		("isoquant", "ISOQUANT_API_KEY"),
+		("minimax", "MINIMAX_API_KEY"),
+		("moonshot", "MOONSHOT_API_KEY"),
+		("nvidia", "NVIDIA_API_KEY"),
+		("opencode-zen", "OPENCODE_API_KEY"),
+		("opencode-go", "OPENCODE_API_KEY"),
+		("openrouter", "OPENROUTER_API_KEY"),
+		("reflection", "REFLECTION_API_KEY"),
+		("tinker", "TINKER_API_KEY"),
+		("together", "TOGETHER_API_KEY"),
+		("webwright", "WEBWRIGHT_API_KEY"),
+		("xai", "XAI_API_KEY"),
+		("xiaomi", "XIAOMI_API_KEY"),
+		("zai", "ZAI_API_KEY"),
+	] {
+		let provider = ProviderFactory::create_provider(provider_name).unwrap();
+		for blank in ["", "   ", "\t\n"] {
+			let _guard = EnvGuard::set(env_var, blank);
+			assert!(
+				provider.get_api_key().is_err(),
+				"{provider_name} should reject blank {env_var}={blank:?}"
+			);
+		}
+	}
+}
+
+#[test]
+#[serial_test::serial]
+fn test_blank_meta_api_key_falls_back_to_model_api_key() {
+	use crate::llm::factory::ProviderFactory;
+
+	let provider = ProviderFactory::create_provider("meta").unwrap();
+	let _meta = EnvGuard::set("META_API_KEY", "   ");
+	let _model = EnvGuard::set("MODEL_API_KEY", "fallback-key");
+	assert_eq!(provider.get_api_key().unwrap(), "fallback-key");
+
+	std::env::set_var("MODEL_API_KEY", " \t ");
+	assert!(provider.get_api_key().is_err());
+}
+
+#[test]
+#[serial_test::serial]
+fn test_blank_oauth_env_vars_do_not_shadow_api_key() {
+	use crate::llm::factory::ProviderFactory;
+
+	let openai = ProviderFactory::create_provider("openai").unwrap();
+	{
+		let _oauth = EnvGuard::set("OPENAI_OAUTH_ACCESS_TOKEN", "   ");
+		let _account = EnvGuard::set("OPENAI_OAUTH_ACCOUNT_ID", "   ");
+		let _key = EnvGuard::set("OPENAI_API_KEY", "sk-openai-test");
+		assert_eq!(openai.get_api_key().unwrap(), "sk-openai-test");
+	}
+
+	let anthropic = ProviderFactory::create_provider("anthropic").unwrap();
+	{
+		let _oauth = EnvGuard::set("ANTHROPIC_OAUTH_ACCESS_TOKEN", "   ");
+		let _key = EnvGuard::set("ANTHROPIC_API_KEY", "sk-anthropic-test");
+		assert_eq!(anthropic.get_api_key().unwrap(), "sk-anthropic-test");
+	}
+}

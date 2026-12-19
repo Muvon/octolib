@@ -396,7 +396,8 @@ impl AiProvider for ZaiProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(ZAI_API_KEY_ENV).map_err(|_| crate::errors::missing_api_key("zai", ZAI_API_KEY_ENV).into())
+		shared::env_non_blank(ZAI_API_KEY_ENV)
+			.map_err(|_| crate::errors::missing_api_key("zai", ZAI_API_KEY_ENV).into())
 	}
 	/// Z.AI documents that historical `reasoning_content` must be returned
 	/// unmodified (Preserved Thinking); `convert_messages` replays every turn.

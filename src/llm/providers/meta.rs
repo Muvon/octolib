@@ -29,6 +29,7 @@
 //! - `META_API_KEY` (or `MODEL_API_KEY`, the documented SDK variable): Required API key
 //! - `META_API_URL`: Optional endpoint override
 
+use super::shared;
 use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
@@ -36,7 +37,6 @@ use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse};
 use crate::llm::utils::{is_model_in_pricing_table, normalize_model_name, PricingTuple};
 use anyhow::Result;
-use std::env;
 
 /// Meta Model API provider
 #[derive(Debug, Clone)]
@@ -152,8 +152,8 @@ impl AiProvider for MetaProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(META_API_KEY_ENV)
-			.or_else(|_| env::var(MODEL_API_KEY_ENV))
+		shared::env_non_blank(META_API_KEY_ENV)
+			.or_else(|_| shared::env_non_blank(MODEL_API_KEY_ENV))
 			.map_err(|_| {
 				anyhow::anyhow!(
 					"Meta Model API key not found in environment variables: {} or {}",

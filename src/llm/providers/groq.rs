@@ -27,6 +27,7 @@
 //! - `GROQ_API_KEY`: Required API key
 //! - `GROQ_API_URL`: Optional endpoint override
 
+use super::shared;
 use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
@@ -34,7 +35,6 @@ use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use crate::llm::utils::PricingTuple;
 use anyhow::Result;
-use std::env;
 
 /// Groq provider
 #[derive(Debug, Clone)]
@@ -104,7 +104,8 @@ impl AiProvider for GroqProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(GROQ_API_KEY_ENV).map_err(|_| crate::errors::missing_api_key("groq", GROQ_API_KEY_ENV).into())
+		shared::env_non_blank(GROQ_API_KEY_ENV)
+			.map_err(|_| crate::errors::missing_api_key("groq", GROQ_API_KEY_ENV).into())
 	}
 
 	fn supports_caching(&self, model: &str) -> bool {

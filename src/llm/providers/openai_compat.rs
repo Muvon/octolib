@@ -38,7 +38,7 @@ pub(crate) struct OpenAiCompatConfig {
 }
 
 pub(crate) fn get_optional_api_key(env_name: &str) -> String {
-	std::env::var(env_name).unwrap_or_default()
+	super::shared::env_non_blank(env_name).unwrap_or_default()
 }
 
 pub(crate) fn get_api_url(env_name: &str, default_url: &str) -> String {

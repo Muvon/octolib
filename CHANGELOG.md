@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.61.5] - 2026-12-19
+
+Alibaba schema enforcement is now recognized for qwen4-35b-a3b.
+
+### 🐛 Bug Fixes & Stability
+
+- **alibaba**: recognize schema enforcement for qwen4-35b-a3b `78eb8f0d`
+
 ## [0.61.4] - 2026-12-19
 
 Newly listed model variants are supported across providers; Vertex endpoints follow locations, blank keys are treated as missing, and refusal text is surfaced.

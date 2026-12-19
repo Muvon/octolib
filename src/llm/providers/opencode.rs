@@ -40,6 +40,7 @@
 //!   from opencode.ai/auth covers Zen and Go — matches the models.dev registry)
 //! - `OPENCODE_ZEN_API_URL` / `OPENCODE_GO_API_URL`: Optional endpoint overrides
 
+use super::shared;
 use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
@@ -47,7 +48,6 @@ use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, Message, ModelPricing, ProviderResponse, ReasoningEffort, TokenUsage};
 use crate::llm::utils::{contains_ignore_ascii_case, PricingTuple};
 use anyhow::Result;
-use std::env;
 use std::sync::LazyLock;
 
 pub(crate) const OPENCODE_API_KEY_ENV: &str = "OPENCODE_API_KEY";
@@ -72,7 +72,8 @@ const OPENCODE_SESSION_HEADER: &str = "x-opencode-session";
 static OPENCODE_SESSION_ID: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
 
 fn get_opencode_api_key(provider: &str) -> Result<String> {
-	env::var(OPENCODE_API_KEY_ENV).map_err(|_| crate::errors::missing_api_key(provider, OPENCODE_API_KEY_ENV).into())
+	shared::env_non_blank(OPENCODE_API_KEY_ENV)
+		.map_err(|_| crate::errors::missing_api_key(provider, OPENCODE_API_KEY_ENV).into())
 }
 
 /// Kimi reasoning-effort rules for the opencode routers.

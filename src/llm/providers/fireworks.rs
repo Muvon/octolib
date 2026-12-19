@@ -34,6 +34,7 @@
 //! - `FIREWORKS_API_KEY`: Required API key
 //! - `FIREWORKS_API_URL`: Optional endpoint override
 
+use super::shared;
 use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
@@ -41,7 +42,6 @@ use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
 use anyhow::Result;
-use std::env;
 
 /// Fireworks AI provider
 #[derive(Debug, Clone)]
@@ -189,7 +189,7 @@ impl AiProvider for FireworksProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(FIREWORKS_API_KEY_ENV)
+		shared::env_non_blank(FIREWORKS_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("fireworks", FIREWORKS_API_KEY_ENV).into())
 	}
 

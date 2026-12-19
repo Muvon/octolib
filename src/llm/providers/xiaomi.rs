@@ -58,6 +58,7 @@
 //!   base URL with its `tp-` key)
 //! - `XIAOMI_API_MODE`: Optional protocol override (`anthropic` or `openai`)
 
+use super::shared;
 use crate::llm::providers::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images};
 use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
 use crate::llm::traits::AiProvider;
@@ -302,7 +303,8 @@ impl AiProvider for XiaomiProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(XIAOMI_API_KEY_ENV).map_err(|_| crate::errors::missing_api_key("xiaomi", XIAOMI_API_KEY_ENV).into())
+		shared::env_non_blank(XIAOMI_API_KEY_ENV)
+			.map_err(|_| crate::errors::missing_api_key("xiaomi", XIAOMI_API_KEY_ENV).into())
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {

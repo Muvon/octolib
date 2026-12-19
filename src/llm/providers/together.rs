@@ -259,7 +259,7 @@ impl AiProvider for TogetherProvider {
 		!model.is_empty()
 	}
 	fn get_api_key(&self) -> Result<String> {
-		env::var(TOGETHER_API_KEY_ENV)
+		shared::env_non_blank(TOGETHER_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("together", TOGETHER_API_KEY_ENV).into())
 	}
 

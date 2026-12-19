@@ -53,7 +53,7 @@
 
 use crate::llm::providers::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images};
 use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
-use crate::llm::providers::shared::CacheMarker;
+use crate::llm::providers::shared::{self, CacheMarker};
 use crate::llm::reference_models::{get_reference_capabilities, get_reference_pricing};
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse, ReasoningEffort};
@@ -620,7 +620,7 @@ impl AiProvider for IsoquantProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(ISOQUANT_API_KEY_ENV)
+		shared::env_non_blank(ISOQUANT_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("isoquant", ISOQUANT_API_KEY_ENV).into())
 	}
 

@@ -57,7 +57,7 @@ impl OctoHubProvider {
 	}
 
 	fn api_key() -> Option<String> {
-		std::env::var(OCTOHUB_API_KEY_ENV).ok()
+		shared::env_non_blank(OCTOHUB_API_KEY_ENV).ok()
 	}
 }
 

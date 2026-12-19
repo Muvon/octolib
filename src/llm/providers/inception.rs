@@ -37,6 +37,7 @@
 //! - `INCEPTION_API_KEY`: Required API key
 //! - `INCEPTION_API_URL`: Optional endpoint override
 
+use super::shared;
 use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
@@ -44,7 +45,6 @@ use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse};
 use crate::llm::utils::PricingTuple;
 use anyhow::Result;
-use std::env;
 
 /// Inception Labs provider
 #[deprecated(note = "Inception is deprecated and will be removed entirely from octolib on December 28, 2026")]
@@ -139,7 +139,7 @@ impl AiProvider for InceptionProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(INCEPTION_API_KEY_ENV)
+		shared::env_non_blank(INCEPTION_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("inception", INCEPTION_API_KEY_ENV).into())
 	}
 

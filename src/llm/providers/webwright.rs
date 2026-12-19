@@ -33,6 +33,7 @@
 //! - `WEBWRIGHT_API_KEY`: Required API key
 //! - `WEBWRIGHT_API_URL`: Optional endpoint override
 
+use super::shared;
 use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
@@ -40,7 +41,6 @@ use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse};
 use crate::llm::utils::PricingTuple;
 use anyhow::Result;
-use std::env;
 
 /// WebWright provider
 #[derive(Debug, Clone, Default)]
@@ -126,7 +126,7 @@ impl AiProvider for WebWrightProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(WEBWRIGHT_API_KEY_ENV)
+		shared::env_non_blank(WEBWRIGHT_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("webwright", WEBWRIGHT_API_KEY_ENV).into())
 	}
 

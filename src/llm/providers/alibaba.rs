@@ -53,7 +53,7 @@
 //!   needs `ALIBABA_WORKSPACE_ID`
 
 use super::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images, MessagesUsage};
-use super::shared::CacheMarker;
+use super::shared::{self, CacheMarker};
 use crate::llm::config::CacheTTL;
 use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
 use crate::llm::traits::AiProvider;
@@ -586,7 +586,8 @@ impl AiProvider for AlibabaProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(ALIBABA_API_KEY_ENV).map_err(|_| crate::errors::missing_api_key("alibaba", ALIBABA_API_KEY_ENV).into())
+		shared::env_non_blank(ALIBABA_API_KEY_ENV)
+			.map_err(|_| crate::errors::missing_api_key("alibaba", ALIBABA_API_KEY_ENV).into())
 	}
 
 	fn supports_caching(&self, _model: &str) -> bool {

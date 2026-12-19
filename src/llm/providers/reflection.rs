@@ -32,6 +32,7 @@
 //! - `REFLECTION_API_KEY`: Required API key
 //! - `REFLECTION_API_URL`: Optional endpoint override
 
+use super::shared;
 use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
@@ -39,7 +40,6 @@ use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse};
 use crate::llm::utils::PricingTuple;
 use anyhow::Result;
-use std::env;
 
 pub(crate) const REFLECTION_API_KEY_ENV: &str = "REFLECTION_API_KEY";
 const REFLECTION_API_URL_ENV: &str = "REFLECTION_API_URL";
@@ -125,7 +125,7 @@ impl AiProvider for ReflectionProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(REFLECTION_API_KEY_ENV)
+		shared::env_non_blank(REFLECTION_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("reflection", REFLECTION_API_KEY_ENV).into())
 	}
 

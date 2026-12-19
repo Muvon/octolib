@@ -441,7 +441,7 @@ impl AiProvider for OpenRouterProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(OPENROUTER_API_KEY_ENV)
+		shared::env_non_blank(OPENROUTER_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("openrouter", OPENROUTER_API_KEY_ENV).into())
 	}
 

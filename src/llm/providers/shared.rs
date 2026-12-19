@@ -22,6 +22,14 @@ use std::time::Duration;
 pub(crate) use crate::http::http_client;
 pub use crate::http::set_user_agent;
 
+/// Read an environment variable, treating a blank value as unset.
+pub(super) fn env_non_blank(name: &str) -> Result<String, std::env::VarError> {
+	match std::env::var(name) {
+		Ok(value) if value.trim().is_empty() => Err(std::env::VarError::NotPresent),
+		result => result,
+	}
+}
+
 /// Resolve request credentials before accessing any process-wide credentials.
 pub(super) fn resolve_api_key(
 	provider: &dyn crate::llm::traits::AiProvider,

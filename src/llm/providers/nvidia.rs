@@ -24,13 +24,13 @@
 //! - `NVIDIA_API_KEY`: Required API key
 //! - `NVIDIA_API_URL`: Optional endpoint override
 
+use super::shared;
 use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
 };
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use anyhow::Result;
-use std::env;
 
 /// NVIDIA NIM provider
 #[derive(Debug, Clone)]
@@ -63,7 +63,8 @@ impl AiProvider for NvidiaProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(NVIDIA_API_KEY_ENV).map_err(|_| crate::errors::missing_api_key("nvidia", NVIDIA_API_KEY_ENV).into())
+		shared::env_non_blank(NVIDIA_API_KEY_ENV)
+			.map_err(|_| crate::errors::missing_api_key("nvidia", NVIDIA_API_KEY_ENV).into())
 	}
 
 	fn supports_caching(&self, _model: &str) -> bool {

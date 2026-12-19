@@ -326,7 +326,8 @@ impl AiProvider for MinimaxProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		env::var(MINIMAX_API_KEY_ENV).map_err(|_| crate::errors::missing_api_key("minimax", MINIMAX_API_KEY_ENV).into())
+		shared::env_non_blank(MINIMAX_API_KEY_ENV)
+			.map_err(|_| crate::errors::missing_api_key("minimax", MINIMAX_API_KEY_ENV).into())
 	}
 
 	/// Automatic prefix cache for prompts of 512+ tokens; the docs state no TTL.

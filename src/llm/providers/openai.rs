@@ -652,8 +652,8 @@ impl OpenAiProvider {
 		let token = if params.api_key.is_some() {
 			shared::resolve_api_key(self, params)?
 		} else if let (Ok(token), Ok(account_id)) = (
-			env::var(OPENAI_OAUTH_ACCESS_TOKEN_ENV),
-			env::var(OPENAI_OAUTH_ACCOUNT_ID_ENV),
+			shared::env_non_blank(OPENAI_OAUTH_ACCESS_TOKEN_ENV),
+			shared::env_non_blank(OPENAI_OAUTH_ACCOUNT_ID_ENV),
 		) {
 			headers.insert("ChatGPT-Account-ID", account_id.parse()?);
 			token
@@ -683,7 +683,7 @@ impl AiProvider for OpenAiProvider {
 
 	fn get_api_key(&self) -> Result<String> {
 		// Check for OAuth tokens first (priority)
-		if env::var(OPENAI_OAUTH_ACCESS_TOKEN_ENV).is_ok() {
+		if shared::env_non_blank(OPENAI_OAUTH_ACCESS_TOKEN_ENV).is_ok() {
 			return Err(anyhow::anyhow!(
 				"Using OAuth authentication. API key not available when {} is set.",
 				OPENAI_OAUTH_ACCESS_TOKEN_ENV
@@ -691,7 +691,7 @@ impl AiProvider for OpenAiProvider {
 		}
 
 		// Fall back to API key
-		match env::var(OPENAI_API_KEY_ENV) {
+		match shared::env_non_blank(OPENAI_API_KEY_ENV) {
             Ok(key) => Ok(key),
             Err(_) => Err(anyhow::anyhow!(
                 "OpenAI API key not found in environment variable: {}. Set either {} for API key auth or {} + {} for OAuth.",

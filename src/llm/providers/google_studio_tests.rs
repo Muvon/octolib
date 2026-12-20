@@ -176,3 +176,36 @@ fn test_pro_long_context_tier() {
 	let flash = calculate_usage_cost("gemini-3.7-flash", 500_000, 0, 0, 10_000).unwrap();
 	assert!((flash - 0.4125).abs() < 1e-9);
 }
+
+#[test]
+fn native_count_tokens_url_without_v1beta_names_the_env_override() {
+	let error = native_count_tokens_url("https://proxy.example/chat", "gemini-2.5-flash").expect_err("no /v1beta");
+	assert!(error.to_string().contains(GOOGLE_STUDIO_API_URL_ENV));
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn count_input_tokens_posts_the_text_to_the_native_count_tokens() {
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, r#"{"totalTokens":9}"#.to_string())]);
+	let _env = crate::test_support::env::EnvGuard::new()
+		.set(
+			GOOGLE_STUDIO_API_URL_ENV,
+			format!("{}/v1beta/openai/chat/completions", mock.base_url()),
+		)
+		.set(GOOGLE_STUDIO_API_KEY_ENV, "mock-key");
+
+	let count = GoogleStudioProvider::new()
+		.count_input_tokens("gemini-2.5-flash", "hello there")
+		.await
+		.expect("mock count");
+
+	assert_eq!(count, 9);
+	let requests = mock.requests();
+	assert_eq!(requests[0].path, "/v1beta/models/gemini-2.5-flash:countTokens");
+	assert_eq!(requests[0].header("x-goog-api-key"), Some("mock-key"));
+	let body: serde_json::Value = serde_json::from_str(&requests[0].body).expect("request json");
+	assert_eq!(
+		body,
+		serde_json::json!({"contents": [{"parts": [{"text": "hello there"}]}]})
+	);
+}

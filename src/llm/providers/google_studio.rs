@@ -26,6 +26,7 @@
 //! Model discovery: Available models are lazy-loaded from the Gemini API on first
 //! chat_completion() call. The list is cached for the lifetime of the process.
 
+use crate::errors::{api_error, config_error};
 use crate::llm::providers::google_vertex::{
 	calculate_usage_cost, fetch_available_models, gemini_max_input_tokens, get_cached_input_limit,
 	is_gemini_4_generation, is_model_cached, CachedModel, PRICING,
@@ -35,6 +36,7 @@ use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use crate::llm::utils::{get_model_pricing, normalize_model_name};
 use anyhow::Result;
+use serde::Deserialize;
 use std::env;
 use tokio::sync::OnceCell;
 
@@ -193,6 +195,39 @@ impl AiProvider for GoogleStudioProvider {
 
 		Ok(response)
 	}
+
+	async fn count_input_tokens(&self, model: &str, text: &str) -> Result<u64> {
+		let chat_api_url = get_api_url(GOOGLE_STUDIO_API_URL_ENV, GOOGLE_STUDIO_API_URL);
+		let request = super::shared::http_client()
+			.post(native_count_tokens_url(&chat_api_url, model)?)
+			.header("Content-Type", "application/json")
+			.header("x-goog-api-key", super::shared::sensitive_header(&self.get_api_key()?)?)
+			.json(&serde_json::json!({"contents": [{"parts": [{"text": text}]}]}));
+		let response = super::shared::send_and_read(request, Some(super::shared::COUNT_TOKENS_TIMEOUT), None).await?;
+		if !response.status.is_success() {
+			return Err(api_error(self.name(), response.status.as_u16(), &response.body).into());
+		}
+		Ok(serde_json::from_str::<TokenCount>(&response.body)?.total_tokens)
+	}
+}
+
+/// The reply of Gemini's `countTokens`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TokenCount {
+	total_tokens: u64,
+}
+
+/// Counting lives on Gemini's native API, beside the OpenAI-compatible endpoint
+/// chat uses: both hang off the same host and `/v1beta` root.
+fn native_count_tokens_url(chat_api_url: &str, model: &str) -> Result<String> {
+	let Some((host, _)) = chat_api_url.split_once("/v1beta") else {
+		return Err(config_error(&format!(
+			"cannot derive the Gemini countTokens URL from {GOOGLE_STUDIO_API_URL_ENV}={chat_api_url}: it has no /v1beta segment"
+		))
+		.into());
+	};
+	Ok(format!("{host}/v1beta/models/{model}:countTokens"))
 }
 
 #[cfg(test)]

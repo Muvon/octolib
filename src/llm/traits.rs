@@ -62,6 +62,15 @@ pub trait AiProvider: Send + Sync {
 	/// Send a chat completion request
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse>;
 
+	/// Input tokens `model` would count for `text` sent as one user message, from the
+	/// provider's own counting endpoint. Nothing is generated and nothing is billed.
+	async fn count_input_tokens(&self, _model: &str, _text: &str) -> Result<u64> {
+		Err(anyhow::anyhow!(
+			"Provider '{}' has no token counting endpoint",
+			self.name()
+		))
+	}
+
 	/// Send a completion with an explicit tool selection policy.
 	///
 	/// Providers override this when their wire API supports forced tool choice.

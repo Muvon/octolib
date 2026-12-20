@@ -1371,3 +1371,38 @@ fn shut_down_models_do_not_fall_through_to_a_shorter_row() {
 		assert!(provider.supports_model(model), "{model}");
 	}
 }
+
+#[tokio::test]
+#[serial]
+async fn count_input_tokens_posts_the_text_to_input_tokens() {
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(
+		200,
+		r#"{"object":"response.input_tokens","input_tokens":11}"#.to_string(),
+	)]);
+	let _env = crate::test_support::env::EnvGuard::new()
+		.set(OPENAI_API_URL_ENV, format!("{}/v1/responses", mock.base_url()))
+		.set(OPENAI_API_KEY_ENV, "mock-key")
+		.remove(OPENAI_OAUTH_ACCESS_TOKEN_ENV)
+		.remove(OPENAI_OAUTH_ACCOUNT_ID_ENV);
+
+	let count = OpenAiProvider::new()
+		.count_input_tokens("gpt-4o", "hello there")
+		.await
+		.expect("mock count");
+
+	assert_eq!(count, 11);
+	let requests = mock.requests();
+	assert_eq!(requests[0].path, "/v1/responses/input_tokens");
+	let body: serde_json::Value = serde_json::from_str(&requests[0].body).expect("request json");
+	assert_eq!(body, serde_json::json!({"model": "gpt-4o", "input": "hello there"}));
+}
+
+#[tokio::test]
+async fn count_input_tokens_defaults_to_an_error_without_a_counting_endpoint() {
+	let error = crate::llm::providers::deepseek::DeepSeekProvider::new()
+		.count_input_tokens("deepseek-v4-flash", "hello")
+		.await
+		.expect_err("no counting endpoint");
+
+	assert!(error.to_string().contains("has no token counting endpoint"), "{error}");
+}

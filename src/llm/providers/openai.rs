@@ -15,6 +15,7 @@
 //! OpenAI provider implementation
 
 use super::shared;
+use crate::errors::api_error;
 use crate::llm::retry;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{
@@ -937,6 +938,28 @@ impl AiProvider for OpenAiProvider {
 
 		Ok(response)
 	}
+
+	async fn count_input_tokens(&self, model: &str, text: &str) -> Result<u64> {
+		// No per-call key reaches this method: the credential is the process one.
+		let auth_headers = self.auth_headers(&ChatCompletionParams::new(&[], model, 0))?;
+		let api_url = env::var(OPENAI_API_URL_ENV).unwrap_or_else(|_| OPENAI_API_URL.to_string());
+		let request = shared::http_client()
+			.post(format!("{api_url}/input_tokens"))
+			.header("Content-Type", "application/json")
+			.headers(auth_headers)
+			.json(&serde_json::json!({"model": model, "input": text}));
+		let response = shared::send_and_read(request, Some(shared::COUNT_TOKENS_TIMEOUT), None).await?;
+		if !response.status.is_success() {
+			return Err(api_error(self.name(), response.status.as_u16(), &response.body).into());
+		}
+		Ok(serde_json::from_str::<TokenCount>(&response.body)?.input_tokens)
+	}
+}
+
+/// The reply of the Responses API's `input_tokens`.
+#[derive(Deserialize)]
+struct TokenCount {
+	input_tokens: u64,
 }
 
 // Responses API structures

@@ -2650,3 +2650,48 @@ fn the_wait_tool_entry_is_the_documented_shape() {
 	);
 	assert_eq!(MAX_WAIT_SECONDS, 86_400);
 }
+
+#[tokio::test]
+#[serial]
+async fn count_input_tokens_posts_the_text_to_count_tokens() {
+	let mock = MockHttp::start(vec![(200, r#"{"input_tokens":14}"#.to_string())]);
+	let _env = EnvGuard::new()
+		.set("ANTHROPIC_API_URL", format!("{}/v1/messages", mock.base_url()))
+		.set(ANTHROPIC_API_KEY_ENV, "mock-key")
+		.remove(ANTHROPIC_OAUTH_TOKEN_ENV);
+
+	let count = AnthropicProvider::new()
+		.count_input_tokens("claude-sonnet-4-6", "hello there")
+		.await
+		.expect("mock count");
+
+	assert_eq!(count, 14);
+	let requests = mock.requests();
+	assert_eq!(requests[0].path, "/v1/messages/count_tokens");
+	assert_eq!(requests[0].header("x-api-key"), Some("mock-key"));
+	let body: serde_json::Value = serde_json::from_str(&requests[0].body).expect("request json");
+	assert_eq!(
+		body,
+		serde_json::json!({
+			"model": "claude-sonnet-4-6",
+			"messages": [{"role": "user", "content": "hello there"}],
+		})
+	);
+}
+
+#[tokio::test]
+#[serial]
+async fn count_input_tokens_reports_a_non_200_as_an_api_error() {
+	let mock = MockHttp::start(vec![(401, r#"{"error":"bad key"}"#.to_string())]);
+	let _env = EnvGuard::new()
+		.set("ANTHROPIC_API_URL", format!("{}/v1/messages", mock.base_url()))
+		.set(ANTHROPIC_API_KEY_ENV, "mock-key")
+		.remove(ANTHROPIC_OAUTH_TOKEN_ENV);
+
+	let error = AnthropicProvider::new()
+		.count_input_tokens("claude-sonnet-4-6", "hello")
+		.await
+		.expect_err("a 401 is an error");
+
+	assert!(error.to_string().contains("401"), "{error}");
+}

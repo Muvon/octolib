@@ -590,6 +590,32 @@ impl AiProvider for AnthropicProvider {
 		let use_threads = first_party_api && !params.cache_prewarm;
 		self.complete(params, api_url, use_threads, models_api_url).await
 	}
+
+	async fn count_input_tokens(&self, model: &str, text: &str) -> Result<u64> {
+		// No per-call key reaches this method: the credential is the process one.
+		let auth_headers = self.auth_headers(&ChatCompletionParams::new(&[], model, 0))?;
+		let request_body = serde_json::json!({
+			"model": model,
+			"messages": [{"role": "user", "content": text}],
+		});
+		let request = shared::http_client()
+			.post(format!("{}/count_tokens", configured_api_url()))
+			.header("Content-Type", "application/json")
+			.headers(auth_headers)
+			.header("anthropic-version", ANTHROPIC_API_VERSION)
+			.json(&request_body);
+		let response = shared::send_and_read(request, Some(shared::COUNT_TOKENS_TIMEOUT), None).await?;
+		if !response.status.is_success() {
+			return Err(api_error(PROVIDER_NAME, response.status.as_u16(), &response.body).into());
+		}
+		Ok(serde_json::from_str::<TokenCount>(&response.body)?.input_tokens)
+	}
+}
+
+/// The reply of Anthropic's `count_tokens`.
+#[derive(Deserialize)]
+struct TokenCount {
+	input_tokens: u64,
 }
 
 impl AnthropicProvider {

@@ -307,6 +307,10 @@ pub(super) async fn send_and_read(
 	Ok(CapturedResponse { status, headers, body })
 }
 
+/// Bound on a token-count request: it is a small, synchronous lookup, so a hung
+/// upstream must fail the caller instead of holding it for minutes.
+pub(super) const COUNT_TOKENS_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// Apply an optional per-request timeout to a RequestBuilder.
 ///
 /// `None` leaves the builder unchanged (no timeout — LLM responses may take minutes).

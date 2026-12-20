@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.62.0] - 2026-12-20
+
+LLM providers now count input tokens.
+
+### ✨ New Features & Enhancements
+
+- **llm**: add input token counting to llm providers `1931459b`
+
 ## [0.61.5] - 2026-12-19
 
 Alibaba schema enforcement is now recognized for qwen4-35b-a3b.

@@ -202,3 +202,31 @@ fn bedrock_rates_override_maker_reference_rates() {
 	assert!(get_model_pricing("deepseek-v3.2", PRICING).is_none());
 	assert!(get_model_pricing("qwen/qwen3-32b", PRICING).is_none());
 }
+
+#[test]
+fn test_default_api_url_ignores_blank_or_padded_region() {
+	use std::env;
+
+	let previous = env::var(AWS_BEDROCK_REGION_ENV).ok();
+	let url = |region: &str| {
+		env::set_var(AWS_BEDROCK_REGION_ENV, region);
+		default_bedrock_api_url()
+	};
+	let blank = [url(""), url("  \n")];
+	let padded = url(" eu-west-1\n");
+	match previous {
+		Some(value) => env::set_var(AWS_BEDROCK_REGION_ENV, value),
+		None => env::remove_var(AWS_BEDROCK_REGION_ENV),
+	}
+
+	for url in blank {
+		assert_eq!(
+			url,
+			"https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions"
+		);
+	}
+	assert_eq!(
+		padded,
+		"https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1/chat/completions"
+	);
+}

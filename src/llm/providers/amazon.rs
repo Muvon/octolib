@@ -184,7 +184,11 @@ pub(crate) fn setup_models() -> impl Iterator<Item = &'static str> {
 }
 
 fn default_bedrock_api_url() -> String {
-	let region = std::env::var(AWS_BEDROCK_REGION_ENV).unwrap_or_else(|_| "us-east-1".to_string());
+	let region = std::env::var(AWS_BEDROCK_REGION_ENV)
+		.ok()
+		.map(|s| s.trim().to_string())
+		.filter(|s| !s.is_empty())
+		.unwrap_or_else(|| "us-east-1".to_string());
 	format!(
 		"https://bedrock-runtime.{}.amazonaws.com/openai/v1/chat/completions",
 		region

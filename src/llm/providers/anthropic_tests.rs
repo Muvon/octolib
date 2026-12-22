@@ -186,6 +186,7 @@ fn test_supports_vision_case_insensitive() {
 fn structured_outputs_follow_the_documented_model_list() {
 	let provider = AnthropicProvider::new();
 	for model in [
+		"claude-opus-5-6",
 		"claude-opus-5-5",
 		"claude-sonnet-5-5",
 		"claude-haiku-5-5",
@@ -268,10 +269,31 @@ fn test_get_model_pricing() {
 	assert!(provider.get_model_pricing("unknown-model").is_none());
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn schema_enforcement_failure_is_an_error_even_with_a_tool_call() {
+	let body = r#"{"id":"mock","content":[{"type":"tool_use","id":"toolu_1","name":"get_weather","input":{"city":"Os"}}],"usage":{"input_tokens":10,"output_tokens":30},"stop_reason":"schema_enforcement_failed"}"#;
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
+	let _env = EnvGuard::new().set("ANTHROPIC_API_URL", mock.url.clone());
+	let messages = [Message::user("weather?")];
+	let params = ChatCompletionParams::new(&messages, "claude-opus-5-6", 100).with_api_key("mock-key".to_owned());
+
+	let error = AnthropicProvider::new().chat_completion(params).await.unwrap_err();
+	assert!(matches!(
+		error.downcast_ref::<crate::errors::StructuredOutputError>(),
+		Some(crate::errors::StructuredOutputError::ValidationFailed { .. })
+	));
+}
+
 #[test]
-fn test_opus_5_5() {
+fn opus_5_5_and_5_6_do_not_fall_through_to_opus_5() {
+	for model in ["claude-opus-5-5", "claude-opus-5-6"] {
+		check_opus_5_minor(model);
+	}
+}
+
+fn check_opus_5_minor(model: &str) {
 	let provider = AnthropicProvider::new();
-	let model = "claude-opus-5-5";
 
 	assert!(provider.supports_model(model));
 
@@ -577,6 +599,7 @@ fn thinking_off_follows_each_model_switch() {
 
 	// Always-on models: "disabled" is a 400, so drop effort to "low" instead.
 	for model in [
+		"claude-opus-5-6",
 		"claude-opus-5-5",
 		"claude-fable-5",
 		"claude-fable-5-1",

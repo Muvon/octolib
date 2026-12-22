@@ -459,6 +459,7 @@ fn dotted_claude_versions_are_priced_as_their_own_model() {
 	let anthropic = AnthropicProvider::new();
 	for (dotted, dashed) in [
 		("anthropic/claude-sonnet-5.5", "claude-sonnet-5-5"),
+		("anthropic/claude-opus-5.6", "claude-opus-5-6"),
 		("anthropic/claude-opus-5.5", "claude-opus-5-5"),
 		("anthropic/claude-fable-5.2", "claude-fable-5-2"),
 	] {

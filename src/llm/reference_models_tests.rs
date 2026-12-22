@@ -207,7 +207,7 @@ fn october_2026_models_resolve_with_documented_capabilities_and_pricing() {
 }
 
 #[test]
-fn november_2026_models_resolve_with_documented_capabilities_and_pricing() {
+fn late_2026_models_resolve_with_documented_capabilities_and_pricing() {
 	for (model, capabilities, pricing) in [
 		(
 			"meta/muse-ember",
@@ -223,6 +223,11 @@ fn november_2026_models_resolve_with_documented_capabilities_and_pricing() {
 			"claude-mythos-5-2",
 			caps(true, false, true, 1_000_000),
 			pricing(8.00, 40.00, 10.00, 0.20),
+		),
+		(
+			"anthropic/claude-opus-5.6",
+			caps(true, false, true, 1_000_000),
+			pricing(4.00, 20.00, 5.00, 0.20),
 		),
 	] {
 		assert_same_capabilities(get_reference_capabilities(model).unwrap(), capabilities.unwrap());
@@ -325,6 +330,7 @@ fn reference_pricing_matches_first_party_provider_tables() {
 		"claude-fable-5",
 		"claude-fable-5-2",
 		"claude-mythos-5-2",
+		"claude-opus-5-6",
 		"claude-opus-5-5",
 		"claude-opus-5",
 		"claude-sonnet-5",

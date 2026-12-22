@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.62.1] - 2026-12-22
+
+Added Claude Opus 5.6 support across providers and updated model pricing and capability support.
+
+### ✨ New Features & Enhancements
+
+- **llm**: update model pricing and capability support `7f5621c7`
+- **llm**: support Claude Opus 5.6 across providers `e4b2b181`
+
 ## [0.62.0] - 2026-12-20
 
 LLM providers now count input tokens.

@@ -200,6 +200,26 @@ fn test_session_header_is_added_unless_caller_set_it() {
 }
 
 #[test]
+fn glm_and_kimi_fast_routes_cost_twice_the_standard_route() {
+	// https://opencode.ai/docs/zen (2026-12-22)
+	for (model, input, output, cache_read) in [
+		("glm-5.3-fast", 2.8, 8.8, 0.52),
+		("glm-5.3", 1.4, 4.4, 0.26),
+		("kimi-k3.1-pro-fast", 4.0, 20.0, 0.40),
+		("kimi-k3.1-pro", 2.0, 10.0, 0.20),
+	] {
+		for pricing in [
+			OpenCodeZenProvider::new().get_model_pricing(model).unwrap(),
+			OpenCodeGoProvider::new().get_model_pricing(model).unwrap(),
+		] {
+			assert_eq!(pricing.input_price_per_1m, input, "{model}");
+			assert_eq!(pricing.output_price_per_1m, output, "{model}");
+			assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+		}
+	}
+}
+
+#[test]
 fn deepseek_fast_routes_cost_more_than_the_standard_route() {
 	let provider = OpenCodeZenProvider::new();
 	// https://opencode.ai/zen/v1/models (2026-12-15)

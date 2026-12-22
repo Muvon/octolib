@@ -188,6 +188,7 @@ fn structured_outputs_follow_the_documented_model_list() {
 	for model in [
 		"claude-opus-5-6",
 		"claude-opus-5-5",
+		"claude-sonnet-5-6",
 		"claude-sonnet-5-5",
 		"claude-haiku-5-5",
 		"claude-fable-5-1",
@@ -283,6 +284,23 @@ async fn schema_enforcement_failure_is_an_error_even_with_a_tool_call() {
 		error.downcast_ref::<crate::errors::StructuredOutputError>(),
 		Some(crate::errors::StructuredOutputError::ValidationFailed { .. })
 	));
+}
+
+#[test]
+fn sonnet_5_6_does_not_fall_through_to_sonnet_5() {
+	let provider = AnthropicProvider::new();
+	let model = "claude-sonnet-5-6";
+	assert!(provider.supports_model(model));
+	let pricing = provider.get_model_pricing(model).unwrap();
+	assert_eq!(pricing.input_price_per_1m, 2.0);
+	assert_eq!(pricing.output_price_per_1m, 10.0);
+	assert_eq!(pricing.cache_write_price_per_1m, 2.5);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.10);
+	assert_eq!(provider.get_max_input_tokens(model), 1_000_000);
+	assert!(provider.supports_vision(model));
+	assert_eq!(effective_max_tokens(model, 0), 128_000);
+	assert_eq!(effort_value(model, ReasoningEffort::XHigh, true), "xhigh");
+	assert_eq!(effort_value(model, ReasoningEffort::Max, true), "max");
 }
 
 #[test]
@@ -601,6 +619,7 @@ fn thinking_off_follows_each_model_switch() {
 	for model in [
 		"claude-opus-5-6",
 		"claude-opus-5-5",
+		"claude-sonnet-5-6",
 		"claude-fable-5",
 		"claude-fable-5-1",
 		"claude-fable-5-2",

@@ -78,6 +78,12 @@ const fn pricing(
 /// Unified reference table. Entries are sorted by pattern specificity so
 /// substring matching resolves aliases such as `gpt-4o-mini` before `gpt-4o`.
 const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
+	ReferenceModelEntry {
+		// OpenRouter /api/v1/models, 2026-12-22.
+		pattern: "subq-savant-1.5",
+		capabilities: caps(true, false, true, 4_194_304),
+		pricing: pricing(0.05, 0.25, 0.05, 0.005),
+	},
 	// December 19, 2026: OpenRouter /api/v1/models. A catalog entry with no
 	// cache rate bills cache tokens at the input rate.
 	ReferenceModelEntry {
@@ -239,6 +245,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	ReferenceModelEntry {
 		// Vertical GPT-6 models at OpenAI's rates (matches providers/openai.rs).
 		// The -law and -healthcare variants must precede the base astra/sol rows.
+		// Text-only, unlike gpt-6-cyber.
+		pattern: "gpt-6.2-cyber",
+		capabilities: caps(false, false, true, 922_000),
+		pricing: pricing(40.00, 200.00, 50.00, 2.00),
+	},
+	ReferenceModelEntry {
 		pattern: "gpt-6-cyber",
 		capabilities: caps(true, false, true, 922_000),
 		pricing: pricing(20.00, 100.00, 25.00, 2.00),
@@ -1829,8 +1841,13 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(5.00, 25.00, 6.25, 0.50),
 	},
 	ReferenceModelEntry {
-		// Cache hits are 0.05x input ($0.10), not the 0.1x of Claude Sonnet 5;
-		// listed first so the shorter pattern below does not match it.
+		// Cache hits on Sonnet 5.6 and 5.5 are 0.05x input ($0.10), not the 0.1x of
+		// Claude Sonnet 5; listed first so the shorter pattern below does not match them.
+		pattern: "claude-sonnet-5-6",
+		capabilities: caps(true, false, true, 1_000_000),
+		pricing: pricing(2.00, 10.00, 2.50, 0.10),
+	},
+	ReferenceModelEntry {
 		pattern: "claude-sonnet-5-5",
 		capabilities: caps(true, false, true, 1_000_000),
 		pricing: pricing(2.00, 10.00, 2.50, 0.10),
@@ -2771,6 +2788,13 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(0.15, 0.50, 0.00, 0.03),
 	},
 	ReferenceModelEntry {
+		// OpenCode's temporary fast route at twice the GLM-5.3 rate
+		// (https://opencode.ai/docs/zen, 2026-12-22). Must precede glm-5.3.
+		pattern: "glm-5.3-fast",
+		capabilities: caps(false, false, true, 1_000_000),
+		pricing: pricing(2.80, 8.80, 0.00, 0.52),
+	},
+	ReferenceModelEntry {
 		// GLM-5.3 is text-only with a 1M context window.
 		pattern: "glm-5.3",
 		capabilities: caps(false, false, true, 1_000_000),
@@ -2843,6 +2867,13 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pattern: "kimi-k3.1-pro-highspeed",
 		capabilities: caps(true, true, true, 1_048_576),
 		pricing: pricing(4.00, 20.00, 4.00, 0.20),
+	},
+	ReferenceModelEntry {
+		// OpenCode's temporary fast route at twice the K3.1 Pro rate
+		// (https://opencode.ai/docs/zen, 2026-12-22). Must precede kimi-k3.1-pro.
+		pattern: "kimi-k3.1-pro-fast",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(4.00, 20.00, 4.00, 0.40),
 	},
 	ReferenceModelEntry {
 		// Kimi K3.1 Pro: 3T-class multimodal reasoning flagship with a 1M

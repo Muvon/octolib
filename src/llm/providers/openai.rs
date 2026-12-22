@@ -42,6 +42,9 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	// through December 31, 2026". The page lists no cache-write rate for gpt-6-astra-law,
 	// gpt-6-astra-healthcare and gpt-6.1-sol-healthcare, so cache_write = input there.
 	// Each vertical row sits above the base row it contains as a substring.
+	// gpt-6.2-cyber verified Dec 22, 2026 against
+	// https://developers.openai.com/api/docs/models/gpt-6.2-cyber
+	("gpt-6.2-cyber", 40.00, 200.00, 50.00, 2.00),
 	("gpt-6-cyber", 20.00, 100.00, 25.00, 2.00),
 	("gpt-6-rosalind", 10.00, 50.00, 12.50, 1.00),
 	("gpt-6.2-astra-law", 8.00, 40.00, 10.00, 0.40),
@@ -734,6 +737,9 @@ impl AiProvider for OpenAiProvider {
 	fn supports_vision(&self, model: &str) -> bool {
 		// OpenAI vision-capable models (case-insensitive)
 		let normalized = normalize_model_name(model);
+		if normalized.starts_with("gpt-6.2-cyber") {
+			return false; // text input only, per its model page
+		}
 		normalized.starts_with("gpt-4o")
 			|| normalized.starts_with("gpt-4.1")
 			|| normalized.starts_with("gpt-4o-")

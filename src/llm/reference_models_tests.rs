@@ -225,6 +225,21 @@ fn late_2026_models_resolve_with_documented_capabilities_and_pricing() {
 			pricing(8.00, 40.00, 10.00, 0.20),
 		),
 		(
+			"anthropic/claude-sonnet-5.6",
+			caps(true, false, true, 1_000_000),
+			pricing(2.00, 10.00, 2.50, 0.10),
+		),
+		(
+			"openai/gpt-6.2-cyber",
+			caps(false, false, true, 922_000),
+			pricing(40.00, 200.00, 50.00, 2.00),
+		),
+		(
+			"subquadratic/subq-savant-1.5",
+			caps(true, false, true, 4_194_304),
+			pricing(0.05, 0.25, 0.05, 0.005),
+		),
+		(
 			"anthropic/claude-opus-5.6",
 			caps(true, false, true, 1_000_000),
 			pricing(4.00, 20.00, 5.00, 0.20),
@@ -334,6 +349,7 @@ fn reference_pricing_matches_first_party_provider_tables() {
 		"claude-opus-5-5",
 		"claude-opus-5",
 		"claude-sonnet-5",
+		"claude-sonnet-5-6",
 		"claude-sonnet-5-5",
 		"claude-opus-4-8",
 		"claude-haiku-4-5",

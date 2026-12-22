@@ -36,7 +36,7 @@ use std::sync::{Arc, LazyLock};
 /// Format: (model, input, output, cache_write, cache_read)
 pub(crate) const PRICING: &[PricingTuple] = &[
 	// Mythos-class 5.2 and 5.1: cache write 1.25x, but cache read is 0.025x
-	// input; Opus 5.5 and 5.6 below are at 0.05x.
+	// input; Opus and Sonnet 5.5 and 5.6 below are at 0.05x.
 	// Must precede the 5 entries: lookup is a first-match substring scan.
 	("claude-fable-5-2", 8.00, 40.00, 10.00, 0.20),
 	("claude-mythos-5-2", 8.00, 40.00, 10.00, 0.20),
@@ -56,8 +56,9 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("claude-opus-4-8", 5.00, 25.00, 6.25, 0.50),
 	// Claude 4.7
 	("claude-opus-4-7", 5.00, 25.00, 6.25, 0.50),
-	// Claude Sonnet 5.5: Sonnet 5 rates except cache read is 0.05x ($0.10).
-	// Must precede the Sonnet 5 row.
+	// Claude Sonnet 5.6 and 5.5: Sonnet 5 rates except cache read is 0.05x ($0.10).
+	// Must precede the Sonnet 5 row. Sonnet 5.6 verified Dec 22, 2026.
+	("claude-sonnet-5-6", 2.00, 10.00, 2.50, 0.10),
 	("claude-sonnet-5-5", 2.00, 10.00, 2.50, 0.10),
 	// Claude Sonnet 5: $2/$10 introductory pricing was made permanent Aug 10, 2026.
 	// Cache write is the 5m rate (1.25x input); the 1h tier is $4.00 and isn't
@@ -153,7 +154,7 @@ const EFFORT_PARAM_MODELS: &[&str] = &[
 /// Models that accept `output_config.format` JSON outputs, per
 /// https://platform.claude.com/docs/en/build-with-claude/structured-outputs
 /// (Dec 2026): Fable/Mythos 5, 5.1 and 5.2, Opus 5.6/5.5/5/4.8/4.7/4.6/4.5, Sonnet
-/// 5.5/5/4.6/4.5, Haiku 5.5/4.5. Decoding is constrained to the schema.
+/// 5.6/5.5/5/4.6/4.5, Haiku 5.5/4.5. Decoding is constrained to the schema.
 const STRUCTURED_OUTPUT_MODELS: &[&str] = &[
 	"fable-5",
 	"mythos-5",
@@ -375,7 +376,8 @@ fn effort_value(model: &str, effort: ReasoningEffort, supports_adaptive: bool) -
 /// not off by default. Per the per-model table in
 /// https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting
 /// and https://platform.claude.com/docs/en/build-with-claude/effort (verified Oct 2026):
-///   - Opus 5.6 and 5.5, Fable/Mythos 5, 5.1 and 5.2 always think; `"disabled"` is a 400.
+///   - Opus 5.6 and 5.5, Sonnet 5.6, Fable/Mythos 5, 5.1 and 5.2 always think;
+///     `"disabled"` is a 400 (and so is `"between_tools"` on Sonnet 5.6, live 2026-12-22).
 ///     The lowest setting is effort "low" with `thinking` omitted.
 ///   - Sonnet 5.5 rejects `"disabled"`; `"between_tools"` turns off up-front
 ///     thinking at effort high or below (its default is high).
@@ -383,8 +385,8 @@ fn effort_value(model: &str, effort: ReasoningEffort, supports_adaptive: bool) -
 ///     at effort high or below (their defaults are high, high and medium).
 ///   - Opus 4.8 and earlier default to off, so nothing is sent.
 fn apply_thinking_off(model: &str, request_body: &mut serde_json::Value) {
-	// "opus-5-6" and "opus-5-5" must be matched before the "opus-5" substring below.
-	const ALWAYS_ON_MODELS: &[&str] = &["opus-5-6", "opus-5-5", "fable-5", "mythos-5"];
+	// Matched before the "opus-5" and "sonnet-5" substrings below.
+	const ALWAYS_ON_MODELS: &[&str] = &["opus-5-6", "opus-5-5", "sonnet-5-6", "fable-5", "mythos-5"];
 	const DISABLE_MODELS: &[&str] = &["opus-5", "sonnet-5", "haiku-5-5"];
 	if ALWAYS_ON_MODELS.iter().any(|p| model.contains(p)) {
 		request_body["output_config"] = serde_json::json!({"effort": "low"});
@@ -463,7 +465,7 @@ const THREAD_UNSUPPORTED_CODE: &str = "thread_unsupported_request";
 /// either one is a 400.
 const THREAD_CREATE_ONLY_FIELDS: [&str; 2] = ["system", "tools"];
 const REFUSAL_STOP_REASON: &str = "refusal";
-/// Opus 5.6 ends a turn this way, as a billed 200, when its output never matched
+/// Opus 5.6 and Sonnet 5.6 end a turn this way, as a billed 200, when its output never matched
 /// the requested schema. The text can be cut short and its tool calls must not run.
 const SCHEMA_FAILED_STOP_REASON: &str = "schema_enforcement_failed";
 /// The `wait` tool's `type` and `name`: the entry `tools` needs before the

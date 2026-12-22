@@ -1323,6 +1323,7 @@ fn vertical_models_resolve_their_own_row_before_the_base_family() {
 
 	let provider = OpenAiProvider::new();
 	let cases = [
+		("gpt-6.2-cyber", 40.00, 200.00, 50.00, 2.00),
 		("gpt-6-cyber", 20.00, 100.00, 25.00, 2.00),
 		("gpt-6-rosalind", 10.00, 50.00, 12.50, 1.00),
 		("gpt-6.2-astra-law", 8.00, 40.00, 10.00, 0.40),
@@ -1341,6 +1342,16 @@ fn vertical_models_resolve_their_own_row_before_the_base_family() {
 		assert!(provider.supports_model(model), "{model}");
 		assert_eq!(provider.get_max_input_tokens(model), 922_000, "{model}");
 	}
+}
+
+#[test]
+fn gpt_6_2_cyber_is_text_only_and_has_a_long_context_tier() {
+	let provider = OpenAiProvider::new();
+	assert!(!provider.supports_vision("gpt-6.2-cyber"));
+	assert!(provider.supports_vision("gpt-6-cyber"));
+	// 300K input at $80 + 10K output at $300 per 1M, above the 272K threshold
+	let long = calculate_cost("gpt-6.2-cyber", 300_000, 10_000).unwrap();
+	assert!((long - 27.0).abs() < 0.0000001);
 }
 
 #[test]

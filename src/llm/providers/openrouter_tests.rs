@@ -458,6 +458,7 @@ fn dotted_claude_versions_are_priced_as_their_own_model() {
 	let provider = OpenRouterProvider::new();
 	let anthropic = AnthropicProvider::new();
 	for (dotted, dashed) in [
+		("anthropic/claude-sonnet-5.6", "claude-sonnet-5-6"),
 		("anthropic/claude-sonnet-5.5", "claude-sonnet-5-5"),
 		("anthropic/claude-opus-5.6", "claude-opus-5-6"),
 		("anthropic/claude-opus-5.5", "claude-opus-5-5"),
@@ -532,6 +533,8 @@ fn schema_enforcement_follows_live_verified_routes() {
 		"mistralai/mistral-5-flash",
 		"mistralai/mistral-5-nano",
 		"nex-agi/nex-ic",
+		"subquadratic/subq-savant-1.5",
+		"anthropic/claude-sonnet-5.6",
 		"openai/gpt-6-luna",
 		"anthropic/claude-haiku-5.5",
 		"xiaomi/mimo-v2.6-flash",
@@ -964,11 +967,12 @@ fn cache_lifetime_is_known_only_on_claude_routes() {
 	assert!(provider.keepalive_policy("openai/gpt-6-luna", false).is_none());
 }
 
-/// Rates from OpenRouter's /api/v1/models and the makers' price pages on 2026-12-05.
+/// Rates from OpenRouter's /api/v1/models and the makers' price pages on 2026-12-05
+/// (gpt-6.2-cyber and subq-savant-1.5: 2026-12-22).
 /// `~` aliases and DeepSeek routes the maker's table does not list must reach the
 /// reference table instead of returning no price.
 #[test]
-fn december_5_2026_routes_are_priced_on_the_aggregator_route() {
+fn december_2026_routes_are_priced_on_the_aggregator_route() {
 	let provider = OpenRouterProvider::new();
 	for (model, input, output, cache_write, cache_read) in [
 		("~openai/gpt-astra-latest", 8.00, 40.00, 10.00, 0.40),
@@ -978,6 +982,8 @@ fn december_5_2026_routes_are_priced_on_the_aggregator_route() {
 		("~deepseek/deepseek-pro-latest", 1.32, 3.96, 1.32, 0.044),
 		("deepseek/deepseek-v4.1-flash-1017", 0.045, 0.25, 0.045, 0.0025),
 		("deepseek/deepseek-v4.1-flash", 0.05, 0.48, 0.05, 0.018),
+		("openai/gpt-6.2-cyber", 40.00, 200.00, 50.00, 2.00),
+		("subquadratic/subq-savant-1.5", 0.05, 0.25, 0.05, 0.005),
 		("openai/gpt-6-cyber", 20.00, 100.00, 25.00, 2.00),
 		("openai/gpt-6-rosalind", 10.00, 50.00, 12.50, 1.00),
 		("openai/gpt-6.2-astra-law", 8.00, 40.00, 10.00, 0.40),

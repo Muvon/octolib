@@ -495,7 +495,7 @@ impl AiProvider for OpenRouterProvider {
 		let normalized = normalize_model_name(model);
 		// Two conflicting strict-schema probes per exact route returned the object
 		// on 2026-12-04; the Helium alias, intellect-4, mistral-5-flash, mistral-5-nano
-		// and nex-ic did on 2026-12-19. Do not extend these results to other IDs by prefix.
+		// and nex-ic did on 2026-12-19; subq-savant-1.5 did on 3 of 3 on 2026-12-22. Do not extend these results to other IDs by prefix.
 		if matches!(
 			normalized.as_str(),
 			"amazon/ergo-1.0"
@@ -513,6 +513,7 @@ impl AiProvider for OpenRouterProvider {
 				| "mistralai/mistral-5-flash"
 				| "mistralai/mistral-5-nano"
 				| "nex-agi/nex-ic"
+				| "subquadratic/subq-savant-1.5"
 		) {
 			return true;
 		}

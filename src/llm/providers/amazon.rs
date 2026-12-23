@@ -32,7 +32,7 @@ use crate::llm::providers::openai_compat::{
 	chat_completion as openai_compat_chat_completion, get_api_url, get_optional_api_key, OpenAiCompatConfig,
 };
 use crate::llm::traits::AiProvider;
-use crate::llm::types::{ChatCompletionParams, ProviderResponse};
+use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse, TokenUsage};
 use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
 use anyhow::Result;
 
@@ -95,6 +95,9 @@ const PRICING: &[PricingTuple] = &[
 	// GLM 5.3: cache write is the 30-minute rate; the bare row carries the US CRIS rate.
 	("global.zai.glm-5.3", 1.68, 5.28, 2.10, 0.312),
 	("zai.glm-5.3", 1.848, 5.808, 2.31, 0.3432),
+	// GLM 5.4 model card (2026-12-23): cross-region only, same columns as GLM 5.3.
+	("global.zai.glm-5.4", 1.40, 4.40, 1.75, 0.26),
+	("zai.glm-5.4", 1.54, 4.84, 1.925, 0.286),
 	("zai.glm-4.7-flash", 0.07, 0.40, 0.07, 0.07),
 	("minimax.minimax-m2.1", 0.30, 1.20, 0.30, 0.30),
 	("google.gemma-4-31b", 0.14, 0.40, 0.14, 0.14),
@@ -106,6 +109,53 @@ const PRICING: &[PricingTuple] = &[
 	("google.gemma-3-12b-it", 0.09, 0.29, 0.09, 0.09),
 	("google.gemma-3-4b-it", 0.04, 0.08, 0.04, 0.04),
 ];
+
+/// Bedrock bills Claude (from 4.5 on) and GPT 10% above the maker's rate on every id
+/// that is not `global.`: in-region ids and the `us.`, `eu.`, `jp.`, ... profiles.
+/// Sources: <https://platform.claude.com/docs/en/about-claude/pricing> ("Regional and
+/// multi-region endpoints include a 10 percent premium over global endpoints") and the
+/// Bedrock GPT-6.3 Astra model card, both checked 2026-12-23.
+const REGIONAL_PREMIUM: f64 = 1.1;
+/// Claude releases older than the premium.
+const CLAUDE_WITHOUT_PREMIUM: &[&str] = &[
+	"claude-3",
+	"claude-opus-4-1",
+	"claude-opus-4-2025",
+	"claude-sonnet-4-2025",
+];
+
+/// What Bedrock bills for `model` relative to the maker's reference rate.
+fn regional_rate(model: &str) -> f64 {
+	let id = normalize_model_name(model);
+	let claude = id.contains("anthropic.claude") && !CLAUDE_WITHOUT_PREMIUM.iter().any(|old| id.contains(old));
+	let gpt = id.contains("openai.gpt-") && !id.contains("openai.gpt-oss");
+	if (claude || gpt) && !id.contains("global.") {
+		REGIONAL_PREMIUM
+	} else {
+		1.0
+	}
+}
+
+fn calculate_usage_cost(model: &str, usage: &TokenUsage) -> Option<f64> {
+	if let Some((input, output, cache_write, cache_read)) = get_model_pricing(model, PRICING) {
+		return Some(
+			ModelPricing::new(input, output, cache_write, cache_read).calculate_cost(
+				usage.input_tokens,
+				usage.cache_write_tokens,
+				usage.cache_read_tokens,
+				usage.billable_output_tokens(),
+			),
+		);
+	}
+	crate::llm::reference_models::calculate_reference_cost_with_cache(
+		model,
+		usage.input_tokens,
+		usage.cache_write_tokens,
+		usage.cache_read_tokens,
+		usage.billable_output_tokens(),
+	)
+	.map(|cost| cost * regional_rate(model))
+}
 
 const QWEN3_235B_PATTERN: &str = "qwen.qwen3-235b-a22b-2507";
 const QWEN3_32B_PATTERN: &str = "qwen.qwen3-32b";
@@ -220,21 +270,23 @@ impl AiProvider for AmazonBedrockProvider {
 			.unwrap_or(false)
 	}
 
-	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
-		// Bedrock's own rate where it differs from the maker's; otherwise the
-		// reference table's model-level rate.
+	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
+		// Bedrock's own rate where it has a row; otherwise the reference table's
+		// model-level rate plus Bedrock's regional premium.
 		get_model_pricing(model, PRICING)
-			.map(|(input, output, cache_write, cache_read)| {
-				crate::llm::types::ModelPricing::new(input, output, cache_write, cache_read)
+			.map(|(input, output, cache_write, cache_read)| ModelPricing::new(input, output, cache_write, cache_read))
+			.or_else(|| {
+				crate::llm::reference_models::get_reference_pricing(model)
+					.map(|pricing| pricing.scaled(regional_rate(model)))
 			})
-			.or_else(|| crate::llm::reference_models::get_reference_pricing(model))
 	}
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let api_url = get_api_url(AWS_BEDROCK_API_URL_ENV, &default_bedrock_api_url());
+		let model = params.model.clone();
 
-		openai_compat_chat_completion(
+		let mut response = openai_compat_chat_completion(
 			OpenAiCompatConfig {
 				provider_name: "amazon",
 				usage_fallback_cost: None,
@@ -248,7 +300,16 @@ impl AiProvider for AmazonBedrockProvider {
 			api_url,
 			params,
 		)
-		.await
+		.await?;
+
+		// Bedrock returns token counts but no cost.
+		if let Some(ref mut usage) = response.exchange.usage {
+			if usage.cost.is_none() {
+				usage.cost = calculate_usage_cost(&model, usage);
+			}
+		}
+
+		Ok(response)
 	}
 }
 

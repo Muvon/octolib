@@ -63,6 +63,8 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	// its Spot route is listed only in /v1/models (2026-12-16). Both longer ids
 	// precede the alias, since lookups are substring matches.
 	("deepseek-ai/DeepSeek-V4.1-Flash-1214-spot", 0.06, 0.24, 0.06, 0.0012),
+	// Fast route: serverless models page and /v1/models (2026-12-23).
+	("deepseek-ai/DeepSeek-V4.1-Flash-1214-fast", 0.48, 1.92, 0.48, 0.0096),
 	("deepseek-ai/DeepSeek-V4.1-Flash-1214", 0.24, 0.96, 0.24, 0.0048),
 	// The 1017 snapshot carries the same rate card as the moving alias; the
 	// longer id must precede it, since lookups are substring matches.

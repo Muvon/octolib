@@ -751,6 +751,16 @@ impl ModelPricing {
 		}
 	}
 
+	/// The same pricing with every rate multiplied by `factor`.
+	pub(crate) fn scaled(self, factor: f64) -> Self {
+		Self {
+			input_price_per_1m: self.input_price_per_1m * factor,
+			output_price_per_1m: self.output_price_per_1m * factor,
+			cache_write_price_per_1m: self.cache_write_price_per_1m * factor,
+			cache_read_price_per_1m: self.cache_read_price_per_1m * factor,
+		}
+	}
+
 	/// Create pricing without cache support (all cache prices = input price)
 	pub fn without_cache(input_price_per_1m: f64, output_price_per_1m: f64) -> Self {
 		Self {

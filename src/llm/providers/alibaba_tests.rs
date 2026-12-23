@@ -391,6 +391,17 @@ fn test_pricing_added_models() {
 	let p = provider.get_model_pricing("glm-5.1").unwrap();
 	assert_eq!(p.cache_read_price_per_1m, 0.26);
 
+	let p = provider.get_model_pricing("glm-5.4").unwrap();
+	assert_eq!(p.input_price_per_1m, 1.40);
+	assert_eq!(p.output_price_per_1m, 4.40);
+	assert_eq!(p.cache_read_price_per_1m, 0.28);
+
+	// Prime bills 2x and must not fall through to kimi-k3.1-pro.
+	let p = provider.get_model_pricing("kimi-k3.1-pro-prime").unwrap();
+	assert_eq!(p.input_price_per_1m, 4.00);
+	assert_eq!(p.output_price_per_1m, 20.00);
+	assert_eq!(p.cache_read_price_per_1m, 0.20);
+
 	// K3.1 Pro is cheaper than K3 and must not fall through to kimi-k3.
 	let p = provider.get_model_pricing("kimi-k3.1-pro").unwrap();
 	assert_eq!(p.input_price_per_1m, 2.00);

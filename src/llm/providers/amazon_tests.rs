@@ -86,6 +86,67 @@ fn test_nova_has_no_native_structured_outputs() {
 }
 
 #[test]
+fn claude_and_gpt_cost_ten_percent_more_outside_global_profiles() {
+	let provider = AmazonBedrockProvider::new();
+	for (model, input, output, cache_write, cache_read) in [
+		("global.anthropic.claude-opus-5-6", 4.0, 20.0, 5.0, 0.2),
+		("us.anthropic.claude-opus-5-6", 4.4, 22.0, 5.5, 0.22),
+		("anthropic.claude-sonnet-4-5-20250929-v1:0", 3.3, 16.5, 4.125, 0.33),
+		("eu.anthropic.claude-haiku-4-5-20251001-v1:0", 1.1, 5.5, 1.375, 0.11),
+		("global.openai.gpt-6.3-astra", 8.0, 40.0, 10.0, 0.4),
+		("us.openai.gpt-6.3-astra", 8.8, 44.0, 11.0, 0.44),
+		("openai.gpt-6.3-astra", 8.8, 44.0, 11.0, 0.44),
+		// Claude releases before 4.5 have one price everywhere.
+		("us.anthropic.claude-opus-4-1-20250805-v1:0", 15.0, 75.0, 18.75, 1.5),
+	] {
+		let pricing = provider
+			.get_model_pricing(model)
+			.unwrap_or_else(|| panic!("{model} must resolve to pricing"));
+		for (actual, expected) in [
+			(pricing.input_price_per_1m, input),
+			(pricing.output_price_per_1m, output),
+			(pricing.cache_write_price_per_1m, cache_write),
+			(pricing.cache_read_price_per_1m, cache_read),
+		] {
+			assert!((actual - expected).abs() < 1e-9, "{model}: {actual} != {expected}");
+		}
+	}
+	// Premium applies to neither open-weight GPT nor other makers.
+	for model in [
+		"openai.gpt-oss-safeguard-20b",
+		"zai.glm-4.7",
+		"anthropic.claude-3-haiku-20240307-v1:0",
+	] {
+		assert_eq!(regional_rate(model), 1.0, "{model}");
+	}
+}
+
+/// Bedrock reports tokens but no cost, so the provider prices the turn itself.
+#[tokio::test]
+#[serial_test::serial]
+async fn chat_completion_fills_the_regional_cost() {
+	use crate::llm::types::Message;
+	use crate::test_support::env::EnvGuard;
+	use crate::test_support::mock_http::{chat_completion_body, MockHttp};
+
+	// 12 input and 7 output tokens.
+	for (model, input, output) in [
+		("us.anthropic.claude-opus-5-6", 4.4, 22.0),
+		("global.anthropic.claude-opus-5-6", 4.0, 20.0),
+		("us.zai.glm-5.4", 1.54, 4.84),
+	] {
+		let mock = MockHttp::start(vec![(200, chat_completion_body("ok"))]);
+		let _env = EnvGuard::new().set(AWS_BEDROCK_API_URL_ENV, mock.url.clone());
+		let params =
+			ChatCompletionParams::new(&[Message::user("hello")], model, 100).with_api_key("mock-key".to_owned());
+		let response = AmazonBedrockProvider::new().chat_completion(params).await.unwrap();
+		let cost = response.exchange.usage.unwrap().cost.expect("cost filled");
+		let expected = (12.0 * input + 7.0 * output) / 1_000_000.0;
+		assert!((cost - expected).abs() < 1e-12, "{model}: {cost} != {expected}");
+	}
+}
+
+#[test]
 fn bedrock_rates_override_maker_reference_rates() {
 	let provider = AmazonBedrockProvider::new();
 
@@ -121,6 +182,8 @@ fn bedrock_rates_override_maker_reference_rates() {
 		("zai.glm-5.3", 1.848, 5.808),
 		("us.zai.glm-5.3", 1.848, 5.808),
 		("global.zai.glm-5.3", 1.68, 5.28),
+		("us.zai.glm-5.4", 1.54, 4.84),
+		("global.zai.glm-5.4", 1.40, 4.40),
 	] {
 		let pricing = provider
 			.get_model_pricing(model)

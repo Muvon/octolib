@@ -103,12 +103,44 @@ fn adjust_reasoning_effort(model: &str, effort: Option<ReasoningEffort>) -> Opti
 }
 
 /// Zen's own rates for ids whose Zen price differs from the reference row they
-/// resolve to (<https://opencode.ai/zen/v1/models>, 2026-12-16). Matched on the
-/// whole id: Zen's `-fast` and `-free` routes are separate models.
-const ZEN_PRICING: &[PricingTuple] = &[("deepseek-v4.1-flash", 0.12, 0.48, 0.12, 0.0024)];
+/// resolve to (<https://opencode.ai/zen/v1/models>, 2026-12-23). Matched on the
+/// whole id: Zen's `-fast` routes are separate models. DeepSeek V4.1 Flash,
+/// GLM 5.3 and Mistral Large 4 are on sale; Zen's docs give no end date.
+const ZEN_PRICING: &[PricingTuple] = &[
+	("big-pickle", 0.0, 0.0, 0.0, 0.0),
+	("deepseek-v4.1-flash", 0.12, 0.48, 0.12, 0.0024),
+	("deepseek-v4-pro", 1.74, 3.48, 1.74, 0.145),
+	("glm-5.3", 0.56, 1.76, 0.56, 0.104),
+	("mistral-large-4", 0.68, 2.09, 0.68, 0.07),
+	("minimax-m2.5", 0.30, 1.20, 0.30, 0.06),
+	("gpt-5", 1.07, 8.50, 1.07, 0.107),
+	("gpt-5-codex", 1.07, 8.50, 1.07, 0.107),
+	("gpt-5.1", 1.07, 8.50, 1.07, 0.107),
+	("gpt-5.1-codex", 1.07, 8.50, 1.07, 0.107),
+	("gpt-5.6-sol", 4.00, 20.00, 5.00, 0.40),
+	("qwen3.5-plus", 0.20, 1.20, 0.25, 0.02),
+	("qwen3.8-omni-flash", 0.113, 0.382, 0.113, 0.014),
+	("amazon-ergo-1.0", 1.10, 3.30, 1.375, 0.033),
+];
 
-fn zen_pricing(model: &str) -> Option<ModelPricing> {
-	ZEN_PRICING
+/// Go's own rates (<https://opencode.ai/zen/go/v1/models>, 2026-12-23). Its DeepSeek
+/// ids list the off-peak rate and double it at peak hours, which is the peak rate
+/// their reference rows already carry, so they need no row.
+const GO_PRICING: &[PricingTuple] = &[("qwen3.7-plus", 0.40, 1.60, 0.50, 0.04)];
+
+/// Both catalogs mark their zero-price routes with this suffix.
+const FREE_ROUTE_SUFFIX: &str = "-free";
+
+fn opencode_pricing(provider_name: &str, model: &str) -> Option<ModelPricing> {
+	if model.to_ascii_lowercase().ends_with(FREE_ROUTE_SUFFIX) {
+		return Some(ModelPricing::new(0.0, 0.0, 0.0, 0.0));
+	}
+	let table = if provider_name == "opencode-zen" {
+		ZEN_PRICING
+	} else {
+		GO_PRICING
+	};
+	table
 		.iter()
 		.find(|row| row.0.eq_ignore_ascii_case(model))
 		.map(|&(_, input, output, cache_write, cache_read)| ModelPricing::new(input, output, cache_write, cache_read))
@@ -133,7 +165,7 @@ fn resolve_opencode_cost(
 	};
 
 	response_cost.or_else(|| {
-		if let Some(pricing) = zen_pricing(model).filter(|_| provider_name == "opencode-zen") {
+		if let Some(pricing) = opencode_pricing(provider_name, model) {
 			return Some(pricing.calculate_cost(
 				usage.input_tokens,
 				usage.cache_write_tokens,
@@ -273,7 +305,7 @@ impl AiProvider for OpenCodeZenProvider {
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
-		zen_pricing(model).or_else(|| crate::llm::reference_models::get_reference_pricing(model))
+		opencode_pricing(self.name(), model).or_else(|| crate::llm::reference_models::get_reference_pricing(model))
 	}
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
@@ -316,6 +348,10 @@ impl AiProvider for OpenCodeGoProvider {
 
 	fn get_api_key(&self) -> Result<String> {
 		get_opencode_api_key("opencode-go")
+	}
+
+	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
+		opencode_pricing(self.name(), model).or_else(|| crate::llm::reference_models::get_reference_pricing(model))
 	}
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {

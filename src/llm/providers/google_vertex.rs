@@ -28,7 +28,7 @@
 
 use crate::llm::providers::openai_compat::{chat_completion, OpenAiCompatConfig};
 use crate::llm::traits::AiProvider;
-use crate::llm::types::{ChatCompletionParams, ProviderResponse};
+use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse};
 use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
 use anyhow::{Context, Result};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -81,12 +81,15 @@ pub(super) const PRICING: &[PricingTuple] = &[
 	// pricing page, verified Dec 19, 2026). Cache write becomes $1.875 effective
 	// Jan 12, 2027 (same Vertex footnote, verified Dec 19, 2026).
 	("gemini-helium", 1.50, 7.50, 1.50, 0.075),
+	// A second id for Helium: AI Studio answers it with `modelVersion: gemini-helium`
+	// (live, 2026-12-23).
+	("gemini-4-helium", 1.50, 7.50, 1.50, 0.075),
 	// Gemini 4 Neon — GA Nov 18, 2026; flat rates at every context length, implicit
 	// caching only (pricing page, verified Nov 26, 2026). Cache write becomes
 	// $3.75 effective Jan 12, 2027 (same footnote, verified Dec 9, 2026).
 	("gemini-4-neon", 3.00, 15.00, 3.00, 0.15),
-	// Gemini 3.8 / 3.7 / 3.6 series — introductory pricing through Dec 31, 2026;
-	// standard rates from Jan 1, 2027: input $1.50, output $7.50, cache read $0.15
+	// Gemini 3.8 / 3.7 / 3.6 series — standard rates. `pricing_at` halves them
+	// through Dec 31, 2026 (introductory pricing).
 
 	// Gemini 3.8 Flash Cyber — Vertex-only allowlisted id at the standard rates;
 	// the introductory discount does not apply (Vertex pricing page: input $1.50,
@@ -95,9 +98,9 @@ pub(super) const PRICING: &[PricingTuple] = &[
 	// (both checked Dec 9, 2026), so it needs no reference_models.rs row:
 	// OpenRouter's `google/` branch delegates to this table.
 	("gemini-3.8-flash-cyber", 1.50, 7.50, 1.50, 0.15),
-	("gemini-3.8-flash", 0.75, 3.75, 0.75, 0.075),
-	("gemini-3.7-flash", 0.75, 3.75, 0.75, 0.075),
-	("gemini-3.6-flash", 0.75, 3.75, 0.75, 0.075),
+	("gemini-3.8-flash", 1.50, 7.50, 1.50, 0.15),
+	("gemini-3.7-flash", 1.50, 7.50, 1.50, 0.15),
+	("gemini-3.6-flash", 1.50, 7.50, 1.50, 0.15),
 	// Gemini 3.5 series (gemini-flash-latest points here)
 	("gemini-3.5-flash-lite", 0.30, 2.50, 0.30, 0.03),
 	("gemini-3.5-flash", 1.50, 9.00, 1.50, 0.15),
@@ -105,10 +108,9 @@ pub(super) const PRICING: &[PricingTuple] = &[
 	// gemini-omni-flash-preview): text output rate; video output bills $12.00 on
 	// 1.2 and $17.50 on 1.1. No context caching rate published.
 	(GEMINI_OMNI_PATTERN, 1.50, 9.00, 1.50, 1.50),
-	// Gemini Robotics-ER 2 (preview + streaming preview) — introductory pricing
-	// through Dec 31, 2026; standard rates from Jan 1, 2027: input $2.00,
-	// output $10.00, cache read $0.20
-	(GEMINI_ROBOTICS_PATTERN, 1.00, 5.00, 1.00, 0.10),
+	// Gemini Robotics-ER 2 (preview + streaming preview) — standard rates, halved
+	// through Dec 31, 2026 like the Flash rows above.
+	(GEMINI_ROBOTICS_PATTERN, 2.00, 10.00, 2.00, 0.20),
 	// Gemini 3.x series
 	(GEMINI_3_1_PRO_PATTERN, 2.00, 12.00, 2.00, 0.20),
 	("gemini-3.1-flash-lite", 0.25, 1.50, 0.25, 0.025),
@@ -152,6 +154,15 @@ pub(crate) fn setup_models() -> impl Iterator<Item = &'static str> {
 	})
 }
 
+/// Rates Google bills for `model` at `time`, with the introductory discount.
+pub(super) fn pricing_at(model: &str, time: SystemTime) -> Option<ModelPricing> {
+	let (input, output, cache_write, cache_read) = get_model_pricing(model, PRICING)?;
+	Some(
+		ModelPricing::new(input, output, cache_write, cache_read)
+			.scaled(crate::llm::utils::gemini_rate_share_at(model, time)),
+	)
+}
+
 /// Gemini Pro models bill a long-context tier above this many input tokens:
 /// 2x input and cache rates, 1.5x output, applied to the whole request. Flash
 /// and Flash-Lite rates are flat at every context length.
@@ -166,24 +177,24 @@ pub(super) fn calculate_usage_cost(
 	cache_read_tokens: u64,
 	output_tokens: u64,
 ) -> Option<f64> {
-	let (mut input, mut output, mut cache_write, mut cache_read) = get_model_pricing(model, PRICING)?;
+	let mut pricing = pricing_at(model, SystemTime::now())?;
 
 	let total_input_tokens = regular_input_tokens
 		.saturating_add(cache_write_tokens)
 		.saturating_add(cache_read_tokens);
 	if normalize_model_name(model).contains("-pro") && total_input_tokens > LONG_CONTEXT_THRESHOLD {
-		input *= 2.0;
-		cache_write *= 2.0;
-		cache_read *= 2.0;
-		output *= 1.5;
+		pricing.input_price_per_1m *= 2.0;
+		pricing.cache_write_price_per_1m *= 2.0;
+		pricing.cache_read_price_per_1m *= 2.0;
+		pricing.output_price_per_1m *= 1.5;
 	}
 
-	Some(
-		(regular_input_tokens as f64 / 1_000_000.0) * input
-			+ (cache_write_tokens as f64 / 1_000_000.0) * cache_write
-			+ (cache_read_tokens as f64 / 1_000_000.0) * cache_read
-			+ (output_tokens as f64 / 1_000_000.0) * output,
-	)
+	Some(pricing.calculate_cost(
+		regular_input_tokens,
+		cache_write_tokens,
+		cache_read_tokens,
+		output_tokens,
+	))
 }
 
 const GOOGLE_VERTEX_CREDENTIAL_FILE_ENV: &str = "GOOGLE_VERTEX_CREDENTIAL_FILE";
@@ -514,14 +525,8 @@ impl AiProvider for GoogleVertexProvider {
 		true
 	}
 
-	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
-		let (input_price, output_price, cache_write_price, cache_read_price) = get_model_pricing(model, PRICING)?;
-		Some(crate::llm::types::ModelPricing::new(
-			input_price,
-			output_price,
-			cache_write_price,
-			cache_read_price,
-		))
+	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
+		pricing_at(model, SystemTime::now())
 	}
 
 	fn get_max_input_tokens(&self, model: &str) -> usize {

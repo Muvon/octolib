@@ -150,6 +150,7 @@ fn deepseek_v4_1_flash_1214_routes_use_together_rates() {
 	for (model, input, output, cache_read) in [
 		("deepseek-ai/DeepSeek-V4.1-Flash-1214", 0.24, 0.96, 0.0048),
 		("deepseek-ai/DeepSeek-V4.1-Flash-1214-spot", 0.06, 0.24, 0.0012),
+		("deepseek-ai/DeepSeek-V4.1-Flash-1214-fast", 0.48, 1.92, 0.0096),
 	] {
 		let pricing = provider.get_model_pricing(model).unwrap();
 		assert_eq!(pricing.input_price_per_1m, input, "{model}");

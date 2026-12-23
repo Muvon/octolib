@@ -20,7 +20,7 @@
 //! still live with their providers when those rates are authoritative.
 
 use crate::llm::types::ModelPricing;
-use crate::llm::utils::{normalize_model_name, sanitize_model_name};
+use crate::llm::utils::{gemini_rate_share_at, normalize_model_name, sanitize_model_name};
 
 /// Capabilities for a well-known model, looked up from the reference table.
 #[derive(Debug, Clone, Copy)]
@@ -90,6 +90,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// Gemini Helium, also behind OpenRouter's `~google/gemini-helium-latest`
 		// alias. Matches providers/google_vertex.rs
 		pattern: "gemini-helium",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(1.50, 7.50, 1.50, 0.075),
+	},
+	ReferenceModelEntry {
+		// Google's second id for Gemini Helium: see `TWINS`.
+		pattern: "gemini-4-helium",
 		capabilities: caps(true, true, true, 1_048_576),
 		pricing: pricing(1.50, 7.50, 1.50, 0.075),
 	},
@@ -1023,10 +1029,10 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		// InclusionAI Ling 3.2 Flash (Nov 2026): 1M context, text+image input.
-		// Free routes only on OpenRouter, so no baseline price.
+		// Baseline from OpenRouter (2026-12-23).
 		pattern: "ling-3.2-flash",
 		capabilities: caps(true, false, true, 1_048_576),
-		pricing: None,
+		pricing: pricing(0.30, 0.90, 0.30, 0.06),
 	},
 	ReferenceModelEntry {
 		// KT midm-k-3.0-pro (Nov 2026): 262K-context text model. Baseline from
@@ -1058,10 +1064,10 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		// Baidu ERNIE 5.5 Flash preview (Nov 2026): 1M-context text model.
-		// Free routes only on OpenRouter, so no baseline price.
+		// Baseline from OpenRouter (2026-12-23).
 		pattern: "ernie-5.5-flash-preview",
 		capabilities: caps(false, false, true, 1_024_000),
-		pricing: None,
+		pricing: pricing(0.28, 1.13, 0.28, 0.028),
 	},
 	ReferenceModelEntry {
 		// Reflection Beam 1.0 (Oct 2026): 501B/23B-active open-weight MoE,
@@ -1631,19 +1637,20 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	ReferenceModelEntry {
 		pattern: "gemini-3.8-flash",
 		capabilities: caps(true, true, true, 1_048_576),
-		// Introductory pricing through Dec 31, 2026 (matches providers/google_vertex.rs)
-		pricing: pricing(0.75, 3.75, 0.75, 0.075),
+		// Standard rate; `get_reference_pricing` halves it through Dec 31, 2026.
+		pricing: pricing(1.50, 7.50, 1.50, 0.15),
 	},
 	ReferenceModelEntry {
 		pattern: "gemini-3.7-flash",
 		capabilities: caps(true, true, true, 1_048_576),
-		// Introductory pricing through Dec 31, 2026 (matches providers/google_vertex.rs)
-		pricing: pricing(0.75, 3.75, 0.75, 0.075),
+		// Standard rate; `get_reference_pricing` halves it through Dec 31, 2026.
+		pricing: pricing(1.50, 7.50, 1.50, 0.15),
 	},
 	ReferenceModelEntry {
 		pattern: "gemini-3.6-flash",
 		capabilities: caps(true, true, true, 1_048_576),
-		pricing: pricing(0.75, 3.75, 0.75, 0.075),
+		// Standard rate; `get_reference_pricing` halves it through Dec 31, 2026.
+		pricing: pricing(1.50, 7.50, 1.50, 0.15),
 	},
 	ReferenceModelEntry {
 		pattern: "gemini-3.5-flash-lite",
@@ -2884,6 +2891,13 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(4.00, 20.00, 4.00, 0.40),
 	},
 	ReferenceModelEntry {
+		// Alibaba's faster K3.1 Pro route at twice the base rate (model-pricing
+		// page, 2026-12-23). Must precede kimi-k3.1-pro.
+		pattern: "kimi-k3.1-pro-prime",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(4.00, 20.00, 4.00, 0.20),
+	},
+	ReferenceModelEntry {
 		// Kimi K3.1 Pro: 3T-class multimodal reasoning flagship with a 1M
 		// context window. Must precede kimi-k3.
 		pattern: "kimi-k3.1-pro",
@@ -3073,6 +3087,7 @@ const TWINS: &[(&str, &str)] = &[
 	("muse-wonder", "muse-wonder-1.0"),
 	("muse-ember", "muse-ember-1.0"),
 	("gpt-chat-latest", "chat-latest"),
+	("gemini-4-helium", "gemini-helium"),
 	("kimi-2.7-code", "kimi-k2.7-code"),
 	("kimi-2.6", "kimi-k2.6"),
 ];
@@ -3115,7 +3130,7 @@ pub fn get_reference_model_properties(model: &str) -> Option<ModelProperties> {
 		capability_pattern: capability_entry.map(|entry| entry.pattern),
 		pricing_pattern: pricing_entry.map(|entry| entry.pattern),
 		capabilities: capability_entry.and_then(|entry| entry.capabilities),
-		pricing: pricing_entry.and_then(|entry| entry.pricing),
+		pricing: get_reference_pricing(model),
 	})
 }
 
@@ -3135,6 +3150,7 @@ pub fn get_reference_pricing(model: &str) -> Option<ModelPricing> {
 		.iter()
 		.find(|entry| entry.pricing.is_some() && matches_model(&normalized, entry.pattern))
 		.and_then(|entry| entry.pricing)
+		.map(|pricing| pricing.scaled(gemini_rate_share_at(model, std::time::SystemTime::now())))
 }
 
 /// Calculate cost using reference pricing.

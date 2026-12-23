@@ -100,6 +100,60 @@ fn test_go_zero_response_cost_falls_back_to_reference_pricing() {
 	assert!(cost > 0.0);
 }
 
+/// Rates from both catalogs (https://opencode.ai/zen/v1/models and
+/// https://opencode.ai/zen/go/v1/models, 2026-12-23).
+#[test]
+fn zen_and_go_catalog_rates_win_over_the_reference_rows() {
+	let zen = OpenCodeZenProvider::new();
+	for (model, input, output, cache_read) in [
+		("glm-5.3", 0.56, 1.76, 0.104),
+		("deepseek-v4-pro", 1.74, 3.48, 0.145),
+		("mistral-large-4", 0.68, 2.09, 0.07),
+		("minimax-m2.5", 0.3, 1.2, 0.06),
+		("gpt-5", 1.07, 8.5, 0.107),
+		("gpt-5-codex", 1.07, 8.5, 0.107),
+		("gpt-5.1", 1.07, 8.5, 0.107),
+		("gpt-5.1-codex", 1.07, 8.5, 0.107),
+		("gpt-5.6-sol", 4.0, 20.0, 0.4),
+		("qwen3.5-plus", 0.2, 1.2, 0.02),
+		("qwen3.8-omni-flash", 0.113, 0.382, 0.014),
+		("amazon-ergo-1.0", 1.1, 3.3, 0.033),
+		("big-pickle", 0.0, 0.0, 0.0),
+		("mimo-v2.6-flash-free", 0.0, 0.0, 0.0),
+		("iceman-free", 0.0, 0.0, 0.0),
+	] {
+		let pricing = zen.get_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+	}
+
+	let go = OpenCodeGoProvider::new();
+	for (model, input, output, cache_read) in [
+		("qwen3.7-plus", 0.4, 1.6, 0.04),
+		("iceman-contributor-free", 0.0, 0.0, 0.0),
+		// Zen's sale price does not apply to Go.
+		("glm-5.3", 1.4, 4.4, 0.26),
+	] {
+		let pricing = go.get_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+	}
+	let usage = TokenUsage {
+		input_tokens: 1_000_000,
+		cache_read_tokens: 1_000_000,
+		cache_write_tokens: 0,
+		output_tokens: 1_000_000,
+		reasoning_tokens: 0,
+		total_tokens: 3_000_000,
+		cost: None,
+		request_time_ms: None,
+	};
+	let cost = resolve_opencode_cost("opencode-go", "qwen3.7-plus", None, &usage).unwrap();
+	assert!((cost - (0.4 + 0.04 + 1.6)).abs() < 1e-12);
+}
+
 #[test]
 fn test_opencode_reported_cost_precedence() {
 	let usage = TokenUsage {
@@ -218,10 +272,10 @@ fn kimi_k3_2_flash_uses_its_own_rate_and_the_k3_effort_levels() {
 
 #[test]
 fn glm_and_kimi_fast_routes_cost_twice_the_standard_route() {
-	// https://opencode.ai/docs/zen (2026-12-22)
+	// https://opencode.ai/docs/zen (2026-12-22). Standard glm-5.3 is on sale on Zen, so
+	// `zen_and_go_catalog_rates_win_over_the_reference_rows` pins it per provider.
 	for (model, input, output, cache_read) in [
 		("glm-5.3-fast", 2.8, 8.8, 0.52),
-		("glm-5.3", 1.4, 4.4, 0.26),
 		("kimi-k3.1-pro-fast", 4.0, 20.0, 0.40),
 		("kimi-k3.1-pro", 2.0, 10.0, 0.20),
 	] {

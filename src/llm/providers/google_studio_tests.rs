@@ -104,6 +104,8 @@ fn test_default_capabilities() {
 #[test]
 fn test_model_pricing() {
 	let provider = GoogleStudioProvider::new();
+	// Dec 23, 2026: before the introductory rates end, whenever the test runs.
+	let during_intro_pricing = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_798_000_000);
 
 	let p = provider.get_model_pricing("gemini-4-argon").unwrap();
 	assert_eq!(p.input_price_per_1m, 4.00);
@@ -119,16 +121,16 @@ fn test_model_pricing() {
 	assert_eq!(p.output_price_per_1m, 7.50);
 	assert_eq!(p.cache_read_price_per_1m, 1.50);
 
-	let p = provider.get_model_pricing("gemini-3.8-flash").unwrap();
+	let p = pricing_at("gemini-3.8-flash", during_intro_pricing).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
-	let p = provider.get_model_pricing("gemini-3.7-flash").unwrap();
+	let p = pricing_at("gemini-3.7-flash", during_intro_pricing).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
 	// Intro rate applies to 3.6 Flash too, through Dec 31, 2026
-	let p = provider.get_model_pricing("gemini-3.6-flash").unwrap();
+	let p = pricing_at("gemini-3.6-flash", during_intro_pricing).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
@@ -172,9 +174,11 @@ fn test_pro_long_context_tier() {
 	let cached = calculate_usage_cost("gemini-3.1-pro", 150_000, 50_000, 50_000, 10_000).unwrap();
 	assert!((cached - 1.0).abs() < 1e-9);
 
-	// Flash has no long-context tier: 0.5M * $0.75 + 0.01M * $3.75 = $0.4125
+	// Flash has no long-context tier: 0.5M * $1.50 + 0.01M * $7.50 = $0.825 at the
+	// standard rate, half of it while the introductory rate lasts.
 	let flash = calculate_usage_cost("gemini-3.7-flash", 500_000, 0, 0, 10_000).unwrap();
-	assert!((flash - 0.4125).abs() < 1e-9);
+	let share = crate::llm::utils::gemini_rate_share_at("gemini-3.7-flash", std::time::SystemTime::now());
+	assert!((flash - 0.825 * share).abs() < 1e-9);
 }
 
 #[test]

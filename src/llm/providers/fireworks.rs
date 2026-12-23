@@ -89,6 +89,13 @@ const PRICING: &[PricingTuple] = &[
 	// 1214 snapshot (Dec 2026): half the 1017 rates on its model page
 	// (https://app.fireworks.ai/models/fireworks/deepseek-v4p1-flash-1214, Dec 15, 2026).
 	("deepseek-v4p1-flash-1214-ultrafast", 0.375, 1.50, 0.375, 0.0075),
+	// Its US, Flex and Spot routes (pricing page, Dec 23, 2026). Flex has its own
+	// rates: output bills as Standard and cached input is free.
+	("deepseek-v4p1-flash-1214-us-spot", 0.09375, 0.375, 0.09375, 0.001875),
+	("deepseek-v4p1-flash-1214-us", 0.1875, 0.75, 0.1875, 0.00375),
+	("deepseek-v4p1-flash-1214-flex-spot", 0.0375, 0.30, 0.0375, 0.0),
+	("deepseek-v4p1-flash-1214-flex", 0.075, 0.60, 0.075, 0.0),
+	("deepseek-v4p1-flash-1214-spot", 0.075, 0.30, 0.075, 0.0015),
 	("deepseek-v4p1-flash-1214", 0.15, 0.60, 0.15, 0.003),
 	// 1017 snapshot (Oct 2026) and its own US, Ultra-fast, Flex and Spot routes:
 	// each longer id precedes `deepseek-v4p1-flash-1017`, which precedes the
@@ -116,6 +123,7 @@ const PRICING: &[PricingTuple] = &[
 	("kimi-k3-spot", 1.50, 7.50, 1.50, 0.15),
 	("kimi-k3", 3.00, 15.00, 3.00, 0.30),
 	// Precedes minimax-m3 because lookups are substring matches.
+	("minimax-m3p1-flash-spot", 0.075, 0.30, 0.075, 0.0075),
 	("minimax-m3p1-flash", 0.15, 0.60, 0.15, 0.015),
 	("minimax-m3", 0.30, 1.20, 0.30, 0.06),
 	("glm-5p3-flash-us-spot", 0.1125, 0.375, 0.1125, 0.0225),
@@ -123,6 +131,8 @@ const PRICING: &[PricingTuple] = &[
 	("glm-5p3-flash-flex-spot", 0.0375, 0.125, 0.0375, 0.0075),
 	("glm-5p3-flash-flex", 0.075, 0.25, 0.075, 0.015),
 	("glm-5p3-flash-spot", 0.075, 0.25, 0.075, 0.015),
+	// Listed on models.dev only (Dec 23, 2026), not on the pricing page.
+	("glm-5p3-flash-ultrafast", 0.375, 1.25, 0.375, 0.075),
 	("glm-5p3-flash", 0.15, 0.50, 0.15, 0.03),
 	("glm-5p3-fast", 2.10, 6.60, 2.10, 0.39),
 	("glm-5p3-us-spot", 1.05, 3.30, 1.05, 0.195),
@@ -141,6 +151,16 @@ const PRICING: &[PricingTuple] = &[
 	("muse-spark-open", 1.25, 4.25, 1.25, 0.15),
 	// Ultramarine 1 Flash US route (Nov 2026).
 	("ultramarine-1-flash-us", 0.15, 0.50, 0.15, 0.03),
+	("ultramarine-1-flash", 0.15, 0.50, 0.15, 0.03),
+	// Router aliases that follow the current model of a family, at that model's
+	// rate (models.dev, Dec 23, 2026). `deepseek-flash-latest` has a reference row.
+	("kimi-latest", 2.00, 10.00, 2.00, 0.20),
+	("kimi-fast-latest", 4.50, 22.50, 4.50, 0.45),
+	("glm-latest", 1.40, 4.40, 1.40, 0.26),
+	("glm-fast-latest", 2.10, 6.60, 2.10, 0.39),
+	("glm-flash-latest", 0.15, 0.50, 0.15, 0.03),
+	("minimax-latest", 0.30, 1.20, 0.30, 0.06),
+	("qwen-max-latest", 2.00, 6.00, 2.00, 0.25),
 	// Spot only: the Standard rate of these models is their reference row.
 	("ember-1-spot", 1.50, 7.50, 1.50, 0.15),
 	("hy4-flash-spot", 0.035, 0.1405, 0.035, 0.0015),

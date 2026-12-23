@@ -392,6 +392,35 @@ fn base_rows_keep_their_rates_under_the_new_routes() {
 }
 
 #[test]
+fn late_december_routes_and_aliases_use_their_own_rates() {
+	for (route, input, output, cached_input) in [
+		("routers/deepseek-v4p1-flash-1214-us-spot", 0.09375, 0.375, 0.001875),
+		("routers/deepseek-v4p1-flash-1214-us", 0.1875, 0.75, 0.00375),
+		("routers/deepseek-v4p1-flash-1214-flex-spot", 0.0375, 0.3, 0.0),
+		("routers/deepseek-v4p1-flash-1214-flex", 0.075, 0.6, 0.0),
+		("routers/deepseek-v4p1-flash-1214-spot", 0.075, 0.3, 0.0015),
+		("models/deepseek-v4p1-flash-1214", 0.15, 0.6, 0.003),
+		("routers/minimax-m3p1-flash-spot", 0.075, 0.3, 0.0075),
+		("models/minimax-m3p1-flash", 0.15, 0.6, 0.015),
+		("models/ultramarine-1-flash", 0.15, 0.5, 0.03),
+		("routers/glm-5p3-flash-ultrafast", 0.375, 1.25, 0.075),
+		("routers/kimi-latest", 2.0, 10.0, 0.2),
+		("routers/kimi-fast-latest", 4.5, 22.5, 0.45),
+		("routers/glm-latest", 1.4, 4.4, 0.26),
+		("routers/glm-fast-latest", 2.1, 6.6, 0.39),
+		("routers/glm-flash-latest", 0.15, 0.5, 0.03),
+		("routers/minimax-latest", 0.3, 1.2, 0.06),
+		("routers/qwen-max-latest", 2.0, 6.0, 0.25),
+	] {
+		let pricing = fireworks_model_pricing(&format!("accounts/fireworks/{route}")).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{route}");
+		assert_eq!(pricing.output_price_per_1m, output, "{route}");
+		assert_eq!(pricing.cache_write_price_per_1m, input, "{route}");
+		assert_eq!(pricing.cache_read_price_per_1m, cached_input, "{route}");
+	}
+}
+
+#[test]
 fn retired_routes_leave_fireworks_table() {
 	for model in [
 		"accounts/fireworks/models/qwen3p7-plus",

@@ -270,7 +270,7 @@ fn gpt_6_2_models_are_priced_on_the_aggregator_route() {
 fn december_2026_router_pricing() {
 	let provider = OpenRouterProvider::new();
 	for (model, input, output, write, read) in [
-		("google/gemini-4-neon:batch", 1.5, 7.5, 1.0 / 12.0, 0.075),
+		("google/gemini-4-neon:batch", 1.5, 7.5, 1.5, 0.075),
 		("openai/gpt-6.2-astra:batch", 4.0, 20.0, 5.0, 0.20),
 		("openai/gpt-6.2-astra-pro:batch", 4.0, 20.0, 5.0, 0.20),
 		("openai/gpt-6.2-sol:batch", 1.0, 5.0, 1.25, 0.05),
@@ -313,7 +313,7 @@ fn december_2026_router_pricing() {
 		("nex-agi/nex-ic", 0.60, 2.40, 0.60, 0.012),
 		("juice/juice-1", 3.20, 17.60, 3.20, 3.20),
 		("scaledown/toolcall-fast:free", 0.0, 0.0, 0.0, 0.0),
-		("amazon/ergo-1.0:batch", 0.5, 1.5, 0.5, 0.015),
+		("amazon/ergo-1.0:batch", 0.448, 1.357, 0.448, 0.015),
 	] {
 		let p = provider.get_model_pricing(model).unwrap();
 		assert_eq!(
@@ -981,6 +981,19 @@ fn december_2026_routes_are_priced_on_the_aggregator_route() {
 		("~openai/gpt-terra-latest", 1.00, 5.00, 1.25, 0.05),
 		("~openai/gpt-luna-latest", 0.10, 0.50, 0.125, 0.01),
 		("~deepseek/deepseek-pro-latest", 1.32, 3.96, 1.32, 0.044),
+		("~z-ai/glm-latest", 1.4, 4.4, 1.4, 0.26),
+		("~z-ai/glm-flash-latest", 0.075, 0.25, 0.075, 0.015),
+		("~moonshotai/kimi-latest", 0.192, 15.9, 0.192, 0.182),
+		("~anthropic/claude-fable-latest", 8.0, 40.0, 10.0, 0.2),
+		("~anthropic/claude-opus-latest", 4.0, 20.0, 5.0, 0.2),
+		("~anthropic/claude-sonnet-latest", 2.0, 10.0, 2.5, 0.1),
+		("~anthropic/claude-haiku-latest", 0.1, 0.5, 0.125, 0.01),
+		("~openai/gpt-mini-latest", 0.75, 4.5, 0.75, 0.075),
+		("~google/gemini-pro-latest", 4.0, 20.0, 4.0, 0.2),
+		("~google/gemini-flash-latest", 1.5, 7.5, 1.5, 0.075),
+		("inclusionai/ling-3.2-flash", 0.30, 0.90, 0.30, 0.06),
+		("baidu/ernie-5.5-flash-preview", 0.28, 1.13, 0.28, 0.028),
+		("google/gemini-4-helium", 1.50, 7.50, 1.50, 0.075),
 		("deepseek/deepseek-v4.1-flash-1017", 0.045, 0.25, 0.045, 0.0025),
 		("deepseek/deepseek-v4.1-flash", 0.05, 0.48, 0.05, 0.018),
 		("openai/gpt-6.2-cyber", 40.00, 200.00, 50.00, 2.00),
@@ -1047,15 +1060,16 @@ fn december_9_2026_catalog_routes_are_priced_before_maker_delegation() {
 	assert_eq!(upper.cache_read_price_per_1m, 1.25);
 }
 
-/// Every `:batch` and `:free` id in OpenRouter's catalog, pinned to the rates the
-/// catalog published on 2026-12-09 (92 `:batch` and 12 `:free` ids): a later catalog
+/// Every `:batch`, `:free` and `:tee` id in OpenRouter's catalog, pinned to the rates
+/// the catalog published on 2026-12-23 (94, 14 and 21 ids): a later catalog
 /// change or a dropped row fails here. The rows are embedded rather than read from
 /// `SUFFIXED_PRICING`, so the table and this expectation can drift apart.
 #[test]
 fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 	let provider = OpenRouterProvider::new();
 	for (model, input, output, cache_write, cache_read) in [
-		("amazon/ergo-1.0:batch", 0.5, 1.5, 0.5, 0.015),
+		("amazon/ergo-1.0:batch", 0.448, 1.357, 0.448, 0.015),
+		("amazon/ergo-1.0:tee", 0.85, 2.65, 0.85, 0.028475),
 		("anthropic/claude-fable-5.1:batch", 5.0, 25.0, 6.25, 0.125),
 		("anthropic/claude-fable-5.2:batch", 4.0, 20.0, 5.0, 0.1),
 		("anthropic/claude-fable-5:batch", 5.0, 25.0, 6.25, 0.5),
@@ -1067,13 +1081,17 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("anthropic/claude-opus-4.7:batch", 2.5, 12.5, 3.125, 0.25),
 		("anthropic/claude-opus-4.8:batch", 2.5, 12.5, 3.125, 0.25),
 		("anthropic/claude-opus-5.5:batch", 2.0, 10.0, 2.5, 0.1),
+		("anthropic/claude-opus-5.6:batch", 2.0, 10.0, 2.5, 0.1),
 		("anthropic/claude-opus-5:batch", 2.5, 12.5, 3.125, 0.25),
 		("anthropic/claude-sonnet-4.6:batch", 1.5, 7.5, 1.875, 0.15),
 		("anthropic/claude-sonnet-5.5:batch", 1.0, 5.0, 1.25, 0.05),
+		("anthropic/claude-sonnet-5.6:batch", 1.0, 5.0, 1.25, 0.05),
 		("anthropic/claude-sonnet-5:batch", 1.0, 5.0, 1.25, 0.1),
 		("deepseek/deepseek-v4-flash-0731:batch", 0.048, 0.144, 0.048, 0.012),
 		("deepseek/deepseek-v4.1-flash-1017:batch", 0.035, 0.149, 0.035, 0.0029),
-		("deepseek/deepseek-v4.1-flash-1214:batch", 0.05, 0.20, 0.05, 0.002),
+		("deepseek/deepseek-v4.1-flash-1017:tee", 0.3, 1.2, 0.3, 0.006),
+		("deepseek/deepseek-v4.1-flash-1214:batch", 0.027, 0.102, 0.027, 0.001),
+		("deepseek/deepseek-v4.1-flash-1214:tee", 0.55, 1.4, 0.55, 0.077),
 		("deepseek/deepseek-v4.1-flash:batch", 0.05, 0.15, 0.05, 0.004),
 		("google/gemini-3-flash-preview:batch", 0.25, 1.5, 0.25, 0.25),
 		("google/gemini-3.1-flash-lite-image:batch", 0.125, 0.75, 0.0, 0.0125),
@@ -1102,15 +1120,17 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 			0.0416666666666667,
 			0.0375,
 		),
-		("google/gemini-4-argon:batch", 2.0, 10.0, 0.375, 0.1),
-		("google/gemini-4-carbon:batch", 2.0, 10.0, 0.375, 0.1),
-		("google/gemini-4-hydrogen:batch", 0.75, 3.75, 0.0833333333333333, 0.0375),
-		// 1/12: the catalog prints the same rate rounded to 15 digits.
-		("google/gemini-4-neon:batch", 1.5, 7.5, 0.08333333333333333, 0.075),
+		("google/gemini-4-argon:batch", 2.0, 10.0, 2.0, 0.1),
+		("google/gemini-4-carbon:batch", 2.0, 10.0, 2.0, 0.1),
+		("google/gemini-4-hydrogen:batch", 0.75, 3.75, 0.75, 0.0375),
+		("google/gemini-4-neon:batch", 1.5, 7.5, 1.5, 0.075),
 		("google/gemini-helium:batch", 0.75, 3.75, 0.75, 0.0375),
 		("google/gemini-nano-banana-2.1:batch", 0.75, 3.75, 0.0, 0.075),
+		("google/gemini-nano-banana-3:batch", 0.75, 3.75, 0.0, 0.075),
 		("google/gemma-4-26b-a4b-it:free", 0.0, 0.0, 0.0, 0.0),
+		("google/gemma-4-26b-a4b-it:tee", 0.032, 0.117, 0.032, 0.00864),
 		("google/gemma-4-31b-it:free", 0.0, 0.0, 0.0, 0.0),
+		("google/gemma-4-31b-it:tee", 0.096, 0.296, 0.096, 0.05664),
 		("liquid/lfm-3-1.7b:free", 0.0, 0.0, 0.0, 0.0),
 		("meta/muse-ember-1.1:free", 0.0, 0.0, 0.0, 0.0),
 		("meta/muse-glimmer-30b:batch", 0.24, 0.96, 0.24, 0.032),
@@ -1121,7 +1141,9 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("mistralai/mistral-medium-3-5:batch", 0.75, 3.75, 0.75, 0.75),
 		("mistralai/mistral-small-2603:batch", 0.075, 0.3, 0.075, 0.0075),
 		("moonshotai/kimi-k3.1-pro:batch", 0.372, 5.583, 0.372, 0.1),
+		("moonshotai/kimi-k3.1-pro:tee", 4.0, 20.0, 4.0, 0.4),
 		("moonshotai/kimi-k3:batch", 2.28, 11.4, 2.28, 0.228),
+		("moonshotai/kimi-k3:tee", 1.85, 9.5, 1.85, 0.140045),
 		("morph/morph-v3-fast:batch", 0.4, 0.6, 0.4, 0.4),
 		("morph/morph-v3-large:batch", 0.45, 0.95, 0.45, 0.45),
 		("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", 0.0, 0.0, 0.0, 0.0),
@@ -1164,22 +1186,38 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("openai/gpt-6.3-astra:batch", 4.0, 20.0, 5.0, 0.2),
 		("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0296),
 		("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
+		("particle-ai/particle-1:free", 0.0, 0.0, 0.0, 0.0),
+		("qwen/qwen3.5-27b:tee", 0.225, 1.88, 0.225, 0.05625),
+		("qwen/qwen3.6-27b:tee", 0.31, 3.04, 0.31, 0.1178),
 		("qwen/qwen3.7-plus:batch", 0.23, 0.92, 0.23, 0.23),
 		("qwen/qwen3.8-27b:batch", 0.16, 2.0, 0.16, 0.04),
 		("prime-intellect/intellect-4:free", 0.0, 0.0, 0.0, 0.0),
+		("qwen/qwen3.8-27b:tee", 0.04, 1.25, 0.04, 0.01632),
 		("qwen/qwen3.8-max-0902:batch", 1.15, 3.45, 1.15, 1.15),
+		("qwen/qwen4-35b-a3b:batch", 0.03, 0.18, 0.03, 0.002),
+		("qwen/qwen4-35b-a3b:tee", 0.029, 0.175, 0.029, 0.00145),
 		("recursive/flint-v1.1:free", 0.0, 0.0, 0.0, 0.0),
 		("scaledown/toolcall-fast:free", 0.0, 0.0, 0.0, 0.0),
 		("scaledown/toolcall:free", 0.0, 0.0, 0.0, 0.0),
+		("thinkingmachines/inkling-2-mini:tee", 0.06, 0.24, 0.06, 0.02838),
+		("thinkingmachines/inkling-2-small:tee", 0.3, 1.0, 0.3, 0.03),
 		("thinkingmachines/inkling-small:batch", 0.36, 0.96, 0.36, 0.08),
 		("x-ai/grok-4.3:batch", 1.0, 2.0, 1.0, 0.16),
 		("x-ai/grok-4.6:batch", 1.6, 4.8, 1.6, 0.4),
 		("x-ai/grok-4.7:batch", 1.6, 4.8, 1.6, 0.4),
+		("z-ai/glm-5.1:tee", 1.25, 4.0, 1.25, 0.2),
 		("z-ai/glm-5.3-flash:batch", 0.023, 0.068, 0.023, 0.009),
+		("z-ai/glm-5.3-flash:tee", 0.08, 0.5, 0.08, 0.012),
 		("z-ai/glm-5.3:batch", 0.28, 1.249, 0.28, 0.061),
 		("z-ai/glm-5.3:free", 0.0, 0.0, 0.0, 0.0),
+		("z-ai/glm-5.3:tee", 1.8, 5.75, 1.8, 0.45),
+		("~deepseek/deepseek-flash-latest:tee", 0.55, 1.4, 0.55, 0.077),
+		("~moonshotai/kimi-latest:tee", 1.85, 9.5, 1.85, 0.140045),
+		("~moonshotai/kimi-pro-latest:tee", 4.0, 20.0, 4.0, 0.4),
 		("~recursive/flint-latest:free", 0.0, 0.0, 0.0, 0.0),
+		("~z-ai/glm-flash-latest:tee", 0.08, 0.5, 0.08, 0.012),
 		("~z-ai/glm-latest:free", 0.0, 0.0, 0.0, 0.0),
+		("~z-ai/glm-latest:tee", 1.8, 5.75, 1.8, 0.45),
 	] {
 		let pricing = provider
 			.get_model_pricing(model)

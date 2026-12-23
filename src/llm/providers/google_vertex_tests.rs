@@ -14,6 +14,12 @@
 
 use super::*;
 
+/// Dec 23, 2026: a fixed day before the introductory rates end, so the pinned
+/// numbers do not depend on when the tests run.
+fn during_intro_pricing() -> SystemTime {
+	UNIX_EPOCH + std::time::Duration::from_secs(1_798_000_000)
+}
+
 #[test]
 fn test_supports_model_before_cache() {
 	let provider = GoogleVertexProvider::new();
@@ -23,6 +29,32 @@ fn test_supports_model_before_cache() {
 	assert!(provider.supports_model("gemini-3.5-flash"));
 	assert!(provider.supports_model("anything-goes"));
 	assert!(!provider.supports_model(""));
+}
+
+#[test]
+fn introductory_rates_double_on_january_1_2027() {
+	// 2026-12-31 23:59:59 UTC and the second after it.
+	let last_second = UNIX_EPOCH + std::time::Duration::from_secs(1_798_761_599);
+	let cutoff = UNIX_EPOCH + std::time::Duration::from_secs(1_798_761_600);
+	for (model, input, output, cache_read) in [
+		("gemini-3.8-flash", 0.75, 3.75, 0.075),
+		("gemini-3.7-flash", 0.75, 3.75, 0.075),
+		("gemini-3.6-flash", 0.75, 3.75, 0.075),
+		("gemini-robotics-er-2-preview", 1.00, 5.00, 0.10),
+	] {
+		for (time, factor) in [(last_second, 1.0), (cutoff, 2.0)] {
+			let p = pricing_at(model, time).unwrap();
+			assert_eq!(p.input_price_per_1m, input * factor, "{model}");
+			assert_eq!(p.output_price_per_1m, output * factor, "{model}");
+			assert_eq!(p.cache_write_price_per_1m, input * factor, "{model}");
+			assert_eq!(p.cache_read_price_per_1m, cache_read * factor, "{model}");
+		}
+	}
+	// No introductory rate on these.
+	for (model, input) in [("gemini-3.8-flash-cyber", 1.50), ("gemini-4-helium", 1.50)] {
+		assert_eq!(pricing_at(model, last_second).unwrap().input_price_per_1m, input);
+		assert_eq!(pricing_at(model, cutoff).unwrap().input_price_per_1m, input);
+	}
 }
 
 #[test]
@@ -63,6 +95,12 @@ fn test_model_pricing() {
 	assert_eq!(p.cache_read_price_per_1m, 0.075);
 	assert!(provider.supports_caching("gemini-helium"));
 
+	// Helium's second id.
+	let p = provider.get_model_pricing("gemini-4-helium").unwrap();
+	assert_eq!(p.input_price_per_1m, 1.50);
+	assert_eq!(p.output_price_per_1m, 7.50);
+	assert_eq!(p.cache_read_price_per_1m, 0.075);
+
 	// Flat rate, no time limit
 	let p = provider.get_model_pricing("gemini-4-neon").unwrap();
 	assert_eq!(p.input_price_per_1m, 3.00);
@@ -77,16 +115,16 @@ fn test_model_pricing() {
 	assert_eq!(p.input_price_per_1m, 1.50);
 	assert_eq!(p.output_price_per_1m, 9.00);
 
-	let p = provider.get_model_pricing("gemini-3.8-flash").unwrap();
+	let p = pricing_at("gemini-3.8-flash", during_intro_pricing()).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
-	let p = provider.get_model_pricing("gemini-3.7-flash").unwrap();
+	let p = pricing_at("gemini-3.7-flash", during_intro_pricing()).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
 	// Intro rate applies to 3.6 Flash too, through Dec 31, 2026
-	let p = provider.get_model_pricing("gemini-3.6-flash").unwrap();
+	let p = pricing_at("gemini-3.6-flash", during_intro_pricing()).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
@@ -112,7 +150,7 @@ fn test_model_pricing() {
 	assert_eq!(p.output_price_per_1m, 9.00);
 	assert!(provider.get_model_pricing("gemini-omni-flash-preview").is_some());
 
-	let p = provider.get_model_pricing("gemini-robotics-er-2-preview").unwrap();
+	let p = pricing_at("gemini-robotics-er-2-preview", during_intro_pricing()).unwrap();
 	assert_eq!(p.input_price_per_1m, 1.00);
 	assert_eq!(p.output_price_per_1m, 5.00);
 	assert_eq!(p.cache_read_price_per_1m, 0.10);
@@ -261,7 +299,7 @@ fn december_2026_rows_are_priced_without_shadowing_existing_rows() {
 		// Still priced as the flash-lite text row, as before.
 		("gemini-3.1-flash-lite-image", 0.25, 1.50, 0.025),
 	] {
-		let p = provider.get_model_pricing(model).unwrap();
+		let p = pricing_at(model, during_intro_pricing()).unwrap();
 		assert_eq!(p.input_price_per_1m, input, "{model}");
 		assert_eq!(p.output_price_per_1m, output, "{model}");
 		assert_eq!(p.cache_read_price_per_1m, cache_read, "{model}");

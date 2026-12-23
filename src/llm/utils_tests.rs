@@ -251,6 +251,25 @@ fn test_normalize_tool_schema_collapses_nullable_types() {
 }
 
 #[test]
+fn gemini_intro_share_ends_with_december_2026() {
+	let last_second = std::time::UNIX_EPOCH + std::time::Duration::from_secs(GEMINI_INTRO_END_UNIX_SECS - 1);
+	let cutoff = std::time::UNIX_EPOCH + std::time::Duration::from_secs(GEMINI_INTRO_END_UNIX_SECS);
+	for model in [
+		"gemini-3.8-flash",
+		"google/gemini-3.7-flash",
+		"Gemini-3.6-Flash",
+		"gemini-robotics-er-2-preview",
+	] {
+		assert_eq!(gemini_rate_share_at(model, last_second), 0.5, "{model}");
+		assert_eq!(gemini_rate_share_at(model, cutoff), 1.0, "{model}");
+	}
+	for model in ["gemini-3.8-flash-cyber", "gemini-3.5-flash", "gemini-helium", ""] {
+		assert_eq!(gemini_rate_share_at(model, last_second), 1.0, "{model}");
+		assert_eq!(gemini_rate_share_at(model, cutoff), 1.0, "{model}");
+	}
+}
+
+#[test]
 fn test_normalize_tool_schema_keeps_real_unions() {
 	// A genuine multi-branch union has nothing to collapse to and is left
 	// as authored (octobrain's `remember.query`: string or array).

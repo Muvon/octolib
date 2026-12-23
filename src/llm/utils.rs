@@ -55,6 +55,35 @@ where
 /// All prices are per 1M tokens in USD
 pub type PricingTuple = (&'static str, f64, f64, f64, f64);
 
+/// Google bills these Gemini models at half their standard rates "through
+/// December 31, 2026" (<https://ai.google.dev/gemini-api/docs/pricing>, checked
+/// Dec 23, 2026). The page names no time zone; the cutoff here is midnight UTC.
+const GEMINI_INTRO_END_UNIX_SECS: u64 = 1_798_761_600;
+const GEMINI_INTRO_SHARE: f64 = 0.5;
+const GEMINI_INTRO_MODELS: &[&str] = &[
+	"gemini-3-8-flash",
+	"gemini-3-7-flash",
+	"gemini-3-6-flash",
+	"gemini-robotics-er-2",
+];
+/// Matches `gemini-3-8-flash` but always bills the standard rate.
+const GEMINI_INTRO_EXCLUDED: &str = "gemini-3-8-flash-cyber";
+
+/// The share of its standard rate Google bills for `model` at `time`.
+pub(crate) fn gemini_rate_share_at(model: &str, time: std::time::SystemTime) -> f64 {
+	let name = sanitize_model_name(&normalize_model_name(model));
+	let has_intro_rate =
+		GEMINI_INTRO_MODELS.iter().any(|intro| name.contains(intro)) && !name.contains(GEMINI_INTRO_EXCLUDED);
+	let intro_ended = time
+		.duration_since(std::time::UNIX_EPOCH)
+		.is_ok_and(|elapsed| elapsed.as_secs() >= GEMINI_INTRO_END_UNIX_SECS);
+	if has_intro_rate && !intro_ended {
+		GEMINI_INTRO_SHARE
+	} else {
+		1.0
+	}
+}
+
 /// Check if a model is supported based on the pricing table.
 ///
 /// For known providers (OpenAI, Anthropic, DeepSeek, Moonshot, MiniMax, Google, Zai),

@@ -29,12 +29,12 @@
 use crate::errors::{api_error, config_error};
 use crate::llm::providers::google_vertex::{
 	calculate_usage_cost, fetch_available_models, gemini_max_input_tokens, get_cached_input_limit,
-	is_gemini_4_generation, is_model_cached, CachedModel, PRICING,
+	is_gemini_4_generation, is_model_cached, pricing_at, CachedModel,
 };
 use crate::llm::providers::openai_compat::{chat_completion, get_api_url, OpenAiCompatConfig};
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
-use crate::llm::utils::{get_model_pricing, normalize_model_name};
+use crate::llm::utils::normalize_model_name;
 use anyhow::Result;
 use serde::Deserialize;
 use std::env;
@@ -134,13 +134,7 @@ impl AiProvider for GoogleStudioProvider {
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
-		let (input_price, output_price, cache_write_price, cache_read_price) = get_model_pricing(model, PRICING)?;
-		Some(crate::llm::types::ModelPricing::new(
-			input_price,
-			output_price,
-			cache_write_price,
-			cache_read_price,
-		))
+		pricing_at(model, std::time::SystemTime::now())
 	}
 
 	fn get_max_input_tokens(&self, model: &str) -> usize {

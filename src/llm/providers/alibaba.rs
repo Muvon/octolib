@@ -466,6 +466,7 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("deepseek-v4-flash", 0.20, 0.40, 0.20, 0.04),
 	("deepseek-v3.2", 0.57, 1.71, 0.57, 0.114),
 	// GLM cache hits bill 20% of input in Singapore (glm-5.1: 18.57%).
+	("glm-5.4", 1.40, 4.40, 1.40, 0.28),
 	// Prime bills 2x glm-5.3 and must precede it.
 	("glm-5.3-prime", 2.80, 8.80, 2.80, 0.56),
 	("glm-5.3", 1.40, 4.40, 1.40, 0.28),
@@ -474,6 +475,8 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("glm-5.2", 1.40, 4.40, 1.40, 0.28),
 	("glm-5.1", 1.40, 4.40, 1.40, 0.26),
 	// Published cached-input rate, not the 20% default; must precede kimi-k3.
+	// Prime bills 2x kimi-k3.1-pro and must precede it (model-pricing page, 2026-12-23).
+	("kimi-k3.1-pro-prime", 4.00, 20.00, 4.00, 0.20),
 	("kimi-k3.1-pro", 2.00, 10.00, 2.00, 0.20),
 	("kimi-k3", 3.00, 15.00, 3.00, 0.60),
 	("kimi-k2.7-code", 0.95, 4.00, 0.95, 0.19),

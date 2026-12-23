@@ -807,16 +807,18 @@ fn test_google_studio_hydrogen_reasoning_effort_reaches_xhigh() {
 /// answers 400 to `max` (live, 2026-12-19).
 #[test]
 fn test_google_studio_helium_reasoning_effort_reaches_xhigh() {
-	assert_effort_ladder(
-		"google-studio",
-		"gemini-helium",
-		&[
-			(Effort::None, "none"),
-			(Effort::High, "high"),
-			(Effort::XHigh, "xhigh"),
-			(Effort::Max, "xhigh"),
-		],
-	);
+	for model in ["gemini-helium", "gemini-4-helium"] {
+		assert_effort_ladder(
+			"google-studio",
+			model,
+			&[
+				(Effort::None, "none"),
+				(Effort::High, "high"),
+				(Effort::XHigh, "xhigh"),
+				(Effort::Max, "xhigh"),
+			],
+		);
+	}
 }
 
 /// Cerebras and Groq disable Qwen3.8 reasoning with "none"; gpt-oss has no

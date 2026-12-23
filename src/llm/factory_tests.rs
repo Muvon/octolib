@@ -149,6 +149,8 @@ fn test_provider_setup_omits_pricing_patterns_and_remote_catalogs() {
 			"deepseek.v3.1",
 			"global.zai.glm-5.3",
 			"zai.glm-5.3",
+			"global.zai.glm-5.4",
+			"zai.glm-5.4",
 			"zai.glm-4.7-flash",
 			"minimax.minimax-m2.1",
 			"google.gemma-4-31b",

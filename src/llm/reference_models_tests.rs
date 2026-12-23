@@ -28,6 +28,7 @@ fn reference_model_id_names_one_model_across_hosts() {
 		assert_eq!(reference_model_id(model), Some("kimi-k2.7-code"), "{model}");
 	}
 	assert_eq!(reference_model_id("kimi-2.6"), Some("kimi-k2.6"));
+	assert_eq!(reference_model_id("gemini-4-helium"), Some("gemini-helium"));
 	for model in ["muse-wonder-1.0", "meta/muse-wonder"] {
 		assert_eq!(reference_model_id(model), Some("muse-wonder-1.0"));
 	}
@@ -371,6 +372,7 @@ fn reference_pricing_matches_first_party_provider_tables() {
 		"gemini-4-carbon",
 		"gemini-4-hydrogen",
 		"gemini-helium",
+		"gemini-4-helium",
 		"gemini-3.8-flash",
 		"gemini-3.7-flash",
 		"gemini-3.6-flash",
@@ -472,7 +474,9 @@ fn every_capability_entry_is_reachable() {
 #[test]
 fn every_pricing_entry_is_reachable() {
 	for entry in REFERENCE_MODELS {
-		if let Some(expected) = entry.pricing {
+		if let Some(standard) = entry.pricing {
+			// Rows hold standard rates; lookups apply Google's introductory discount.
+			let expected = standard.scaled(gemini_rate_share_at(entry.pattern, std::time::SystemTime::now()));
 			let actual =
 				get_reference_pricing(entry.pattern).unwrap_or_else(|| panic!("missing pricing for {}", entry.pattern));
 			assert_same_pricing(actual, expected);
@@ -702,6 +706,7 @@ fn specific_patterns_win_over_the_broader_rows_they_extend() {
 		("kimi-k3.2-flash", "kimi-k3.2-flash", 0.30, 1.20),
 		("kimi-k3.1-pro", "kimi-k3.1-pro", 2.00, 10.00),
 		("kimi-k3.1-pro-highspeed", "kimi-k3.1-pro-highspeed", 4.00, 20.00),
+		("kimi-k3.1-pro-prime", "kimi-k3.1-pro-prime", 4.00, 20.00),
 		("kimi-k3", "kimi-k3", 3.00, 15.00),
 		("glm-5.3-flashx-legal", "glm-5.3-flashx-legal", 0.37, 1.25),
 		("glm-5.3-flashx", "glm-5.3-flashx", 0.37, 1.25),
@@ -852,19 +857,20 @@ fn november_2026_additions_resolve_with_documented_capabilities_and_pricing() {
 			caps(true, true, true, 1_000_000),
 			pricing(1.40, 4.40, 0.00, 0.26),
 		),
+		// Free routes only until OpenRouter listed paid ones (catalog, Dec 23, 2026).
+		(
+			"inclusionai/ling-3.2-flash",
+			caps(true, false, true, 1_048_576),
+			pricing(0.30, 0.90, 0.30, 0.06),
+		),
+		(
+			"baidu/ernie-5.5-flash-preview",
+			caps(false, false, true, 1_024_000),
+			pricing(0.28, 1.13, 0.28, 0.028),
+		),
 	] {
 		assert_same_capabilities(get_reference_capabilities(model).unwrap(), capabilities.unwrap());
 		assert_same_pricing(get_reference_pricing(model).unwrap(), pricing.unwrap());
-	}
-
-	// Free routes only: capabilities without a rate.
-	for (model, pattern) in [
-		("inclusionai/ling-3.2-flash:free", "ling-3.2-flash"),
-		("baidu/ernie-5.5-flash-preview:free", "ernie-5.5-flash-preview"),
-	] {
-		let props = get_reference_model_properties(model).unwrap();
-		assert_eq!(props.capability_pattern, Some(pattern), "{model}");
-		assert!(props.pricing.is_none(), "{model}");
 	}
 }
 

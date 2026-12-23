@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.62.2] - 2026-12-23
+
+Provider pricing catalogs can be refreshed, Kimi K3.2 Flash is supported across LLM providers, and Hugging Face loading errors are preserved.
+
+### ✨ New Features & Enhancements
+
+- **llm**: refresh provider model pricing catalogs `b646a4cc`
+- **llm**: support Kimi K3.2 Flash across LLM providers `49783b64`
+
+### 🐛 Bug Fixes & Stability
+
+- **huggingface**: preserve Hugging Face model loading errors `ee12268d`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.62.1] - 2026-12-22
 
 Added Claude Opus 5.6 support across providers and updated model pricing and capability support.

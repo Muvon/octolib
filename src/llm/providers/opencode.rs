@@ -83,7 +83,9 @@ fn get_opencode_api_key(provider: &str) -> Result<String> {
 /// be one of: low, high, max` on any other value). Other Kimi models don't
 /// support the field at all. Mirror the native moonshot provider's
 /// `k3_reasoning_effort`: floor intermediate levels to the nearest supported
-/// lower effort, drop the field elsewhere.
+/// lower effort, drop the field elsewhere. Go lists the same three levels for
+/// `kimi-k3.2-flash` (models.dev `opencode-go`, 2026-12-23), fewer than
+/// Moonshot documents, so it follows the K3 rule here.
 /// Source: platform.kimi.ai/docs/guide/use-kimi-k2-thinking-model
 fn adjust_reasoning_effort(model: &str, effort: Option<ReasoningEffort>) -> Option<ReasoningEffort> {
 	if !model.to_ascii_lowercase().starts_with("kimi") {

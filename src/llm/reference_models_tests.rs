@@ -225,6 +225,11 @@ fn late_2026_models_resolve_with_documented_capabilities_and_pricing() {
 			pricing(8.00, 40.00, 10.00, 0.20),
 		),
 		(
+			"moonshotai/kimi-k3.2-flash",
+			caps(true, true, true, 1_048_576),
+			pricing(0.30, 1.20, 0.30, 0.006),
+		),
+		(
 			"anthropic/claude-sonnet-5.6",
 			caps(true, false, true, 1_000_000),
 			pricing(2.00, 10.00, 2.50, 0.10),
@@ -694,6 +699,7 @@ fn september_2026_additions_resolve() {
 #[test]
 fn specific_patterns_win_over_the_broader_rows_they_extend() {
 	for (model, pattern, input, output) in [
+		("kimi-k3.2-flash", "kimi-k3.2-flash", 0.30, 1.20),
 		("kimi-k3.1-pro", "kimi-k3.1-pro", 2.00, 10.00),
 		("kimi-k3.1-pro-highspeed", "kimi-k3.1-pro-highspeed", 4.00, 20.00),
 		("kimi-k3", "kimi-k3", 3.00, 15.00),

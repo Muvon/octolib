@@ -54,6 +54,7 @@ const TARGETS: &[(&str, usize)] = &[
 	("zai:glm-5.3", DEFAULT_PROMPT_TOKENS),
 	("xiaomi:mimo-v2.6-pro", DEFAULT_PROMPT_TOKENS),
 	("openai:gpt-6-luna", DEFAULT_PROMPT_TOKENS),
+	("moonshot:kimi-k3.2-flash", DEFAULT_PROMPT_TOKENS),
 	("moonshot:kimi-k3.1-pro", DEFAULT_PROMPT_TOKENS),
 	("moonshot:kimi-k3", DEFAULT_PROMPT_TOKENS),
 	("moonshot:kimi-k2.7-code", DEFAULT_PROMPT_TOKENS),

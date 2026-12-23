@@ -18,7 +18,7 @@ use crate::test_support::env::EnvGuard;
 
 #[test]
 #[serial_test::serial]
-fn only_kimi_k3_1_enforces_a_response_schema() {
+fn only_kimi_k3_1_and_k3_2_flash_enforce_a_response_schema() {
 	let provider = MoonshotProvider::new();
 	// Moonshot's default endpoint is Messages, whose schema enforcement is
 	// unprobed; the Chat Completions probe is what the claim rests on.
@@ -26,6 +26,7 @@ fn only_kimi_k3_1_enforces_a_response_schema() {
 		.remove("MOONSHOT_API_URL")
 		.set("MOONSHOT_API_MODE", "openai");
 	assert!(provider.enforces_response_schema("kimi-k3.1-pro"));
+	assert!(provider.enforces_response_schema("kimi-k3.2-flash"));
 	for model in ["kimi-k3", "kimi-k2.6", "kimi-k2.7-code"] {
 		assert!(!provider.enforces_response_schema(model), "{model}");
 		assert!(provider.supports_structured_output(model), "{model}");
@@ -205,6 +206,47 @@ fn test_k3_1_pro_capabilities() {
 	);
 }
 
+#[test]
+fn k3_2_flash_has_its_own_rates_and_the_k3_capabilities() {
+	let provider = MoonshotProvider::new();
+	let model = "kimi-k3.2-flash";
+	assert!(provider.supports_model(model));
+	assert!(provider.supports_vision(model));
+	assert!(provider.supports_caching(model));
+	assert!(provider.replays_thinking(model));
+	assert_eq!(provider.get_max_input_tokens(model), 1_048_576);
+	assert_eq!(provider.cache_lifetime(model, false), Some(MEASURED_CACHE_LIFETIME));
+
+	// Must not fall through to the kimi-k3 rate, and proxies must agree.
+	let reference = crate::llm::reference_models::get_reference_pricing(model).unwrap();
+	for pricing in [provider.get_model_pricing(model).unwrap(), reference] {
+		assert_eq!(pricing.input_price_per_1m, 0.30);
+		assert_eq!(pricing.output_price_per_1m, 1.20);
+		assert_eq!(pricing.cache_write_price_per_1m, 0.30);
+		assert_eq!(pricing.cache_read_price_per_1m, 0.006);
+	}
+}
+
+#[test]
+fn k3_2_flash_takes_all_five_effort_levels() {
+	let hook = ANTHROPIC_COMPAT.thinking;
+	for (effort, want) in [
+		// Flash always thinks, so "none" runs at the lowest level.
+		(ReasoningEffort::None, "low"),
+		(ReasoningEffort::Low, "low"),
+		(ReasoningEffort::Medium, "medium"),
+		(ReasoningEffort::High, "high"),
+		(ReasoningEffort::XHigh, "xhigh"),
+		(ReasoningEffort::Max, "max"),
+	] {
+		assert_eq!(k3_reasoning_effort("kimi-k3.2-flash", Some(effort)), Some(want));
+		let mut body = serde_json::json!({});
+		hook("kimi-k3.2-flash", Some(effort), &mut body);
+		assert_eq!(body["output_config"]["effort"], want, "{effort:?}");
+	}
+	assert_eq!(k3_reasoning_effort("kimi-k3.2-flash", None), None);
+}
+
 /// The Chat-only schema probe and the Chat-only video field stay on the Chat
 /// route: a Messages turn must not advertise either.
 #[test]
@@ -214,9 +256,12 @@ fn schema_and_video_claims_follow_the_route() {
 	let _env = EnvGuard::new().remove("MOONSHOT_API_MODE").remove("MOONSHOT_API_URL");
 	// Moonshot defaults to Messages: no native schema claim, no video field.
 	assert!(!provider.enforces_response_schema("kimi-k3.1-pro"));
+	assert!(!provider.enforces_response_schema("kimi-k3.2-flash"));
 	assert!(!provider.supports_video("kimi-k3"));
+	assert!(!provider.supports_video("kimi-k3.2-flash"));
 
 	let _env = _env.set("MOONSHOT_API_MODE", "openai");
+	assert!(provider.supports_video("kimi-k3.2-flash"));
 	let chat_video = crate::llm::reference_models::get_reference_capabilities("kimi-k3")
 		.map(|capabilities| capabilities.video)
 		.unwrap_or(false);

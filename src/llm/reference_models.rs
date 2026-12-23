@@ -2862,6 +2862,14 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(1.00, 4.05, 0.00, 0.17),
 	},
 	ReferenceModelEntry {
+		// Kimi K3.2 Flash: low-cost 1M-context model with image and video input
+		// (https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart,
+		// 2026-12-23). Must precede kimi-k3.
+		pattern: "kimi-k3.2-flash",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(0.30, 1.20, 0.30, 0.006),
+	},
+	ReferenceModelEntry {
 		// Kimi K3.1 Pro HighSpeed: 2-3x faster variant of K3.1 Pro, listed at
 		// twice the rate. Must precede kimi-k3.1-pro.
 		pattern: "kimi-k3.1-pro-highspeed",

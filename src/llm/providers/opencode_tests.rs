@@ -199,6 +199,23 @@ fn test_session_header_is_added_unless_caller_set_it() {
 	assert_eq!(headers["X-OpenCode-Session"], "caller-session");
 }
 
+/// Rates from the models.dev `opencode-go` catalog, 2026-12-23.
+#[test]
+fn kimi_k3_2_flash_uses_its_own_rate_and_the_k3_effort_levels() {
+	let pricing = OpenCodeGoProvider::new().get_model_pricing("kimi-k3.2-flash").unwrap();
+	assert_eq!(pricing.input_price_per_1m, 0.30);
+	assert_eq!(pricing.output_price_per_1m, 1.20);
+	assert_eq!(pricing.cache_write_price_per_1m, 0.30);
+	assert_eq!(pricing.cache_read_price_per_1m, 0.006);
+	for (effort, want) in [
+		(ReasoningEffort::Medium, ReasoningEffort::Low),
+		(ReasoningEffort::XHigh, ReasoningEffort::High),
+		(ReasoningEffort::Max, ReasoningEffort::Max),
+	] {
+		assert_eq!(adjust_reasoning_effort("kimi-k3.2-flash", Some(effort)), Some(want));
+	}
+}
+
 #[test]
 fn glm_and_kimi_fast_routes_cost_twice_the_standard_route() {
 	// https://opencode.ai/docs/zen (2026-12-22)

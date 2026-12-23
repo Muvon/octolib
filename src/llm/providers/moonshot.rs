@@ -14,17 +14,22 @@
 
 //! Moonshot AI (Kimi) provider implementation
 //!
-//! PRICING VERIFIED: September 22, 2026
+//! PRICING VERIFIED: September 22, 2026 (kimi-k3.2-flash: December 23, 2026)
 //! Source: <https://platform.kimi.ai/docs/pricing/chat>,
 //!         <https://platform.kimi.ai/docs/models>
 //!
 //! Per 1M tokens (USD): (cache_hit, cache_miss_input, output)
+//! - kimi-k3.2-flash:            $0.006 / $0.30 / $1.20
 //! - kimi-k3.1-pro:              $0.20 / $2.00 / $10.00
 //! - kimi-k3.1-pro-highspeed:    $0.20 / $4.00 / $20.00
 //! - kimi-k3:                    $0.30 / $3.00 / $15.00
 //! - kimi-k2.7-code:             $0.19 / $0.95 / $4.00
 //! - kimi-k2.7-code-highspeed:   $0.38 / $1.90 / $8.00
 //! - kimi-k2.6:                  $0.16 / $0.95 / $4.00
+//!
+//! kimi-k3.2-flash is not on the pay-as-you-go platform yet ("contact sales",
+//! pricing page, 2026-12-23). The Kimi Code plan endpoint serves it: there
+//! `kimi-k3.2-flash` reaches the same model as the plan's own `k3.2-flash` id.
 //!
 //! Discontinued per the models page (no longer served): kimi-k2.5 and
 //! moonshot-v1-{8k,32k,128k} (2026-08-31); kimi-k2-0905-preview,
@@ -40,14 +45,15 @@
 //! including cached portion, so clean input = prompt_tokens - cached_tokens.
 //! K2.x bill no separate cache write. K3 bills cache write at $3.00 (5-minute
 //! TTL, the default) and $6.00 (1-hour TTL); K3.1 Pro bills it at $2.00 and
-//! $4.00, and K3.1 Pro Highspeed at $4.00 and $8.00. The API exposes no TTL
-//! knob and no cache-write token count, so writes are billed at the input
-//! rate here.
+//! $4.00, K3.1 Pro Highspeed at $4.00 and $8.00, and K3.2 Flash at $0.30 and
+//! $0.60. The API exposes no TTL knob and no cache-write token count, so
+//! writes are billed at the input rate here.
 //!
 //! Kimi K3 specifics (<https://platform.kimi.ai/docs/api/chat>):
 //! - K3 always reasons; effort is set via top-level `reasoning_effort`
-//!   ("low" / "high" / "max", default "max"). High effort = more output tokens
-//!   billed at the output price, so the caller's ReasoningEffort is forwarded.
+//!   ("low" / "high" / "max", default "max"; K3.2 Flash also takes "medium"
+//!   and "xhigh"). High effort = more output tokens billed at the output price,
+//!   so the caller's ReasoningEffort is forwarded.
 //! - Output is capped via `max_completion_tokens`; `max_tokens` is deprecated for K3.
 //! - `usage.completion_tokens_details.reasoning_tokens` reports reasoning tokens.
 //!
@@ -91,6 +97,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 ///   default 5-minute tier equals its input price (1-hour tier not modeled).
 /// - Order matters: more specific patterns first (substring matching).
 const PRICING: &[PricingTuple] = &[
+	// Kimi K3.2 Flash (1M-context multimodal reasoning, low-cost tier; must
+	// precede kimi-k3, which is a substring of this name)
+	("kimi-k3.2-flash", 0.30, 1.20, 0.30, 0.006),
 	// Kimi K3.1 Pro HighSpeed (high-throughput variant; must precede the
 	// general kimi-k3.1-pro entry since that pattern is a substring of this name)
 	("kimi-k3.1-pro-highspeed", 4.00, 20.00, 4.00, 0.20),
@@ -228,14 +237,15 @@ fn messages_cost(model: &str, usage: &MessagesUsage) -> Option<f64> {
 /// Video: Messages has no video block, so a video turn is refused here instead
 /// of being dropped, and `MOONSHOT_API_MODE=openai` keeps the Chat route that
 /// carries `video_url`.
-/// Schema: only kimi-k3.1-pro was probed to decode against a schema, and only
-/// on the Chat endpoint, so a schema takes the forced-tool path and is
-/// validated locally here.
+/// Schema: only kimi-k3.1-pro and kimi-k3.2-flash were probed to decode against
+/// a schema, and only on the Chat endpoint, so a schema takes the forced-tool
+/// path and is validated locally here.
 /// Thinking: the Messages contract documents `output_config.effort` with
 /// `low` / `high` / `max` (default `max`)
-/// (<https://platform.kimi.ai/docs/api/messages>), the same three values the
-/// Chat route maps onto, so a requested effort is forwarded with that map
-/// instead of being dropped. Models outside the Kimi K3 family keep their
+/// (<https://platform.kimi.ai/docs/api/messages>), and K3.2 Flash accepted all
+/// five levels there (live, 2026-12-23): the same values the Chat route maps
+/// onto, so a requested effort is forwarded with that map instead of being
+/// dropped. Models outside the Kimi K3 family keep their
 /// documented default (K2.6 thinks unless disabled).
 const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 	provider_name: "moonshot",
@@ -267,7 +277,7 @@ struct MoonshotRequest {
 	/// Kimi K3 output cap (`max_tokens` is deprecated for K3 per API docs)
 	#[serde(skip_serializing_if = "Option::is_none")]
 	max_completion_tokens: Option<u32>,
-	/// Kimi K3 reasoning effort: "low" / "high" / "max" (K3 default: "max")
+	/// Kimi K3 reasoning effort, see `k3_reasoning_effort` (K3 default: "max")
 	#[serde(skip_serializing_if = "Option::is_none")]
 	reasoning_effort: Option<&'static str>,
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -479,7 +489,9 @@ fn thinking_config(model: &str, effort: Option<ReasoningEffort>) -> Option<serde
 }
 
 /// Map generic ReasoningEffort to Kimi K3's `reasoning_effort` string.
-/// K3 supports only "low" / "high" / "max" (default "max" when the field is
+/// K3.2 Flash takes all five levels (platform.kimi.ai/docs/api/models-overview;
+/// each was accepted live on the Kimi Code plan, Chat and Messages, 2026-12-23).
+/// K3 and K3.1 support only "low" / "high" / "max" (default "max" when the field is
 /// omitted), so intermediate levels floor to the nearest supported lower
 /// effort. K3 documents no way to disable reasoning, so an explicit `None`
 /// runs at "low" (platform.kimi.ai/docs/guide/use-kimi-k3, verified Oct 2026).
@@ -489,7 +501,10 @@ fn k3_reasoning_effort(model: &str, effort: Option<ReasoningEffort>) -> Option<&
 	if !contains_ignore_ascii_case(model, "kimi-k3") {
 		return None;
 	}
+	let is_flash = contains_ignore_ascii_case(model, "kimi-k3.2-flash");
 	match effort {
+		Some(ReasoningEffort::Medium) if is_flash => Some("medium"),
+		Some(ReasoningEffort::XHigh) if is_flash => Some("xhigh"),
 		Some(ReasoningEffort::None) | Some(ReasoningEffort::Low) | Some(ReasoningEffort::Medium) => Some("low"),
 		Some(ReasoningEffort::High) | Some(ReasoningEffort::XHigh) => Some("high"),
 		Some(ReasoningEffort::Max) => Some("max"),
@@ -700,7 +715,9 @@ impl AiProvider for MoonshotProvider {
 	/// and kimi-k2.6 hit on every sample at 1m, 3m and 4m. At 5m only kimi-k2.7-code still
 	/// hit, and from 6m every sample missed. Re-measured 2026-11-28 on both routes with
 	/// ~8k-token prompts: kimi-k3.1-pro and kimi-k3 hit on every sample at 1m and 3m and
-	/// missed both at 5m; 4m was not sampled. The 1h option needs
+	/// missed both at 5m; 4m was not sampled. kimi-k3.2-flash hit on 2 of 2 samples at
+	/// each of 1m, 3m and 4m (~10k-token prompts, Messages on the Kimi Code plan
+	/// endpoint, 2026-12-23). The 1h option needs
 	/// `prompt_cache_options.ttl`, which octolib does not send.
 	fn cache_lifetime(&self, model: &str, _use_long_cache: bool) -> Option<std::time::Duration> {
 		self.supports_caching(model).then_some(MEASURED_CACHE_LIFETIME)
@@ -717,14 +734,17 @@ impl AiProvider for MoonshotProvider {
 		true
 	}
 
-	/// Only Kimi K3.1 Pro decodes against the schema: with `strict: true` and a
+	/// Only Kimi K3.1 Pro and K3.2 Flash decode against the schema: with `strict: true` and a
 	/// two-field object schema, a prompt demanding a JSON array got the object
 	/// on 5 of 5 K3.1 Pro calls and the array on 4 of 4 Kimi K3 calls (live,
-	/// 2026-10-26, Chat endpoint). The Messages endpoint was not probed, so the
+	/// 2026-10-26, Chat endpoint). K3.2 Flash returned the object on 6 of 6 calls
+	/// (live, 2026-12-23, Kimi Code plan Chat endpoint; the pay-as-you-go platform
+	/// does not serve it yet). The Messages endpoint was not probed, so the
 	/// claim stays on the route that has the evidence and a Messages schema
 	/// takes the forced-tool path with local validation.
 	fn enforces_response_schema(&self, model: &str) -> bool {
-		configured_mode() == ApiMode::OpenAi && contains_ignore_ascii_case(model, "kimi-k3.1")
+		configured_mode() == ApiMode::OpenAi
+			&& (contains_ignore_ascii_case(model, "kimi-k3.1") || contains_ignore_ascii_case(model, "kimi-k3.2-flash"))
 	}
 
 	/// Video is a Chat Completions field (`video_url`) and the reference table

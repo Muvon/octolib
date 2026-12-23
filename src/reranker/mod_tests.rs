@@ -37,6 +37,7 @@ fn test_parse_provider_model() {
 }
 
 #[tokio::test]
+#[serial_test::serial(local_models)]
 async fn test_create_provider() {
 	// API-based providers - require API keys
 	let voyage = create_rerank_provider_from_parts(&RerankProviderType::Voyage, "rerank-2.5").await;

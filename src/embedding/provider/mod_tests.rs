@@ -88,6 +88,9 @@ async fn test_create_openai_provider() {
 
 #[tokio::test]
 #[cfg(feature = "fastembed")]
+// Tests that load local model weights share the `local_models` key: one at a time
+// limits peak memory, and the macOS CI runner has 7 GB.
+#[serial_test::serial(local_models)]
 async fn test_create_fastembed_provider() {
 	let result = create_embedding_provider_from_parts(
 		&EmbeddingProviderType::FastEmbed,
@@ -324,6 +327,7 @@ async fn test_huggingface_disabled() {
 
 #[tokio::test]
 #[cfg(feature = "huggingface")]
+#[serial_test::serial(local_models)]
 async fn test_huggingface_bert_embedding_generation() {
 	// Test actual embedding generation with BERT model
 	let result = create_embedding_provider_from_parts(
@@ -344,10 +348,7 @@ async fn test_huggingface_bert_embedding_generation() {
 					assert!(vec.iter().all(|v| v.is_finite()), "All values should be finite");
 					println!("✓ BERT embedding generated successfully, dimension: {}", vec.len());
 				}
-				Err(e) => {
-					println!("Embedding generation failed: {}", e);
-					panic!("Embedding generation should succeed for BERT model");
-				}
+				Err(e) => panic!("Embedding generation should succeed for BERT model: {e:#}"),
 			}
 		}
 		Err(e) => {
@@ -381,6 +382,7 @@ async fn test_create_huggingface_jina_code_bert_provider() {
 
 #[tokio::test]
 #[cfg(feature = "huggingface")]
+#[serial_test::serial(local_models)]
 async fn test_huggingface_jina_code_bert_embedding_generation() {
 	// Test actual embedding generation with JinaCodeBert (QK-post-norm) model
 	// This test downloads the model on first run
@@ -461,6 +463,7 @@ async fn test_create_huggingface_mpnet_provider() {
 
 #[tokio::test]
 #[cfg(feature = "huggingface")]
+#[serial_test::serial(local_models)]
 async fn test_huggingface_mpnet_embedding_generation() {
 	// Test actual embedding generation with MPNet model
 	// This test downloads the model on first run

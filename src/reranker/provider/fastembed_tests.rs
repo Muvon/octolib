@@ -15,6 +15,7 @@
 use super::*;
 
 #[test]
+#[serial_test::serial(local_models)]
 fn test_fastembed_provider_creation() {
 	// Test model name validation - this works without downloading
 	let test_cases = vec![

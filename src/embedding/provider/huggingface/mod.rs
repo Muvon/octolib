@@ -285,72 +285,79 @@ impl HuggingFaceModel {
 			})?;
 
 		// Load tokenizer - try different formats
-		let tokenizer = if let Ok(tokenizer_json_path) = repo.get("tokenizer.json").await {
+		let tokenizer = match repo.get("tokenizer.json").await {
 			// Direct tokenizer.json file (most models)
-			Tokenizer::from_file(tokenizer_json_path).map_err(|e| anyhow::anyhow!("Failed to load tokenizer: {}", e))?
-		} else {
-			// Try to build tokenizer from components (for models like microsoft/codebert-base)
-			// Check for RoBERTa-style tokenizer (vocab.json + merges.txt)
-			if let (Ok(vocab_path), Ok(merges_path)) = (repo.get("vocab.json").await, repo.get("merges.txt").await) {
-				// Build RoBERTa/GPT2-style BPE tokenizer using BPE::from_file
-				use tokenizers::{
-					models::bpe::BPE, normalizers, pre_tokenizers::byte_level::ByteLevel,
-					processors::roberta::RobertaProcessing,
-				};
+			Ok(tokenizer_json_path) => Tokenizer::from_file(tokenizer_json_path)
+				.map_err(|e| anyhow::anyhow!("Failed to load tokenizer: {}", e))?,
+			Err(tokenizer_error) => {
+				// Try to build tokenizer from components (for models like microsoft/codebert-base)
+				// Check for RoBERTa-style tokenizer (vocab.json + merges.txt)
+				if let (Ok(vocab_path), Ok(merges_path)) = (repo.get("vocab.json").await, repo.get("merges.txt").await)
+				{
+					// Build RoBERTa/GPT2-style BPE tokenizer using BPE::from_file
+					use tokenizers::{
+						models::bpe::BPE, normalizers, pre_tokenizers::byte_level::ByteLevel,
+						processors::roberta::RobertaProcessing,
+					};
 
-				// Use BPE::from_file which handles the vocab and merges loading
-				let bpe = BPE::from_file(
-					vocab_path
-						.to_str()
-						.ok_or_else(|| anyhow::anyhow!("Invalid vocab path"))?,
-					merges_path
-						.to_str()
-						.ok_or_else(|| anyhow::anyhow!("Invalid merges path"))?,
-				)
-				.unk_token("<unk>".to_string())
-				.build()
-				.map_err(|e| anyhow::anyhow!("Failed to build BPE tokenizer: {:?}", e))?;
+					// Use BPE::from_file which handles the vocab and merges loading
+					let bpe = BPE::from_file(
+						vocab_path
+							.to_str()
+							.ok_or_else(|| anyhow::anyhow!("Invalid vocab path"))?,
+						merges_path
+							.to_str()
+							.ok_or_else(|| anyhow::anyhow!("Invalid merges path"))?,
+					)
+					.unk_token("<unk>".to_string())
+					.build()
+					.map_err(|e| anyhow::anyhow!("Failed to build BPE tokenizer: {:?}", e))?;
 
-				let mut tokenizer = Tokenizer::new(bpe);
+					let mut tokenizer = Tokenizer::new(bpe);
 
-				// Add ByteLevel pre-tokenizer (for RoBERTa)
-				tokenizer.with_pre_tokenizer(Some(ByteLevel::default()));
+					// Add ByteLevel pre-tokenizer (for RoBERTa)
+					tokenizer.with_pre_tokenizer(Some(ByteLevel::default()));
 
-				// Add RoBERTa post-processing
-				let post_processor = RobertaProcessing::new(
-					("</s>".to_string(), 2), // SEP token
-					("<s>".to_string(), 0),  // CLS token
-				)
-				.trim_offsets(false)
-				.add_prefix_space(true);
-				tokenizer.with_post_processor(Some(post_processor));
+					// Add RoBERTa post-processing
+					let post_processor = RobertaProcessing::new(
+						("</s>".to_string(), 2), // SEP token
+						("<s>".to_string(), 0),  // CLS token
+					)
+					.trim_offsets(false)
+					.add_prefix_space(true);
+					tokenizer.with_post_processor(Some(post_processor));
 
-				// Add normalizer
-				let normalizer = normalizers::Sequence::new(vec![normalizers::Strip::new(true, true).into()]);
-				tokenizer
-					.with_normalizer(Some(normalizer))
-					.map_err(|e| anyhow::anyhow!("Failed to set tokenizer normalizer: {}", e))?;
+					// Add normalizer
+					let normalizer = normalizers::Sequence::new(vec![normalizers::Strip::new(true, true).into()]);
+					tokenizer
+						.with_normalizer(Some(normalizer))
+						.map_err(|e| anyhow::anyhow!("Failed to set tokenizer normalizer: {}", e))?;
 
-				tokenizer
-			} else {
-				return Err(anyhow::anyhow!(
-					"Could not find tokenizer files for model: {}. \
-                    Expected either tokenizer.json or (vocab.json + merges.txt). \
-                    This model may not be compatible.",
-					model_name
-				));
+					tokenizer
+				} else {
+					return Err(tokenizer_error).with_context(|| {
+						format!(
+							"Could not find tokenizer files for model: {}. \
+							 Expected either tokenizer.json or (vocab.json + merges.txt). \
+							 This model may not be compatible.",
+							model_name
+						)
+					});
+				}
 			}
 		};
 
 		// Try different weight file formats
-		let weights_path = if let Ok(path) = repo.get("model.safetensors").await {
-			path
-		} else if let Ok(path) = repo.get("pytorch_model.bin").await {
-			path
-		} else {
-			return Err(anyhow::anyhow!(
-				"Could not find model weights in safetensors or pytorch format"
-			));
+		let weights_path = match repo.get("model.safetensors").await {
+			Ok(path) => path,
+			Err(safetensors_error) => match repo.get("pytorch_model.bin").await {
+				Ok(path) => path,
+				// Keep the cause: a failed download is not a repo without weights.
+				Err(_) => {
+					return Err(safetensors_error)
+						.context("Could not find model weights in safetensors or pytorch format")
+				}
+			},
 		};
 
 		// Load configuration and detect architecture

@@ -15,6 +15,10 @@
 use super::*;
 use crate::test_support::mock_http::MockHttp;
 
+/// Stream inactivity limit for tests that wait for it to pass. It also bounds
+/// connecting and the response headers, which take over 100 ms on a loaded CI runner.
+const STREAM_TIMEOUT: Duration = Duration::from_secs(1);
+
 fn accumulate(format: Format, events: &[Value], done: bool) -> Result<Value> {
 	let mut accumulator = Accumulator::new(format);
 	for event in events {
@@ -906,7 +910,7 @@ async fn stream_timeout_discards_partial_text_and_tool_arguments() {
 		let error = send_and_read(
 			shared::http_client().get(url),
 			Some(Duration::from_secs(5)),
-			Some(Duration::from_millis(100)),
+			Some(STREAM_TIMEOUT),
 			None,
 			Format::Chat,
 		)
@@ -965,7 +969,7 @@ async fn first_response_headers_are_bounded_by_stream_timeout() {
 	let error = send_and_read(
 		shared::http_client().get(url),
 		None,
-		Some(Duration::from_millis(100)),
+		Some(STREAM_TIMEOUT),
 		None,
 		Format::Chat,
 	)
@@ -1011,7 +1015,7 @@ async fn timeout_retry_starts_with_a_fresh_stream_accumulator() {
 			Box::pin(send_and_read(
 				shared::http_client().get(&url),
 				None,
-				Some(Duration::from_millis(100)),
+				Some(STREAM_TIMEOUT),
 				None,
 				Format::Chat,
 			))
@@ -1045,13 +1049,13 @@ async fn json_response_uses_total_deadline_without_stream_inactivity_limit() {
 			.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n")
 			.await
 			.unwrap();
-		tokio::time::sleep(Duration::from_millis(300)).await;
+		tokio::time::sleep(STREAM_TIMEOUT * 3 / 2).await;
 		socket.write_all(b"{}").await.unwrap();
 	});
 	let response = send_and_read(
 		shared::http_client().get(url),
-		Some(Duration::from_secs(3)),
-		Some(Duration::from_millis(100)),
+		Some(STREAM_TIMEOUT * 5),
+		Some(STREAM_TIMEOUT),
 		None,
 		Format::Chat,
 	)

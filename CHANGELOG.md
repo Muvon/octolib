@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.62.3] - 2026-12-24
+
+Embedding requests enforce provider limits; blank AWS Bedrock regions are ignored in default API URLs, and blank credential variables are treated as unset.
+
+### 🐛 Bug Fixes & Stability
+
+- **embedding**: enforce embedding provider request limits `1aa6636d`
+- **amazon**: ignore blank AWS_BEDROCK_REGION in default API URL `b624d4b2`
+- **llm**: treat blank credential env vars as unset `a858ac76`
+
+### 🔄 Other Changes
+
+1 maintenance, dependency, and tooling update not listed individually.
+
 ## [0.62.2] - 2026-12-23
 
 Provider pricing catalogs can be refreshed, Kimi K3.2 Flash is supported across LLM providers, and Hugging Face loading errors are preserved.

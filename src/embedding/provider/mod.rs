@@ -63,6 +63,7 @@ pub mod fastembed;
 pub mod huggingface;
 pub mod onnx;
 
+mod limits;
 mod request;
 
 // Always available provider modules
@@ -118,6 +119,15 @@ pub(super) fn embedding_rows(provider: &str, response: &Value, inputs: usize) ->
 				.with_context(|| format!("{provider} embedding {row} has a non-numeric component"))
 		})
 		.collect()
+}
+
+/// Embed one text through the batch path, which keeps it within the model's limits.
+async fn embed_one(provider: &dyn EmbeddingProvider, text: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
+	let (vectors, usage) = provider
+		.generate_embeddings_batch(vec![text.to_owned()], InputType::None)
+		.await?;
+	let vector = vectors.into_iter().next().context("No embeddings found")?;
+	Ok((vector, usage))
 }
 
 /// Trait for embedding providers

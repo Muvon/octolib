@@ -16,21 +16,23 @@
 
 use anyhow::Result;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use super::super::types::InputType;
 use super::super::EmbeddingUsage;
+use super::limits::RequestLimits;
 use super::{http_client, EmbeddingProvider};
 
-/// Cached set of valid embedding model IDs fetched from the OpenRouter API.
+/// Cached embedding models from the OpenRouter API: model ID to its limits.
 /// Populated once on first use; subsequent calls reuse the cached value.
-static SUPPORTED_MODELS: OnceLock<Vec<String>> = OnceLock::new();
+static SUPPORTED_MODELS: OnceLock<HashMap<String, RequestLimits>> = OnceLock::new();
 
-/// Fetch the list of supported embedding model IDs from OpenRouter.
-/// Returns an empty vec on failure so callers degrade gracefully.
-async fn fetch_supported_models() -> Vec<String> {
+/// Fetch the supported embedding models from OpenRouter.
+/// Returns an empty map on failure so callers degrade gracefully.
+async fn fetch_supported_models() -> HashMap<String, RequestLimits> {
 	let Some(api_key) = super::optional_api_key("OPENROUTER_API_KEY") else {
-		return Vec::new();
+		return HashMap::new();
 	};
 
 	let Ok(response) = http_client()
@@ -39,25 +41,35 @@ async fn fetch_supported_models() -> Vec<String> {
 		.send()
 		.await
 	else {
-		return Vec::new();
+		return HashMap::new();
 	};
 
 	let Ok(json) = response.json::<Value>().await else {
-		return Vec::new();
+		return HashMap::new();
 	};
 
+	parse_supported_models(&json)
+}
+
+fn parse_supported_models(json: &Value) -> HashMap<String, RequestLimits> {
 	json["data"]
 		.as_array()
-		.map(|arr| {
-			arr.iter()
-				.filter_map(|m| m["id"].as_str().map(str::to_string))
-				.collect()
+		.into_iter()
+		.flatten()
+		.filter_map(|model| {
+			let limits = RequestLimits {
+				input_tokens: model["context_length"]
+					.as_u64()
+					.map_or(usize::MAX, |tokens| tokens as usize),
+				..RequestLimits::UNLIMITED
+			};
+			Some((model["id"].as_str()?.to_owned(), limits))
 		})
-		.unwrap_or_default()
+		.collect()
 }
 
 /// Returns the cached model list, fetching it on first call.
-async fn supported_models() -> &'static Vec<String> {
+async fn supported_models() -> &'static HashMap<String, RequestLimits> {
 	// OnceLock only supports sync init, so we check and set manually for async.
 	if let Some(models) = SUPPORTED_MODELS.get() {
 		return models;
@@ -74,6 +86,7 @@ async fn supported_models() -> &'static Vec<String> {
 pub struct OpenRouterProviderImpl {
 	model_name: String,
 	dimension: usize,
+	limits: RequestLimits,
 }
 
 impl OpenRouterProviderImpl {
@@ -83,7 +96,7 @@ impl OpenRouterProviderImpl {
 		// Only reject if the cache is non-empty and the model isn't in it.
 		// Empty cache means the API was unreachable — allow through to let the
 		// actual embedding call surface the real error.
-		if !models.is_empty() && !models.iter().any(|m| m == model) {
+		if !models.is_empty() && !models.contains_key(model) {
 			return Err(anyhow::anyhow!(
                 "Unsupported OpenRouter embedding model '{}'. Run `curl https://openrouter.ai/api/v1/embeddings/models` to see available models.",
                 model
@@ -103,6 +116,7 @@ impl OpenRouterProviderImpl {
 		Ok(Self {
 			model_name: model.to_string(),
 			dimension,
+			limits: models.get(model).copied().unwrap_or(RequestLimits::UNLIMITED),
 		})
 	}
 }
@@ -110,7 +124,7 @@ impl OpenRouterProviderImpl {
 #[async_trait::async_trait]
 impl EmbeddingProvider for OpenRouterProviderImpl {
 	async fn generate_embedding(&self, text: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
-		OpenRouterProvider::generate_embeddings(text, &self.model_name).await
+		super::embed_one(self, text).await
 	}
 
 	async fn generate_embeddings_batch(
@@ -118,7 +132,11 @@ impl EmbeddingProvider for OpenRouterProviderImpl {
 		texts: Vec<String>,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
-		OpenRouterProvider::generate_embeddings_batch(texts, &self.model_name, input_type).await
+		self.limits
+			.embed(&self.model_name, input_type.get_prefix(), texts, |batch| {
+				OpenRouterProvider::generate_embeddings_batch(batch, &self.model_name, input_type.clone())
+			})
+			.await
 	}
 
 	fn get_dimension(&self) -> usize {

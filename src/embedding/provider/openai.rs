@@ -19,7 +19,16 @@ use serde_json::{json, Value};
 
 use super::super::types::InputType;
 use super::super::EmbeddingUsage;
+use super::limits::RequestLimits;
 use super::{http_client, EmbeddingProvider};
+
+/// Shared by every OpenAI embedding model
+/// (developers.openai.com/api/reference/resources/embeddings/methods/create).
+const LIMITS: RequestLimits = RequestLimits {
+	input_tokens: 8192,
+	request_inputs: 2048,
+	request_tokens: 300_000,
+};
 
 /// OpenAI provider implementation for trait
 pub struct OpenAIProviderImpl {
@@ -64,7 +73,7 @@ impl OpenAIProviderImpl {
 #[async_trait::async_trait]
 impl EmbeddingProvider for OpenAIProviderImpl {
 	async fn generate_embedding(&self, text: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
-		OpenAIProvider::generate_embeddings(text, &self.model_name).await
+		super::embed_one(self, text).await
 	}
 
 	async fn generate_embeddings_batch(
@@ -72,7 +81,11 @@ impl EmbeddingProvider for OpenAIProviderImpl {
 		texts: Vec<String>,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
-		OpenAIProvider::generate_embeddings_batch(texts, &self.model_name, input_type).await
+		LIMITS
+			.embed(&self.model_name, input_type.get_prefix(), texts, |batch| {
+				OpenAIProvider::generate_embeddings_batch(batch, &self.model_name, input_type.clone())
+			})
+			.await
 	}
 
 	fn get_dimension(&self) -> usize {

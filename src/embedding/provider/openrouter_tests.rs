@@ -77,6 +77,22 @@ async fn an_empty_embedding_is_an_error() {
 	assert!(error.to_string().contains("is empty"), "{error}");
 }
 
+/// The model list is the only place OpenRouter states a model's input limit.
+#[test]
+fn the_model_list_gives_each_model_its_input_limit() {
+	let models = parse_supported_models(&serde_json::json!({
+		"data": [
+			{"id": "openai/text-embedding-3-small", "context_length": 8192},
+			{"id": "some/model-without-a-limit"},
+			{"context_length": 512}
+		]
+	}));
+
+	assert_eq!(models.len(), 2);
+	assert_eq!(models["openai/text-embedding-3-small"].input_tokens, 8192);
+	assert_eq!(models["some/model-without-a-limit"], RequestLimits::UNLIMITED);
+}
+
 // Serial: media tests set a fake OPENROUTER_API_KEY, which would turn these
 // live probes on with a key the API rejects.
 #[tokio::test]

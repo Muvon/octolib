@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 
 use super::super::types::InputType;
 use super::super::EmbeddingUsage;
+use super::limits::RequestLimits;
 use super::{http_client, EmbeddingProvider};
 
 /// Jina provider implementation for trait
@@ -87,12 +88,27 @@ impl JinaProviderImpl {
             _ => unreachable!("Invalid Jina model '{}' passed to get_model_dimension - this is a bug as model should be validated in new()", model),
         }
 	}
+
+	/// `context_length` per model from api.jina.ai/v1/models.
+	fn limits(model: &str) -> RequestLimits {
+		RequestLimits {
+			input_tokens: match model {
+				"jina-embeddings-v5-text-small"
+				| "jina-embeddings-v5-omni-small"
+				| "jina-embeddings-v4"
+				| "jina-code-embeddings-0.5b"
+				| "jina-code-embeddings-1.5b" => 32_768,
+				_ => 8_192,
+			},
+			..RequestLimits::UNLIMITED
+		}
+	}
 }
 
 #[async_trait::async_trait]
 impl EmbeddingProvider for JinaProviderImpl {
 	async fn generate_embedding(&self, text: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
-		JinaProvider::generate_embeddings(text, &self.model_name).await
+		super::embed_one(self, text).await
 	}
 
 	async fn generate_embeddings_batch(
@@ -100,9 +116,13 @@ impl EmbeddingProvider for JinaProviderImpl {
 		texts: Vec<String>,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
-		// Apply prefix manually for Jina (doesn't support input_type API)
-		let processed_texts: Vec<String> = texts.into_iter().map(|text| input_type.apply_prefix(&text)).collect();
-		JinaProvider::generate_embeddings_batch(processed_texts, &self.model_name).await
+		Self::limits(&self.model_name)
+			.embed(&self.model_name, input_type.get_prefix(), texts, |batch| {
+				// Apply prefix manually for Jina (doesn't support input_type API)
+				let prefixed = batch.iter().map(|text| input_type.apply_prefix(text)).collect();
+				JinaProvider::generate_embeddings_batch(prefixed, &self.model_name)
+			})
+			.await
 	}
 
 	fn get_dimension(&self) -> usize {

@@ -34,6 +34,7 @@ use serde_json::{json, Value};
 
 use super::super::types::InputType;
 use super::super::EmbeddingUsage;
+use super::limits::RequestLimits;
 use super::{http_client, EmbeddingProvider};
 
 /// Google provider implementation for trait
@@ -61,12 +62,24 @@ impl GoogleProviderImpl {
 			)),
 		}
 	}
+
+	/// Input token limit per model from ai.google.dev/gemini-api/docs/embeddings.
+	/// Every text is its own request, so there is no request total.
+	fn limits(model: &str) -> RequestLimits {
+		RequestLimits {
+			input_tokens: match model {
+				"gemini-embedding-001" => 2_048,
+				_ => 8_192,
+			},
+			..RequestLimits::UNLIMITED
+		}
+	}
 }
 
 #[async_trait::async_trait]
 impl EmbeddingProvider for GoogleProviderImpl {
 	async fn generate_embedding(&self, text: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
-		GoogleProvider::generate_embeddings(text, &self.model_name).await
+		super::embed_one(self, text).await
 	}
 
 	async fn generate_embeddings_batch(
@@ -74,9 +87,13 @@ impl EmbeddingProvider for GoogleProviderImpl {
 		texts: Vec<String>,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
-		// Apply prefix manually for Google (doesn't support input_type API)
-		let processed_texts: Vec<String> = texts.into_iter().map(|text| input_type.apply_prefix(&text)).collect();
-		GoogleProvider::generate_embeddings_batch(processed_texts, &self.model_name).await
+		Self::limits(&self.model_name)
+			.embed(&self.model_name, input_type.get_prefix(), texts, |batch| {
+				// Apply prefix manually for Google (doesn't support input_type API)
+				let prefixed = batch.iter().map(|text| input_type.apply_prefix(text)).collect();
+				GoogleProvider::generate_embeddings_batch(prefixed, &self.model_name)
+			})
+			.await
 	}
 
 	fn get_dimension(&self) -> usize {

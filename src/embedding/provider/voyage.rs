@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 
 use super::super::types::InputType;
 use super::super::EmbeddingUsage;
+use super::limits::RequestLimits;
 use super::{http_client, EmbeddingProvider};
 
 /// Voyage provider implementation for trait
@@ -85,12 +86,32 @@ impl VoyageProviderImpl {
             _ => unreachable!("Invalid Voyage model '{}' passed to get_model_dimension - this is a bug as model should be validated in new()", model),
         }
 	}
+
+	/// Context length per model from docs.voyageai.com/docs/embeddings, request
+	/// totals from docs.voyageai.com/reference/embeddings-api. A model without a
+	/// documented total gets the lowest one. `voyage-code-2` has left the docs;
+	/// its 16,000 is from Anthropic's Voyage cookbook.
+	fn limits(model: &str) -> RequestLimits {
+		RequestLimits {
+			input_tokens: match model {
+				"voyage-2" => 4_000,
+				"voyage-code-2" | "voyage-law-2" => 16_000,
+				_ => 32_000,
+			},
+			request_inputs: 1_000,
+			request_tokens: match model {
+				"voyage-4-lite" | "voyage-3.5-lite" => 1_000_000,
+				"voyage-4" | "voyage-3.5" | "voyage-2" => 320_000,
+				_ => 120_000,
+			},
+		}
+	}
 }
 
 #[async_trait::async_trait]
 impl EmbeddingProvider for VoyageProviderImpl {
 	async fn generate_embedding(&self, text: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
-		VoyageProvider::generate_embeddings(text, &self.model_name).await
+		super::embed_one(self, text).await
 	}
 
 	async fn generate_embeddings_batch(
@@ -98,7 +119,12 @@ impl EmbeddingProvider for VoyageProviderImpl {
 		texts: Vec<String>,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
-		VoyageProvider::generate_embeddings_batch(texts, &self.model_name, input_type).await
+		// Voyage takes the input type as a field, so no prefix is added to the texts.
+		Self::limits(&self.model_name)
+			.embed(&self.model_name, None, texts, |batch| {
+				VoyageProvider::generate_embeddings_batch(batch, &self.model_name, input_type.clone())
+			})
+			.await
 	}
 
 	fn get_dimension(&self) -> usize {

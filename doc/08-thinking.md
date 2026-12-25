@@ -2,16 +2,13 @@
 
 ## Overview
 
-Octolib provides first-class support for models that produce thinking/reasoning content. This guide explains the architecture, usage patterns, and provider-specific details.
+Some models write down their reasoning before they answer. Octolib gives you that text and its token count separately from the answer. This guide shows how to switch reasoning on and off, how to read it, and what each provider does differently.
 
 ## Architecture
 
 ### Reasoning effort, including `None`
 
-`ChatCompletionParams::reasoning_effort` is a provider-agnostic hint. Leaving it
-unset (`None` at the `Option` level) keeps the provider's default. Setting
-`ReasoningEffort::None` is the explicit opposite — no reasoning requested, and
-thinking switched off wherever the provider has a switch:
+Set `ChatCompletionParams::reasoning_effort` to say how much the model should think; octolib translates it for each provider. If you leave it unset (`None` at the `Option` level), the provider's default applies. `ReasoningEffort::None` is a real setting: it asks for no reasoning and switches thinking off wherever the provider allows it. This is what octolib sends for it:
 
 | Provider | `ReasoningEffort::None` on the wire |
 |----------|-------------------------------------|
@@ -21,27 +18,30 @@ thinking switched off wherever the provider has a switch:
 | OpenRouter | `reasoning: {"enabled": false}` for optional reasoning; the catalog's lowest effort for mandatory reasoning |
 | Google Studio (Carbon and Argon), Vertex (Argon) | `extra_body.google.thinking_config.thinking_level: "low"` (thinking cannot be disabled) |
 | Google Studio, Gemini 4 Hydrogen | `reasoning_effort: "none"` (thinking is reduced, not disabled) |
-| OpenAI Responses (gpt-5.x) | `reasoning: {"effort": "none"}`; the o-series floors to `"low"` |
-| OctoHub | `reasoning_effort: "none"`, mapped server-side by this same library |
-| Cloudflare Workers AI | `reasoning_effort: "none"` only when the catalog lists it as a level |
-| Anthropic, xAI, Together, Moonshot, codex CLI, other OpenAI-compatible hosts | nothing is sent (their default is no thinking, or there is no switch) |
+| OpenAI Responses | `reasoning: {"effort": "none"}` for gpt-5.x and GPT-6.1 Terra, `"minimal"` for the base gpt-5; the o-series and the other GPT-6 models cannot stop and run at `"low"`; the pro models run at their lowest level, `"medium"` or `"high"` |
+| OctoHub | `reasoning_effort: "none"`; the server, which uses this library too, translates it |
+| Cloudflare Workers AI | `reasoning_effort: "none"` when the catalog lists that level for the model, otherwise the model's lowest level |
+| Anthropic | `thinking: {"type": "disabled"}` for Opus 5, Sonnet 5 and Haiku 5.5, `"between_tools"` for Sonnet 5.5; Opus 5.6 and 5.5, Sonnet 5.6, Fable 5 and Mythos 5 always think and run at `effort: "low"`; nothing for Opus 4.8 and earlier, which do not think by default |
+| xAI | effort `"none"` for Grok 4.3, `"low"` for Grok 4.5, 4.6 and 4.7, nothing for the fixed variants |
+| Together | `reasoning: {"enabled": false}` for models with a switch (Kimi K3, DeepSeek V4 Pro and V4.1, hybrid models); GLM-5.3 runs at `reasoning_effort: "low"`; nothing for other models |
+| Moonshot | Kimi K3 cannot stop thinking and runs at effort `"low"`; Kimi K2.6 gets `thinking: {"type": "disabled"}` on Chat Completions only |
+| MiniMax | M4 and M3.1-Flash cannot stop thinking and run at effort `"low"`; M3 does not think |
+| Xiaomi MiMo | `thinking: {"type": "disabled"}` |
+| NVIDIA Nemotron 3 | `chat_template_kwargs: {"enable_thinking": false}` |
+| Tinker | `thinking: {"type": "disabled"}` for Inkling on Messages; `reasoning_effort: false` for Nemotron on Chat Completions; nothing for other models on Messages |
+| Isoquant | `"none"` when the catalog lists that level for the model, otherwise the model's lowest level |
+| Other OpenAI-compatible hosts | `reasoning_effort: "none"` when the host has that level for the model, otherwise nothing |
+| codex CLI | `model_reasoning_effort="low"`, the lowest level it accepts |
 
-Use it for calls whose output is the whole point — summaries, judges, structured
-extraction. A hybrid-thinking model left on its default can spend the entire
-output budget reasoning and return an empty completion (`finish_reason=length`).
+Use `ReasoningEffort::None` when you only need the result, for example for summaries, judgements or structured extraction. A model that thinks by default can otherwise use up the whole output budget on reasoning and return an empty answer (`finish_reason=length`).
 
 ### Historical thinking replay
 
-`AiProvider::replays_thinking(model)` says whether the provider sends stored
-assistant `thinking` back on later requests, so it occupies context the model
-reads and bills. Z.AI (Preserved Thinking), DeepSeek (tool-carrying requests)
-and Kimi K2.6+/K3 on Moonshot and Ollama replay it; every other provider drops
-historical reasoning on the wire. Callers that estimate prompt size should
-count stored thinking only where this returns `true`.
+Some providers read the reasoning of earlier turns again on every request, and you pay for it as input. `AiProvider::replays_thinking(model)` tells you whether that happens. It is `true` for Z.AI (Preserved Thinking), DeepSeek (which needs it on requests with tools), MiniMax, Xiaomi, and Kimi K2.6+/K3 on Moonshot and Ollama. For Alibaba, Isoquant and Tinker it depends on the model and the protocol. Other providers do not send earlier reasoning back. If you estimate the size of a prompt, count stored thinking only where this method returns `true`.
 
 ### ThinkingBlock Structure
 
-Thinking content is stored in a separate `ThinkingBlock` structure, parallel to how `tool_calls` are separate from content:
+The reasoning text and its token count are in a `ThinkingBlock`, next to the content and the tool calls:
 
 ```rust
 use octolib::ThinkingBlock;
@@ -76,7 +76,7 @@ impl ThinkingBlock {
 
 ### Message with Thinking
 
-Messages can now contain thinking alongside content and tool_calls:
+A message can hold thinking next to its content and tool calls:
 
 ```rust
 use octolib::{Message, ThinkingBlock};
@@ -90,7 +90,7 @@ let msg = Message::assistant("The answer is 42.")
 
 ### ProviderResponse with Thinking
 
-Provider responses include thinking as a separate field:
+In a response, read it from `response.thinking`:
 
 ```rust
 let response = provider.chat_completion(params).await?;
@@ -107,36 +107,13 @@ println!("Response: {}", response.content);
 
 ### Gemini 4 Carbon and the Argon redirect
 
-According to Google's AI Studio deprecation notice, on **December 15, 2026** the
-Gemini API will redirect `gemini-4-argon` to `gemini-4-carbon`. Existing
-`google-studio:gemini-4-argon` configurations keep sending the requested ID;
-use `google-studio:gemini-4-carbon` to opt in before the cutover. Carbon can
-spend more thinking tokens per turn at the same per-token price. Choose
-`google-studio:gemini-4-neon` explicitly if latency or token spend matters more.
-Octolib no longer advertises Argon's measured five-minute cache lifetime on
-Studio: Carbon missed both probes at three minutes. The notice does not announce
-a redirect on Vertex or third-party routers.
+Google's AI Studio deprecation notice sets **December 15, 2026** as the day from which the Gemini API answers requests for `gemini-4-argon` with `gemini-4-carbon`. Octolib still sends the model ID you configured, so `google-studio:gemini-4-argon` keeps working and gets Carbon from that day. To name the model you get, configure `google-studio:gemini-4-carbon`. Carbon can spend more thinking tokens per turn at the same per-token price. If latency or token spend matters more to you, choose `google-studio:gemini-4-neon`. Octolib no longer reports Argon's measured five-minute cache lifetime on Studio, because Carbon's cache was already gone after three minutes in both tests. The notice does not announce a redirect on Vertex or third-party routers.
 
-On Studio, Carbon and Argon accept low, medium and high thinking levels; Octolib maps XHigh and Max
-to high, explicit None to low, and an unset effort to the model default (medium).
-Octolib requests summaries with `include_thoughts` and separates tagged summaries
-from the answer. Studio uses `<thought>`; on Vertex, the Argon adapter requests
-`<think>` via `thought_tag_marker`. Encrypted signatures are
-replay state and are never presented as readable thinking.
+On Studio, Carbon and Argon have three thinking levels: low, medium and high. Octolib sends high for XHigh and Max, and low for an explicit None. If you set no effort, the model uses its default (medium). Octolib asks for summaries of the reasoning with `include_thoughts` and separates them from the answer: Studio marks them with `<thought>` tags, and on Vertex octolib asks for `<think>` tags via `thought_tag_marker`. The encrypted signatures that come with them are only there to be sent back; octolib never shows them as thinking.
 
-When storing assistant history, preserve both the generic tool calls returned by
-`ProviderToolCalls::extract_from_exchange(...).to_generic_tool_calls()` and
-`response.exchange.response["output_items"]` as `Message.provider_items` when
-present. The latter retains signatures on text-only turns as well as tool turns,
-including OpenRouter's `reasoning_details`. Saving only `response.content` or
-the plain `response.tool_calls` loses this state.
+When you store an assistant turn, keep two things: the tool calls from `ProviderToolCalls::extract_from_exchange(...)` converted with `to_generic_tool_calls()`, and `response.exchange.response["output_items"]`, if present, as `Message.provider_items`. The second one holds the signatures, also for turns without tool calls, and OpenRouter's `reasoning_details`. If you save only `response.content` or the plain `response.tool_calls`, the signatures are lost.
 
-Carbon and Argon share a 1,048,576-token limit for input and output, including thinking.
-A low output cap can be exhausted before an answer or tool call is produced;
-`finish_reason: "length"` remains visible to the caller. Google's long-decode
-continuation protocol requires GenerateContent and is **not supported by these
-OpenAI-compatible adapters**. Vertex defaults Argon, Carbon and Hydrogen to the global location;
-explicit URL and location overrides still take precedence.
+For Carbon and Argon, input, output and thinking together can take up to 1,048,576 tokens. With a low output limit, the model can run out before it writes an answer or a tool call; you then see `finish_reason: "length"`. Google has a way to continue such long outputs, but it needs the GenerateContent API and is **not supported by these OpenAI-compatible adapters**. On Vertex, Argon, Carbon and Hydrogen use the global location by default; a URL or location you set yourself still wins.
 
 Sources: [Google’s Carbon migration guide](https://ai.google.dev/gemini-api/docs/whats-new-gemini-4-carbon#migrate-from-gemini-4-argon),
 [Argon guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-argon),
@@ -145,11 +122,7 @@ Sources: [Google’s Carbon migration guide](https://ai.google.dev/gemini-api/do
 
 ### xAI
 
-xAI uses the native Responses API. Octolib requests
-`reasoning.encrypted_content` on every call, extracts any available reasoning
-summary into `ThinkingBlock`, and stores the raw reasoning item with tool-call
-metadata so locally rebuilt tool rounds can replay it. Normal multi-turn calls
-use xAI's `previous_response_id` state directly.
+Octolib uses xAI's own Responses API and asks for `reasoning.encrypted_content` on every call. If xAI returns a summary of the reasoning, you find it in the `ThinkingBlock`. The raw reasoning item is stored with the tool calls, so octolib can send it back when you rebuild the history yourself. In a normal conversation with several turns, xAI keeps this state on its side and octolib refers to it with `previous_response_id`.
 
 ```rust
 let (provider, model) = ProviderFactory::get_provider_for_model("xai:grok-4.5")?;
@@ -158,45 +131,19 @@ let params = ChatCompletionParams::new(&messages, &model, 2048)
 let response = provider.chat_completion(params).await?;
 ```
 
-`grok-4.5` accepts low, medium, and high effort. Grok 4.20 multi-agent also
-accepts xhigh; the provider maps the generic Max level to xhigh. Fixed
-reasoning/non-reasoning variants do not receive an undocumented effort field.
+`grok-4.5` accepts low, medium, and high effort. Grok 4.20 multi-agent also accepts xhigh, and octolib sends xhigh for Max. Variants with fixed reasoning (`-reasoning`, `-non-reasoning`) get no effort field, because xAI does not document one for them.
 
 ### Z.AI
 
-Z.AI has two routes, chosen per model (see `ZaiProvider::select_endpoint`):
-vision models go to Chat Completions, text-only models to the Anthropic-compatible
-Messages endpoint; `ZAI_API_MODE` or `ZAI_API_URL` moves either.
+Octolib talks to Z.AI in two ways and picks one by model (see `ZaiProvider::select_endpoint`): vision models use Chat Completions, text-only models use the Anthropic-compatible Messages endpoint. `ZAI_API_MODE` or `ZAI_API_URL` overrides the choice.
 
-**Chat Completions.** Thinking is on by default for the GLM-4.7 and GLM-5 text
-series, and Octolib asks for Preserved Thinking there: with the effort unset or
-set to a level, the request carries
-`thinking: {"type": "enabled", "clear_thinking": false}`, and a
-`reasoning_effort` only when one was requested (GLM-5.3 and GLM-5.3-Flash
-accept `low`, `high` and `max` only; intermediate levels floor to the next
-one). Z.AI clears earlier turns' `reasoning_content` by default before GLM-5.4
-on the standard endpoint, which would discard the reasoning Octolib replays.
-GLM-4.6 (hybrid by default), the vision models and the GLM-4/4.5 generation are
-not documented for it: an unset effort sends nothing there, and a requested one
-sends `thinking: {"type": "enabled"}` without `clear_thinking`.
+**Chat Completions.** The GLM-4.7 and GLM-5 text series think by default. Before GLM-5.4, Z.AI's standard endpoint drops the `reasoning_content` of earlier turns unless told otherwise, and that is the reasoning octolib sends back. So octolib asks Z.AI to keep it (Preserved Thinking): with the effort unset or set to a level, the request carries `thinking: {"type": "enabled", "clear_thinking": false}`. It adds `reasoning_effort` only when you asked for one. GLM-5.3 and GLM-5.3-Flash accept only `low`, `high` and `max`; a level in between becomes the next lower one. Z.AI does not document Preserved Thinking for GLM-4.6 (which decides itself whether to think), the vision models and the GLM-4/4.5 generation. For these, octolib sends nothing when the effort is unset and `thinking: {"type": "enabled"}` without `clear_thinking` when you set one.
 
-Explicit `ReasoningEffort::None` sends `thinking: {"type": "disabled"}`; GLM-5.3
-and GLM-5.3-Flash cannot switch thinking off, so they run at
-`reasoning_effort: "low"` instead.
+`ReasoningEffort::None` sends `thinking: {"type": "disabled"}`. GLM-5.3 and GLM-5.3-Flash cannot switch thinking off, so they run at `reasoning_effort: "low"` instead.
 
-**Messages.** The binary `thinking` switch only. `clear_thinking` is documented
-for Chat Completions alone, so it is not sent here; preserved thinking on this
-route is the endpoint's own default and is not guaranteed for models before
-GLM-5.4.
+**Messages.** Thinking can only be switched on or off here. Octolib does not send `clear_thinking`, because Z.AI documents it for Chat Completions only. Whether earlier reasoning is kept is up to the endpoint, and it is not guaranteed for models before GLM-5.4.
 
-**Replay.** `replays_thinking` is true for every model. On Chat Completions each
-assistant turn's `reasoning_content` goes back complete and in order, next to its
-own tool calls, across consecutive tool cycles; user and tool turns never carry
-one. On Messages a signed thinking block goes back only as the caller stored it:
-keep `response.exchange.response["output_items"]` as `Message.provider_items`
-and the captured blocks are returned verbatim, thinking first. A turn stored
-without them is rebuilt from its text and tool calls, with no thinking block — a
-signature is never invented.
+**Sending reasoning back.** `replays_thinking` is true for every model. On Chat Completions, octolib sends the `reasoning_content` of each assistant turn back complete and in order, next to its own tool calls, also across several tool rounds. User and tool turns never carry one. On Messages, a signed thinking block goes back only if you stored it: keep `response.exchange.response["output_items"]` as `Message.provider_items`, and octolib returns the blocks unchanged, thinking first. If you did not store them, octolib rebuilds the turn from its text and tool calls without a thinking block. It never makes up a signature.
 
 Sources, reviewed November 27, 2026:
 [Thinking Mode](https://docs.z.ai/guides/capabilities/thinking-mode),
@@ -204,7 +151,7 @@ Sources, reviewed November 27, 2026:
 
 ### MiniMax
 
-MiniMax uses Anthropic-compatible API with content blocks:
+MiniMax returns thinking as a content block of its Anthropic-compatible API. M4 thinks by default. M3 thinks only when you set a reasoning effort.
 
 **Request/Response Format:**
 ```json
@@ -218,27 +165,29 @@ MiniMax uses Anthropic-compatible API with content blocks:
 
 **Usage:**
 ```rust
-let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M2")?;
+let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M4")?;
 let response = provider.chat_completion(params).await?;
 ```
 
 ### Moonshot AI
 
-Moonshot AI (Kimi) supports thinking with content blocks similar to Anthropic:
+By default octolib uses Moonshot's Messages endpoint, where thinking arrives as a content block, as with MiniMax. With `MOONSHOT_API_MODE=openai` it arrives in the `reasoning_content` field of the message:
 
-**Request/Response Format:**
+**Response Format (Chat Completions):**
 ```json
 {
-  "content": [
-    {"type": "reasoning", "reasoning_content": "Let me analyze this step by step..."},
-    {"type": "text", "text": "The answer is 42."}
-  ]
+  "choices": [{
+    "message": {
+      "content": "The answer is 42.",
+      "reasoning_content": "Let me analyze this step by step..."
+    }
+  }]
 }
 ```
 
 **Usage:**
 ```rust
-let (provider, model) = ProviderFactory::get_provider_for_model("moonshot:kimi-k2.5")?;
+let (provider, model) = ProviderFactory::get_provider_for_model("moonshot:kimi-k3")?;
 let response = provider.chat_completion(params).await?;
 ```
 
@@ -250,19 +199,17 @@ let response = provider.chat_completion(params).await?;
 
 ### OpenAI o-series
 
-OpenAI o1, o3, and o4 models use `reasoning_content` field:
+Octolib uses OpenAI's Responses API for the o3 models, GPT-5 and GPT-6. The number of reasoning tokens is always in the usage. The text of the reasoning is there only when OpenAI returns it in a `reasoning` item; octolib does not ask for a summary, so `response.thinking` can be `None`.
 
 **Response Format:**
 ```json
 {
-  "choices": [{
-    "message": {
-      "content": "The answer is 42.",
-      "reasoning_content": "First, I need to..."
-    }
-  }],
+  "output": [
+    {"type": "reasoning", "content": [{"type": "output_text", "text": "First, I need to..."}]},
+    {"type": "message", "content": [{"type": "output_text", "text": "The answer is 42."}]}
+  ],
   "usage": {
-    "completion_tokens_details": {
+    "output_tokens_details": {
       "reasoning_tokens": 150
     }
   }
@@ -271,13 +218,13 @@ OpenAI o1, o3, and o4 models use `reasoning_content` field:
 
 **Usage:**
 ```rust
-let (provider, model) = ProviderFactory::get_provider_for_model("openai:o1")?;
+let (provider, model) = ProviderFactory::get_provider_for_model("openai:o3")?;
 let response = provider.chat_completion(params).await?;
 ```
 
 ### OpenRouter
 
-OpenRouter passes through reasoning from underlying providers:
+OpenRouter passes on the reasoning of the model behind it:
 
 **Response Format (Gemini):**
 ```json
@@ -301,12 +248,12 @@ let response = provider.chat_completion(params).await?;
 
 ## Token Usage Tracking
 
-Thinking tokens are tracked separately in `TokenUsage`:
+Thinking tokens have their own counter in `TokenUsage` and are not part of `output_tokens`:
 
 ```rust
 if let Some(usage) = &response.exchange.usage {
     println!("Total tokens: {}", usage.total_tokens);
-    println!("  - Prompt: {}", usage.prompt_tokens);
+    println!("  - Input: {}", usage.input_tokens);
     println!("  - Output: {}", usage.output_tokens);
     println!("  - Reasoning: {}", usage.reasoning_tokens);
 
@@ -327,7 +274,7 @@ use octolib::{
 
 async fn thinking_example() -> anyhow::Result<()> {
     // Use MiniMax for thinking capability
-    let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M2")?;
+    let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M4")?;
 
     // Create conversation
     let messages = vec![
@@ -370,8 +317,9 @@ async fn thinking_example() -> anyhow::Result<()> {
 
     // Store thinking in conversation history for round-trip
     let mut history = messages;
-    history.push(Message::assistant(&response.content)
-        .with_thinking(response.thinking.clone()));
+    let mut reply = Message::assistant(&response.content);
+    reply.thinking = response.thinking.clone();
+    history.push(reply);
 
     Ok(())
 }
@@ -393,17 +341,16 @@ assert!(msg.thinking.is_some());
 
 ## Provider Capabilities
 
-Use `AiProvider` trait methods to check thinking support:
+There is no method that tells you whether a model thinks. Check the name of the models you use, or look at the response:
 
 ```rust
-let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M2")?;
+let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M4")?;
 
-// Check if model supports thinking (this is provider-specific)
+// Extend this list with the models you use
 let supports_thinking = model.starts_with("MiniMax") ||
                         model.starts_with("kimi") ||
-                        model.starts_with("o1") ||
-                        model.starts_with("o3") ||
-                        model.starts_with("o4");
+                        model.starts_with("glm-5") ||
+                        model.starts_with("o3");
 
 // Thinking is automatically extracted when available
 let response = provider.chat_completion(params).await?;
@@ -441,8 +388,9 @@ for message in &messages {
 }
 
 // Add assistant response with thinking
-conversation.push(Message::assistant(&response.content)
-    .with_thinking(response.thinking.clone()));
+let mut reply = Message::assistant(&response.content);
+reply.thinking = response.thinking.clone();
+conversation.push(reply);
 
 // Use conversation in next request
 let params = ChatCompletionParams::new(&conversation, &model, 1000);
@@ -465,12 +413,12 @@ if let Some(ref thinking) = response.thinking {
 
 ## Cost Considerations
 
-Thinking tokens are often charged differently than output tokens:
+Providers bill thinking tokens at the output price, so a model that thinks a lot can cost much more than its visible answer suggests. `usage.cost` includes them:
 
 | Provider | Input Price | Output Price | Thinking Price |
 |----------|-------------|--------------|----------------|
-| MiniMax | $0.3/1M | $1.2/1M | Same as output |
-| OpenAI o-series | Varies | Varies | Often discounted |
+| MiniMax-M3 | $0.3/1M | $1.2/1M | Same as output |
+| OpenAI o3 | $2/1M | $8/1M | Same as output |
 
 Check provider pricing documentation for current rates.
 
@@ -481,9 +429,9 @@ Check provider pricing documentation for current rates.
 **Problem:** `response.thinking` is always `None`
 
 **Solutions:**
-1. Verify you're using a thinking-capable model (MiniMax-M2, Moonshot kimi-k2.5, OpenAI o1/o3/o4)
-2. Check that thinking wasn't stripped by provider
-3. Verify API response contains thinking content
+1. Use a model that thinks, for example MiniMax-M4, kimi-k3 or glm-5.3
+2. Set a reasoning effort. MiniMax-M3 does not think without one
+3. Look for the reasoning in the raw response. OpenAI often reports only the token count
 
 ```rust
 // Debug: check raw response
@@ -496,13 +444,13 @@ println!("Raw response: {:?}", exchange.response);
 **Problem:** `thinking.tokens` is always 0
 
 **Solutions:**
-1. Not all providers return thinking token counts
-2. MiniMax: token count may not be available
-3. OpenAI: check `completion_tokens_details.reasoning_tokens`
+1. Not every provider reports a count. For MiniMax, Z.ai and Together, octolib estimates it from the length of the text
+2. Look at `usage.reasoning_tokens`, which can be set even when `thinking.tokens` is 0
+3. OpenAI: check `output_tokens_details.reasoning_tokens` in the raw response
 
 ```rust
-// Fallback: estimate from content length
-let estimated_tokens = thinking.content.split_whitespace().count() / 4;
+// Fallback: estimate from content length (about 4 characters per token)
+let estimated_tokens = thinking.content.chars().count() / 4;
 ```
 
 ---

@@ -1,6 +1,6 @@
 # Octolib
 
-> One `provider:model` string — 31 AI providers, one trait, cost tracking built in.
+> One `provider:model` string for every AI provider you call from Rust, with token counts and USD cost on the response.
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Crates.io](https://img.shields.io/crates/v/octolib.svg)](https://crates.io/crates/octolib)
@@ -8,55 +8,58 @@
 [![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmuvon%2Foctolib%2Fbadges%2Fcoverage.json&style=flat-square)](https://github.com/muvon/octolib/actions/workflows/ci.yml)
 ## Overview
 
-Octolib is a self-sufficient Rust library for AI providers. One `provider:model` string — `openai:gpt-4o`, `anthropic:claude-opus-5-5`, `ollama:llama3.2` — resolves through `ProviderFactory` to a provider behind the `AiProvider` trait. Switching models is a string change, not a rewrite: the same `chat_completion` call drives OpenAI's Responses API, Anthropic's Messages API, an OpenAI-compatible proxy, or a local Ollama server.
+Octolib is a Rust library for calling AI providers. You name the provider and the model in one string, such as `openai:gpt-4o`, `anthropic:claude-opus-5-5` or `ollama:llama3.2`, and `ProviderFactory` returns a provider that implements the `AiProvider` trait. To switch models you change the string: the same `chat_completion` call reaches OpenAI's Responses API, Anthropic's Messages API, an OpenAI-compatible proxy or a model server on your own machine.
 
-Pricing and capability tables ship inside the crate, so every response reports token usage and USD cost — input, output, cache reads/writes, and reasoning tokens — with zero configuration. The API is `Result`-based end to end with no panics or printing in library code, and API keys are read from environment variables only.
+Prices and model capabilities ship inside the crate, so each response reports its tokens (input, output, cache reads and writes, reasoning) and its USD cost with nothing to configure. The cost is `None` when neither the provider nor the crate has a price for the model. Errors come back as `Result`, and library code does not panic or print. API keys come from environment variables; [`with_api_key`](#-privacy--security) sets a different key for a single request.
 
 **Contents:** [Features](#-key-features) · [Installation](#-quick-installation) · [Quick Start](#-quick-start) · [Media](#media-generation) · [Evaluation](#evaluation) · [Structured Output](#-structured-output) · [CLI Provider](#-cli-provider-proxy-mode) · [Tool Calling](#-tool-calling) · [Embeddings](#-embedding-generation) · [Reranking](#-document-reranking) · [OAuth](#-oauth-authentication) · [Provider Matrix](#-provider-support-matrix) · [Thinking](#-thinkingreasoning-support) · [Docs](#-complete-documentation) · [Security](#-privacy--security) · [Support](#-support--community) · [License](#-license)
 
 ## ✨ Key Features
 
-- **🔌 33 providers, one interface** — OpenAI, Anthropic, xAI, OpenRouter, Google Vertex & Studio, Amazon Bedrock, DeepSeek, Moonshot (Kimi), MiniMax, Z.ai, BytePlus, Alibaba Model Studio, Groq, Cerebras, NVIDIA NIM, Together, Featherless, Fireworks, Hetzner, Inception Labs, Isoquant, Meta, Reflection AI, Tinker, OpenCode Zen/Go, OctoHub, Cloudflare Workers AI, Ollama, WebWright, Local, and CLI proxies (Codex, Claude, Gemini, Cursor)
-- **💰 Cost tracking with zero config** — per-model pricing tables ship in the crate; every response carries input, output, cache, and reasoning tokens with USD cost
-- **🧰 Tool calling** — one `ToolCall` format across providers, with JSON Schema parameter validation and multi-turn conversations
-- **📋 Structured output** — JSON and JSON Schema modes, validated locally even when the upstream doesn't enforce them
-- **🧠 Thinking/reasoning** — reasoning content and token counts surfaced separately from the answer; the `ReasoningEffort` hint maps to each provider's knob
+- **🔌 One interface for every provider** — OpenAI, ChatGPT subscriptions, Anthropic, xAI, OpenRouter, Google Vertex & Studio, Amazon Bedrock, DeepSeek, Moonshot (Kimi), MiniMax, Z.ai, BytePlus, Alibaba Model Studio, Groq, Cerebras, NVIDIA NIM, Together, Featherless, Fireworks, Hetzner, Inception Labs (deprecated, removed on December 28, 2026), Isoquant, Meta, Reflection AI, Tinker, Xiaomi MiMo, OpenCode Zen/Go, OctoHub, Cloudflare Workers AI, Ollama, WebWright, Local, and CLI proxies (Codex, Claude, Gemini, Cursor)
+- **💰 Cost tracking with zero config** — per-model prices ship in the crate, so a response carries its input, output, cache and reasoning tokens and what they cost in USD
+- **🧰 Tool calling** — one `ToolCall` format for all providers; you describe parameters with JSON Schema and send tool results back in the same conversation
+- **📋 Structured output** — JSON and JSON Schema modes; `chat_completion_enforced` checks the answer against your schema locally, even when the provider does not enforce it
+- **🧠 Thinking/reasoning** — the model's reasoning and its token count arrive separately from the answer; set `ReasoningEffort` once and octolib translates it to each provider's own setting
 - **🖼️ Vision & video** — image and video attachments on vision-capable models
-- **🎯 Embeddings & reranking** — Jina, Voyage, Google, OpenAI, OctoHub, plus local FastEmbed and HuggingFace backends
-- **🎬 Media generation** — typed image, video, speech, and transcription APIs with durable jobs and dimensional cost reporting
-- **🧩 CLI proxies** — drive `codex`, `claude`, `gemini`, or `cursor-agent` as a provider via `cli:<backend>/<model>` (prompt-only)
-- **🛡️ Production posture** — `Result` everywhere, exponential-backoff retries, cancellation tokens, and API keys from the environment only
+- **🎯 Embeddings & reranking** — embeddings from Jina, Voyage, Google, OpenAI, OpenRouter and OctoHub, reranking from Voyage, Cohere, Jina and Mixedbread; both also run locally with FastEmbed, HuggingFace or your own server
+- **🎬 Media generation** — images, video, speech and transcription; you can resume a long-running job after a restart, and costs are split by billed unit (images, seconds, characters and so on)
+- **🧩 CLI proxies** — use `codex`, `claude`, `gemini` or `cursor-agent` as a provider via `cli:<backend>/<model>` (prompt-only)
+- **🛡️ Failure handling** — `Result` everywhere, retries with exponential backoff, and cancellation tokens
 
 ## 📦 Quick Installation
 
 ```toml
 # From crates.io (recommended) — use the latest version from the badge above
-octolib = "<latest>"
+octolib = "<version>"
 
 # Or latest from git
 octolib = { git = "https://github.com/muvon/octolib" }
 ```
 
-`websockets` and `terminal` are opt-in. Pick only what you need to cut compile time and dependencies:
+`websockets` and `terminal` are off by default; everything else in this table is on. To cut compile time and dependencies, turn the defaults off and pick what you need:
 
 | Feature | Module | Pulls in |
 |---|---|---|
-| `llm` | `octolib::llm` — chat completion, tool calling, structured output | `jsonschema`, `jsonwebtoken` |
-| `websockets` (off by default) | WebSocket transport support (implies `llm`; ChatGPT and OctoHub) | `reqwest-websocket`, `futures-util` |
-| `embeddings` | `octolib::embedding` | `tiktoken-rs` |
+| `llm` | `octolib::llm` — chat completion, tool calling, structured output | `jsonschema`, `jsonwebtoken`, `base64` |
+| `websockets` (off by default) | WebSocket transport for ChatGPT and OctoHub (implies `llm`) | `reqwest-websocket`, `futures-util`, `tungstenite` |
+| `embeddings` | `octolib::embedding` | `tiktoken-rs`, `httpdate` |
 | `reranker` | `octolib::reranker` | — |
 | `media` | `octolib::media` — image, video, speech, transcription | `base64` |
-| `evaluation` | `octolib::evaluation` — structured evaluation (TypeSafe Jev, Cloudflare AI Gateway and Clef, Inception Mercury Decide, OpenRouter Decisions, OpenAI Decisions, Ollama decision models) | `base64` |
+| `evaluation` | `octolib::evaluation` — typed questions answered with probabilities (TypeSafe Jev, Cloudflare AI Gateway and Clef, Inception Mercury Decide, OpenRouter Decisions, OpenAI Decisions, Ollama decision models, OctoHub) | `base64` |
 | `terminal` (off by default) | `octolib::terminal` — fuzzy list picker and hidden input | `crossterm`, `fuzzy-matcher` |
-| `fastembed` | local embedding backend (implies `embeddings`) | `fastembed` |
-| `huggingface` | local embedding backend (implies `embeddings`) | `candle`, `tokenizers`, `hf-hub` |
+| `fastembed` | local embedding and reranking backend (implies `embeddings`) | `fastembed`, `ort`, `tokenizers`, `hf-hub` |
+| `huggingface` | local embedding and reranking backend (implies `embeddings`) | `candle`, plus everything `fastembed` pulls in |
+| `hindsight` | `octolib::hindsight` — predicts from a coding-agent session whether the user's next message will be a correction (local ONNX model) | same as `fastembed` |
 
 ```toml
 # Chat only — no embedding, reranking, or media stack compiled.
-octolib = { version = "<latest>", default-features = false, features = ["llm"] }
+octolib = { version = "<version>", default-features = false, features = ["llm"] }
 ```
 
-`octolib::errors`, `octolib::storage`, `octolib::utils` and `set_user_agent` are always available. Hardware acceleration features include `metal`, `cuda`, `cudnn`, and `accelerate`. Local backends compile Metal support on macOS through target-specific dependencies in this crate; Apple dependencies are not built on other platforms. The `metal` feature selects Metal for HuggingFace inference on macOS and is a no-op elsewhere; without it, HuggingFace uses CPU. `--no-default-features` omits local backends unless explicitly enabled. No separate helper package is required.
+`octolib::errors`, `octolib::storage`, `octolib::utils` and `set_user_agent` are always available.
+
+HuggingFace models run on the CPU. With the `metal` feature, HuggingFace embedding models use the GPU on macOS; the feature does nothing on other systems, and HuggingFace rerankers stay on the CPU. The features `cuda`, `cudnn` and `accelerate` pass the matching build option to candle, the inference library, but octolib does not select a CUDA device. On macOS the local backends already compile Metal support, and Apple dependencies are not built on other platforms. `--no-default-features` leaves the local backends out unless you enable them. You do not need a separate helper package.
 
 ## 🚀 Quick Start
 
@@ -89,11 +92,11 @@ async fn example() -> anyhow::Result<()> {
 }
 ```
 
-Switching providers is the same call with a different string — `anthropic:claude-opus-5-5`, `ollama:llama3.2` — after exporting the matching `*_API_KEY` (see the [key table in the docs](doc/04-advanced-guide.md)).
+To switch providers, export the matching `*_API_KEY` (see the [key table in the docs](doc/04-advanced-guide.md)) and change the string, for example to `anthropic:claude-opus-5-5` or `ollama:llama3.2`. `ollama:` calls Ollama's cloud by default. For a server on your machine, use `local:<model>` or set `OLLAMA_API_URL`.
 
 ### Media generation
 
-Media delivery is separate from chat input attachments. The high-level helpers accept the same `provider:model` addressing used elsewhere and wait for asynchronous jobs when necessary:
+Create images, video and speech, or transcribe audio, with the same `provider:model` strings. The helper functions wait for you until a long-running job is done. To show an image to a chat model, attach it to a message instead.
 
 ```rust
 use octolib::{generate_image, ImageGenerationRequest};
@@ -106,7 +109,7 @@ async fn image_example() -> octolib::MediaResult<()> {
         request,
     ).await?;
 
-    // OpenRouter reports authoritative request cost in the response.
+    // OpenRouter returns what the request cost.
     let cost_usd = result
         .usage
         .as_ref()
@@ -116,19 +119,19 @@ async fn image_example() -> octolib::MediaResult<()> {
 }
 ```
 
-- **Coverage** — OpenRouter, Replicate, and fal serve all four task traits; Runway and Higgsfield serve image and video; ElevenLabs serves speech and transcription; Cloudflare Workers AI serves image, speech, and transcription via `/ai/run`
-- **Synchronous vs. durable** — ElevenLabs and Cloudflare answer synchronously, so results are complete on submission; the rest return a credential-free `JobHandle` you can persist and resume after a restart, and a local `wait_timeout` returns `MediaError::WaitTimeout { handle }` without cancelling the remote job
-- **Honest costs** — `provider_reported_cost` only when the upstream returns a dollar amount; otherwise a caller-supplied `CostEstimate` or the crate's reference rates, always stored as `estimated_cost`, with the rate frozen into the `JobHandle` at submit
-- **Safe downloads** — generated URLs are never fetched automatically; `download_artifact` takes an explicit byte limit, accepts HTTPS only, rejects embedded credentials and local/private addresses, and does not follow redirects
-- **No duplicate paid work** — only idempotent schema and polling queries are retried; generation POSTs are never replayed after an ambiguous transport failure unless the provider honours `request_options.idempotency_key` (Higgsfield)
-- **Finished means final** — a job the provider reports finished whose output holds no readable media of the requested kind comes back `Failed` with `FailureCategory::InvalidResponse` and the raw output on the failure, never as an error that leaves it live for another poll
-- **fal endpoints checked against fal's catalog** — before queueing, the fal adapter reads the endpoint's category from fal's model catalog and refuses a route the endpoint does not make (`MediaError::UnsupportedTask`); a portable `duration_secs` is sent in the type the endpoint's OpenAPI schema declares. Both lookups use `FAL_API_KEY`, are cached for 10 minutes, and fail the submit when fal cannot answer
+- **Coverage** — OpenRouter, Replicate, fal and MiniMax do image, video, speech and transcription; Runway and Higgsfield do image and video; ElevenLabs does speech and transcription; Cloudflare Workers AI does image, speech and transcription via `/ai/run`
+- **Immediate or resumable** — ElevenLabs, Cloudflare, and OpenRouter and MiniMax for everything except video, return the finished result from the first call. All other tasks return a `JobHandle`, which holds no credentials, so you can save it and resume the job after a restart. When your local `wait_timeout` runs out you get `MediaError::WaitTimeout { handle }`, and the remote job keeps running
+- **Costs** — `provider_reported_cost` is set only when the provider's response says what the request cost. Otherwise octolib works the cost out from your `CostEstimate` or the crate's reference rates and puts it in `estimated_cost`. The rate is stored in the `JobHandle` when you submit, so later price changes do not alter it
+- **Safe downloads** — octolib never fetches a generated URL on its own. `download_artifact` needs an explicit byte limit, accepts HTTPS only, rejects embedded credentials and local/private addresses, and does not follow redirects
+- **No duplicate paid work** — octolib retries only schema lookups and status polls. If the network fails and it is unclear whether a generation request arrived, octolib does not send it again, because you could pay twice. The exception is a provider that honours `request_options.idempotency_key` (Higgsfield)
+- **Finished means final** — when a provider reports a job as finished but its output holds no readable media of the kind you asked for, you get `Failed` with `FailureCategory::InvalidResponse` and the raw output, not an error that would keep you polling
+- **fal endpoints checked against fal's catalog** — before it queues a job, octolib looks up the endpoint in fal's model catalog and refuses a task the endpoint does not do (`MediaError::UnsupportedTask`). It sends `duration_secs` in the type the endpoint's OpenAPI schema declares. Both lookups use `FAL_API_KEY` and are cached for 10 minutes; when fal cannot answer them, the submit fails
 
-Provider-specific fields live under the provider's own namespace (`provider_options["replicate"].input`), with optional `field_map` mappings for portable fields. The `media_openrouter`, `media_replicate`, and `media_fal` examples show the full contract.
+Put fields that only one provider understands under its name (`provider_options["replicate"].input`). If a model names a common field differently, map it with the optional `field_map`. The `media_openrouter`, `media_replicate`, and `media_fal` examples show complete requests.
 
 ### Evaluation
 
-Evaluation models answer typed questions about one state with calibrated probabilities instead of generated text. Ask several independent questions in one call and branch on the numbers in code:
+Evaluation models, also called decision models, answer fixed questions about a text or an image (the *state*) with probabilities instead of generated text. You can ask several independent questions in one call and branch on the numbers in your code:
 
 ```rust
 use octolib::{evaluate, Answer, EvaluationRequest, Question};
@@ -156,13 +159,19 @@ async fn triage() -> octolib::EvaluationResult<()> {
 }
 ```
 
-Jev bills input tokens only ($0.042 per 1M, output free) and has a 32k context, so trim the state to what the questions need. The response's `model` field reports the versioned model that answered.
+TypeSafe's Jev bills input tokens only ($0.042 per 1M, output free) and has a 32k context, so cut the state down to what the questions need. The response's `model` field tells you which model version answered.
 
-The same request runs on other decision models: Cloudflare's Clef on Workers AI (`cloudflare:@cf/cloudflare/clef`, `clef-flash`, `clef-omni`; $0.24 / $0.038 / $0.15 per 1M input tokens), Inception's `inception:mercury-decide` (`INCEPTION_API_KEY`, $0.02 per 1M input tokens), `openrouter:<maker>/<model>` (e.g. `openrouter:perplexity/pplx-decider-v1.2`; `OPENROUTER_API_KEY`, cost taken from OpenRouter's response; `get_model_pricing` knows the listed rate of the Perplexity Decider, Liquid d1, Upstage Solar Decide, Nace.AI Drex, Microsoft Decision and GPT-6 Luna Decisions models) or OpenAI's own Decisions API, `openai:gpt-6-luna` (`OPENAI_API_KEY`). OpenAI's wire format has no `box` questions and no yes/no criteria, takes plain-string instructions, choice descriptions and levels only, and reads images only as top-level `state` array items; anything else is rejected before sending. A question OpenAI declines comes back as `Answer::Refusal`.
+The same request also runs on other decision models:
 
-The `ollama` provider sends the same request to Ollama's decision endpoint (`https://ollama.com/v1/systemone`), for example `ollama:clef`. `OLLAMA_API_KEY` is sent as a bearer token when set. To reach a self-hosted Ollama server (0.35.0 or later), which takes no key, set `OLLAMA_EVALUATION_API_URL` to its full URL, for example `http://localhost:11434/v1/systemone` with `ollama:tev1:0.8b`. Ollama's pricing page lists a rate for `clef` only ($0.24 per 1M input tokens); other models, and every call behind the URL override, report no cost.
+- **Cloudflare** — Clef on Workers AI: `cloudflare:@cf/cloudflare/clef`, `clef-flash` and `clef-omni`, at $0.24 / $0.038 / $0.15 per 1M input tokens.
+- **Inception** — `inception:mercury-decide` (`INCEPTION_API_KEY`), $0.02 per 1M input tokens. Deprecated: octolib removes Inception on December 28, 2026.
+- **OpenRouter** — `openrouter:<maker>/<model>`, e.g. `openrouter:perplexity/pplx-decider-v1.2` (`OPENROUTER_API_KEY`). The cost comes from OpenRouter's response. `get_model_pricing` knows the listed rates of the Perplexity Decider, Liquid d1, Upstage Solar Decide, Nace.AI Drex, Microsoft Decision and GPT-6 Luna Decisions models.
+- **OpenAI** — its own Decisions API, `openai:gpt-6-luna` (`OPENAI_API_KEY`). It has no `box` questions and no yes/no criteria. Instructions, choice descriptions and levels must be plain strings, and images must be top-level items of the `state` array. Octolib rejects anything else before sending. A question OpenAI declines comes back as `Answer::Refusal`.
+- **Ollama** — Ollama's decision endpoint (`https://ollama.com/v1/systemone`), for example `ollama:clef`. `OLLAMA_API_KEY` is sent as a bearer token when set.
 
-Use an image reference in the state and ask for a bounding box:
+To use your own Ollama server (0.35.0 or later, no key needed), set `OLLAMA_EVALUATION_API_URL` to its full URL, for example `http://localhost:11434/v1/systemone` with `ollama:tev1:0.8b`. Ollama's pricing page lists a rate for `clef` only ($0.24 per 1M input tokens). Other models, and every call to a URL you set yourself, report no cost.
+
+To find something in an image, mention the image by name in the state, attach it under the same name, and ask for a bounding box:
 
 ```rust
 use octolib::{evaluate, EvaluationRequest, EvaluationResult, ImageAsset, Question};
@@ -179,15 +188,15 @@ async fn locate(image: Vec<u8>) -> EvaluationResult<()> {
 }
 ```
 
-Image limits are checked before sending (PNG/JPEG still images, at most 16 MiB each, sides 256–1568 px, and 78,400–2,458,624 total pixels, all inclusive); images are never resized, padded or rotated for the caller.
+Octolib checks images before sending: still PNG or JPEG, at most 16 MiB each, sides of 256–1568 px, and 78,400–2,458,624 pixels in total, limits included. It never resizes, pads or rotates an image, so prepare one that does not fit yourself.
 
 TypeSafe flags images and box questions as not production-ready. The `typesafe` and `openrouter` providers send them; `openai` sends top-level state images only, and `cloudflare`, `inception`, `octohub` and `ollama` reject both.
 
-Use `EvaluationProviderFactory::provider_setup_info()` to list providers, credential variables, and known callable model IDs for interactive setup. Ollama accepts a model ID entered by the user, and OctoHub offers the `auto` routing model.
+If users pick a provider in your app, call `EvaluationProviderFactory::provider_setup_info()`. It returns the providers, their key variables and the model IDs octolib knows. For Ollama the model list is empty, so let the user type an ID; for OctoHub it holds `auto`, which leaves the choice of model to the server. Inception is left out because it is deprecated.
 
 ### 📋 Structured Output
 
-Get structured JSON responses with schema validation:
+Get the answer as JSON and deserialize it into your own type. To hold the answer to a schema, pass `StructuredOutputRequest::json_schema(schema)` instead of `json()`:
 
 ```rust
 use octolib::{ProviderFactory, ChatCompletionParams, Message, StructuredOutputRequest};
@@ -230,7 +239,7 @@ async fn structured_example() -> anyhow::Result<()> {
 
 ### 🧩 CLI Provider (Proxy Mode)
 
-Use local CLIs as a lightweight proxy. This mode is prompt-only; tool calling/MCP integration is not used or controllable.
+Use a coding CLI installed on your machine as a provider. Octolib only passes it the prompt: it cannot give the CLI your tools, and it does not control the tools or MCP servers the CLI uses itself.
 
 ```rust
 let (provider, model) = ProviderFactory::get_provider_for_model("cli:codex/gpt-5.2-codex")?;
@@ -239,7 +248,7 @@ let (provider, model) = ProviderFactory::get_provider_for_model("cli:codex/gpt-5
 // or: "cli:cursor/auto"
 ```
 
-Set a backend-specific command if it is not on PATH:
+If a CLI is not on your `PATH`, tell octolib where it is:
 
 ```
 CLI_CODEX_COMMAND=/path/to/codex
@@ -250,7 +259,7 @@ CLI_CURSOR_COMMAND=/path/to/cursor-agent
 
 ### 🧰 Tool Calling
 
-Use AI models to call functions with automatic parameter extraction:
+Let the model call your functions. It picks a function and fills in the arguments; your code runs it and sends the result back:
 
 ```rust
 use octolib::{ProviderFactory, ChatCompletionParams, Message, FunctionDefinition, ToolCall};
@@ -280,6 +289,7 @@ async fn tool_calling_example() -> anyhow::Result<()> {
                 "required": ["location"]
             }),
             cache_control: None,
+            freeform: None,
         },
         FunctionDefinition {
             name: "calculate".to_string(),
@@ -295,6 +305,7 @@ async fn tool_calling_example() -> anyhow::Result<()> {
                 "required": ["expression"]
             }),
             cache_control: None,
+            freeform: None,
         },
     ];
 
@@ -366,18 +377,17 @@ async fn tool_calling_example() -> anyhow::Result<()> {
 ```
 
 **Tool Calling Features:**
-- ✅ Cross-provider support (OpenAI, Anthropic, xAI, Google Vertex, Google Studio, Amazon, OpenRouter, MiniMax, Moonshot, Z.ai, Alibaba, Hetzner, OpenCode, OctoHub, and other OpenAI-compatible providers)
-- ✅ Automatic parameter validation via JSON Schema
-- ✅ Multi-turn conversations with tool results
-- ✅ Parallel tool execution support
-- ✅ Standardized `ToolCall` and `GenericToolCall` formats across all providers
-- ✅ Provider-specific metadata preservation (e.g., Gemini thought signatures)
-- ✅ Clean conversion API with `to_generic_tool_calls()` method
+- ✅ Works with OpenAI, Anthropic, xAI, Google Vertex, Google Studio, Amazon, OpenRouter, MiniMax, Moonshot, Z.ai, Alibaba, Hetzner, OpenCode, OctoHub, and other OpenAI-compatible providers
+- ✅ Parameters described with JSON Schema. Octolib does not check the model's arguments against it, so validate them before you run the tool
+- ✅ Tool results go back to the model in the same conversation
+- ✅ The model can ask for several tools at once, and your code can run them in parallel
+- ✅ The same `ToolCall` and `GenericToolCall` types for every provider
+- ✅ `to_generic_tool_calls()` keeps the extra data a provider wants back on the next turn, such as Gemini thought signatures
 - ✅ Async tool calls on Anthropic's own API: a slow call is answered as running and its outcome follows later ([Async Tool Calls](doc/07-tool-calling.md#async-tool-calls))
 
 ### 🎯 Embedding Generation
 
-Generate embeddings using multiple providers:
+Turn text into vectors, one text at a time or in batches:
 
 ```rust
 use octolib::embedding::{generate_embeddings, generate_embeddings_batch, InputType};
@@ -423,7 +433,7 @@ async fn embedding_example() -> anyhow::Result<()> {
 
 ### 🔎 Document Reranking
 
-Improve search results by scoring document relevance with cross-encoder models:
+Reorder search results by how well each document answers the query. The scores come from cross-encoder models, which read the query and the document together:
 
 ```rust
 use octolib::reranker::rerank;
@@ -463,18 +473,15 @@ async fn reranking_example() -> anyhow::Result<()> {
 // - Jina AI (JINA_API_KEY): jina-reranker-v3.5, jina-reranker-v3, jina-reranker-m0
 //
 // Local (no API keys, requires features):
-// - FastEmbed (fastembed feature): bge-reranker-base, bge-reranker-large, jina-reranker-v1-turbo-en
+// - FastEmbed (fastembed feature): bge-reranker-base, bge-reranker-v2-m3, jina-reranker-v1-turbo-en
 ```
 
 ### OctoHub transport
 
-`octohub:<model>` uses HTTP by default, including when the optional `websockets`
-feature is enabled. Enable that feature and select `OctoHubTransport::WebSocket`
-per request to opt in; select `Http` to switch back. This setting is independent
-of `ChatGptTransport` and is ignored by other providers.
+OctoHub is a proxy server that passes requests on to other providers. `octohub:<model>` talks to it over HTTP, even when the optional `websockets` feature is enabled. To use a WebSocket, enable that feature and select `OctoHubTransport::WebSocket` for the request; select `Http` to switch back. This setting is separate from `ChatGptTransport`, and other providers ignore it.
 
 ```toml
-octolib = { version = "<latest>", features = ["websockets"] }
+octolib = { version = "<version>", features = ["websockets"] }
 ```
 
 ```rust
@@ -493,63 +500,35 @@ let params = params.with_octohub_transport(OctoHubTransport::Http);
 assert_eq!(params.octohub_transport, OctoHubTransport::Http);
 ```
 
-Both transports use OctoHub's `/v1/completions` protocol: Responses-shaped `input`
-and `output`, with `previous_completion_id` for server-backed continuation, not
-Chat Completions or ChatGPT's connection-local continuation. HTTP POST returns a
-JSON completion. WebSocket upgrades GET over HTTP/1.1, sends the same request JSON
-as one text message (maximum 16 MiB), and receives one text envelope:
-`{"status":200,"headers":{"content-type":"application/json"},"body":{...}}`.
-Requests are sequential, not multiplexed or token-streamed; native ping/pong is supported.
+Both transports use OctoHub's `/v1/completions` protocol. Its `input` and `output` look like OpenAI's Responses API, not Chat Completions. `previous_completion_id` continues a conversation from state the server keeps; with ChatGPT's WebSocket, that state lives in the connection instead.
 
-`OCTOHUB_API_URL` retains its HTTP(S) base URL for other routes; completion requests
-also accept explicit WS(S) URLs and normalize them for HTTP. Hosts, local IPs,
-ports and base paths are preserved. Bearer auth, attribution and extra headers
-(including purpose) are applied at the handshake, with extras upserting last.
-Use a stable, conversation-specific `prompt_cache_key` to reuse a socket across
-provider instances; without it, each call uses a fresh socket. The bounded pool
-isolates endpoints, credentials, effective headers and session keys. Keep supplying
-conversation history: OctoHub's server retains continuation state, not the socket.
+- **HTTP** — a POST returns the completion as JSON.
+- **WebSocket** — the connection starts as a GET over HTTP/1.1. The same request JSON goes out as one text message (maximum 16 MiB), and the answer comes back as one text message:
+  `{"status":200,"headers":{"content-type":"application/json"},"body":{...}}`.
+  A connection handles one request at a time and does not stream tokens. Native ping/pong is supported.
 
-WebSocket setup is bounded to 20 seconds. `request_timeout` bounds the entire
-WebSocket call, including queue waits, setup, sending, replies and retry backoff;
-`None` uses 600 seconds. The separate `stream_timeout` does not apply to OctoHub's
-buffered HTTP or WebSocket envelope. Cancellation, timeout, a dropped future or
-protocol failure discards the socket.
-Only explicit retryable server statuses use the configured retry policy and
-`Retry-After`/retry observer. A lost reply may already be paid work: the library
-never replays ambiguous requests or silently falls back to HTTP.
+Set `OCTOHUB_API_URL` to the server's HTTP(S) base URL. Completion requests also accept a WS(S) URL and convert it when they go over HTTP; other routes need the HTTP(S) form. Hosts, local IPs, ports and base paths stay as you wrote them. The bearer token, the attribution headers and your extra headers (including purpose) are sent when the WebSocket opens, and an extra header replaces a built-in one with the same name.
+
+To reuse a socket across provider instances, set a `prompt_cache_key` that stays the same for one conversation and differs between conversations. Without it, each call opens a new socket. Requests with a different endpoint, credentials, headers or key never share a socket. Keep sending the conversation history: the server stores the continuation state, the socket does not.
+
+Opening a WebSocket can take up to 20 seconds. `request_timeout` limits the whole WebSocket call, including the wait for a free socket, setup, sending, replies and retry backoff; `None` means 600 seconds. `stream_timeout` has no effect on OctoHub, because its answers arrive in one piece over both transports. If a call is cancelled, times out, is dropped or breaks the protocol, its socket is closed.
+
+Octolib retries a WebSocket request only when the server answers with a retryable status. It then follows your retry settings and `Retry-After`, and tells your retry observer. If a reply gets lost, you may already have paid for the work, so octolib never sends that request again and never falls back to HTTP on its own.
 
 ### WebSocket connection lifecycle
 
-ChatGPT and OctoHub share the connection manager in
-`src/llm/providers/websocket_transport.rs`. It services server ping and close
-frames between turns as well as during responses, sends a ping every 30 seconds,
-and requires a matching pong within 10 seconds. Heartbeats measure connection
-health; they do not extend response inactivity or request deadlines. Socket writes
-are bounded to 20 seconds, subject to any shorter caller deadline.
+ChatGPT and OctoHub share one connection manager, `src/llm/providers/websocket_transport.rs`. It answers the server's ping and close frames during a response and between turns. It also sends a ping every 30 seconds and expects the matching pong within 10 seconds. These pings only show that the connection is alive; they do not extend your request or inactivity timeout. A socket write can take up to 20 seconds, or less if your own deadline is shorter.
 
-Before reusing a socket, the manager verifies its liveness with a ping/pong exchange.
-A dead idle socket is replaced before sending the next application request. This
-reconnection does not consume the request retry budget or replay previous work.
-ChatGPT drops connection-local continuation state when reconnecting and sends the
-full supplied history; OctoHub retains its existing no-replay policy for ambiguous
-in-flight failures.
+Before it reuses a socket, the manager checks it with a ping and a pong. A dead one is replaced before your next request goes out. This does not use up a retry and does not repeat earlier work. After a reconnect, ChatGPT no longer has the state kept in the old connection, so octolib sends the full history you supplied. An OctoHub request that fails halfway with an unclear outcome is still never sent again.
 
-Each provider pool holds at most 64 sessions. Idle readers close their sockets after
-five minutes without a request, even when there are no further pool lookups, and
-connections rotate between requests after 55 minutes. Eviction and cancellation
-abort the owned idle reader; no detached task or response queue remains. New
-WebSocket providers can reuse this manager while defining their own handshake,
-response format, and retry policy.
+Each provider keeps at most 64 sockets open. A socket closes after five minutes without a request, and one that is older than 55 minutes is replaced between requests. When a socket is evicted or cancelled, its background reader stops too, so no detached task or response queue is left behind. New WebSocket providers can reuse this manager and define their own handshake, response format, and retry policy.
 
 ### 🔐 OAuth Authentication
 
-The `chatgpt:<model>` provider uses Sign in with ChatGPT (`llm::providers::chatgpt::start_login`)
-and the user's authorized plan allowance. HTTP/SSE Responses is the default transport.
-To enable WebSocket support, add the optional Cargo feature:
+The `chatgpt:<model>` provider uses the allowance of the user's ChatGPT plan instead of an API key. The user approves this once through Sign in with ChatGPT (`llm::providers::chatgpt::start_login`). Requests go over HTTP and the response is streamed (SSE). To use a WebSocket, add the optional Cargo feature:
 
 ```toml
-octolib = { version = "<latest>", features = ["websockets"] }
+octolib = { version = "<version>", features = ["websockets"] }
 ```
 
 Then opt in for each request:
@@ -562,26 +541,20 @@ let params = params
     .with_prompt_cache_key("conversation-id");
 ```
 
-`ChatCompletionParams::new(...)` defaults to `ChatGptTransport::Http` even with the
-feature enabled. Select `Http` explicitly to switch back; transports never silently
-fall back to each other. The `WebSocket` variant is only available with the feature.
+`ChatCompletionParams::new(...)` uses `ChatGptTransport::Http` even with the feature enabled. Select `Http` explicitly to switch back; octolib never changes the transport on its own. The `WebSocket` variant exists only with the feature.
 
-In WebSocket mode, a stable, conversation-specific cache key reuses the connection
-across provider instances; calls without a key use a fresh connection. Continue
-supplying the full message history, including captured `provider_items`: Octolib sends
-only new input when history matches the connection's last response and sends full
-context after a reconnect or history change. Credentials, model, and handshake headers
-isolate connections. For ChatGPT, `request_timeout` caps each complete HTTP or
-WebSocket request attempt, excluding shared-session waits and retry backoff;
-`None` disables this deadline. The optional `stream_timeout` separately limits
-waiting for SSE chunks or WebSocket
-response messages; it defaults to `None` (disabled). WebSocket ping/pong frames do
-not reset this response inactivity limit. Stream activity never extends the total
-request deadline. Cancellation or timeout discards the in-flight WebSocket connection.
+In WebSocket mode, give each conversation its own `prompt_cache_key` and keep it the same. Calls with that key reuse one connection, also across provider instances; calls without a key open a new one. Keep sending the full message history, including the `provider_items` you stored. Octolib sends only the new input while the history matches the connection's last response, and the full history after a reconnect or a change. Calls with different credentials, models or handshake headers never share a connection.
 
-ChatGPT uses the [shared WebSocket connection lifecycle](#websocket-connection-lifecycle) described above.
+Two timeouts apply to ChatGPT, over HTTP and WebSocket:
 
-Octolib supports OAuth authentication for ChatGPT subscriptions and Anthropic:
+- `request_timeout` limits each complete request attempt. Waiting for a shared session and retry backoff do not count. `None` turns it off.
+- `stream_timeout` limits the wait for the next SSE chunk or WebSocket response message. It is `None` (off) by default. Ping/pong frames do not reset it.
+
+A response that keeps streaming does not extend `request_timeout`. Cancellation or a timeout closes the WebSocket connection in use.
+
+Pings, reconnects and idle sockets work as described in [WebSocket connection lifecycle](#websocket-connection-lifecycle).
+
+The `openai` and `anthropic` providers also accept OAuth tokens that your application obtained itself:
 
 **OpenAI OAuth** (ChatGPT Plus/Pro/Team/Enterprise):
 ```bash
@@ -591,67 +564,70 @@ export OPENAI_OAUTH_ACCOUNT_ID="your_account_id"
 
 **Anthropic OAuth**:
 ```bash
-export ANTHROPIC_OAUTH_TOKEN="your_bearer_token"
+export ANTHROPIC_OAUTH_ACCESS_TOKEN="your_bearer_token"
 ```
 
-The library automatically detects OAuth credentials and prefers them over API keys. See `examples/openai_oauth.rs` and `examples/anthropic_oauth.rs` for full usage examples.
+When these variables are set, octolib uses them instead of the API key. See `examples/openai_oauth.rs` and `examples/anthropic_oauth.rs` for full usage examples.
 
 ## 📊 Provider Support Matrix
 
-Capabilities marked "Per-model" are resolved per model from the provider's capability tables.
+"Per-model" means it depends on the model. Ask the provider at run time, for example with `provider.supports_vision(&model)`.
 
 | Provider | Highlights | Structured Output | Vision | Tool Calls | Caching |
 |----------|------------|-------------------|--------|------------|---------|
 | **OpenAI** | Responses API, OAuth support | ✅ JSON + Schema | ✅ | ✅ | ✅ |
-| **xAI** | Grok 4.5/4.3/4.20/Build, encrypted reasoning | ✅ JSON + Schema | ✅ | ✅ | ✅ |
-| **Anthropic** | Claude models, thinking blocks, OAuth support | ❌ | ✅ | ✅ | ✅ |
-| **OpenRouter** | Multi-provider proxy | ✅ JSON + Schema | ✅ | ✅ | ✅ |
-| **Google Vertex** | Enterprise, service-account auth | ❌ | ✅ | ✅ | ❌ |
+| **ChatGPT** | Sign in with ChatGPT, uses the user's plan | ✅ JSON + Schema | ✅ | ✅ | ❌ |
+| **xAI** | Grok 4.7/4.6/4.5/4.3/4.20/Build, encrypted reasoning | ✅ JSON + Schema | ✅ | ✅ | ✅ |
+| **Anthropic** | Claude models, thinking blocks, OAuth support | ✅ Schema only, Claude 4.5+ | ✅ | ✅ | ✅ |
+| **OpenRouter** | Multi-provider proxy | ✅ JSON + Schema | ✅ | ✅ | ✅ Claude models |
+| **Google Vertex** | Enterprise, service-account auth | ✅ JSON + Schema | ✅ | ✅ | ✅ |
 | **Google Studio** | Gemini API, API-key auth | ✅ JSON + Schema | ✅ | ✅ | ✅ |
-| **Amazon Bedrock** | Cloud AI services | ❌ | ✅ | ✅ | ❌ |
-| **DeepSeek** | Open-source models | ✅ JSON Mode | ❌ | ❌ | ✅ |
-| **Moonshot (Kimi)** | K2/K3 series | ✅ JSON Mode | ✅ kimi-k3 | ✅ | ✅ |
-| **MiniMax** | Anthropic-compatible API | ✅ JSON Mode | ❌ | ✅ | ✅ |
-| **Z.ai** | GLM models | ✅ JSON Mode | ❌ | ✅ | ✅ |
-| **BytePlus** | Seed models | ✅ JSON + Schema | Per-model | ❌ | ✅ |
-| **Alibaba Model Studio** | Qwen + resold DeepSeek/GLM | ❌ | Per-model | ✅ | ✅ |
-| **Groq** | Fast inference | ✅ JSON + Schema | Per-model | ❌ | ✅ Select models |
-| **Cerebras** | Fast inference | ✅ JSON + Schema | ❌ | ❌ | ❌ |
-| **NVIDIA NIM** | 100+ hosted models | ✅ JSON + Schema | Per-model | ✅ | ❌ |
+| **Amazon Bedrock** | Cloud AI services | Per-model | Per-model | ✅ | ✅ Amazon Ergo only |
+| **DeepSeek** | Open-source models | ✅ JSON Mode | ✅ except V4 Pro | ✅ | ✅ |
+| **Moonshot (Kimi)** | K2/K3 series | ✅ JSON Mode; Schema on K3.1 Pro and K3.2 Flash (Chat Completions) | ✅ | ✅ | ✅ |
+| **MiniMax** | Anthropic-compatible API | ❌ (see below) | ✅ | ✅ | ✅ |
+| **Z.ai** | GLM models | ✅ JSON Mode | Per-model | ✅ | ✅ |
+| **BytePlus** | Seed models | ✅ JSON + Schema | Per-model | ✅ | ✅ |
+| **Alibaba Model Studio** | Qwen + resold DeepSeek/GLM | ✅ JSON + Schema | Per-model | ✅ | ✅ |
+| **Groq** | Fast inference | ✅ JSON + Schema | Per-model | ✅ | ✅ Select models |
+| **Cerebras** | Fast inference | ✅ JSON + Schema | Per-model | ✅ | ❌ |
+| **NVIDIA NIM** | 100+ hosted models | ✅ JSON Mode | Per-model | ✅ | ❌ |
 | **Together** | Multi-provider proxy | Per-model | Per-model | ✅ | ✅ (auto) |
 | **Fireworks** | Auto prefix-cache | ✅ JSON + Schema | Per-model | ✅ | ✅ (auto) |
-| **Featherless** | Open-weight models, subscription billing | ✅ JSON + Schema | ❌ | ❌ | ❌ |
+| **Featherless** | Open-weight models, subscription billing | ✅ JSON Mode | Per-model | ✅ | Per-model |
 | **Hetzner** | Open-weight models, free while experimental | ✅ JSON + Schema | Per-model | ✅ | ❌ |
-| **Inception Labs** | Mercury diffusion LLMs | ✅ JSON + Schema | ❌ | ✅ | ✅ |
-| **Isoquant** | Models read from its public catalog, zero data retention required on inference; Anthropic Messages (preferred) or OpenAI Chat Completions | ✅ JSON + Schema | Per-model | ✅ | ✅ (Chat Completions) |
+| **Inception Labs** | Mercury diffusion LLMs; deprecated, removed on December 28, 2026 | ✅ JSON Mode | ❌ | ✅ | ✅ |
+| **Isoquant** | Models read from its public catalog, zero data retention required on inference; Anthropic Messages (preferred) or OpenAI Chat Completions | Per-model | Per-model | ✅ | ✅ |
 | **Meta** | Muse Spark models, 1M-token context | ✅ JSON + Schema | ✅ | ✅ | ✅ |
 | **Reflection AI** | Beam reasoning model, 1M-token context | ✅ JSON + Schema | ❌ | ✅ | ✅ (auto) |
-| **Tinker** | Inkling family, sampler checkpoints; Anthropic Messages (default) or OpenAI Chat Completions | ❌ | Inkling (Messages) | ✅ | ❌ |
+| **Tinker** | Inkling family, sampler checkpoints; Anthropic Messages (default) or OpenAI Chat Completions | ❌ | Inkling (Messages) | ✅ | ✅ (auto) |
+| **Xiaomi MiMo** | MiMo models; OpenAI Chat Completions (default) or Anthropic Messages | ✅ JSON + Schema | ✅ | ✅ | ✅ (auto) |
 | **OpenCode Zen** | Multi-provider proxy, pay-as-you-go | Per-model | Per-model | ✅ | ❌ |
 | **OpenCode Go** | Multi-provider proxy, subscription billing | ✅ JSON + Schema | Per-model | ✅ | ✅ |
-| **OctoHub** | Local AI serving, evaluation proxy | Per-model | Per-model | ✅ | ✅ |
-| **Cloudflare Workers AI** | Edge AI, media, evaluation | ❌ | ❌ | ❌ | ❌ |
+| **OctoHub** | Proxy server for other providers, also for evaluation | Per-model | Per-model | ✅ | ✅ |
+| **Cloudflare Workers AI** | Edge AI, media, evaluation | Per-model | Per-model | Per-model | Per-model |
 | **Local** | Ollama, LM Studio, LocalAI, Jan, vLLM | Per-model | Per-model | Per-model | ❌ |
-| **Ollama** | Local LLM runner | Per-model | Per-model | Per-model | ❌ |
-| **WebWright** | OpenAI-compatible chat API | ❌ | ❌ | ❌ | ✅ |
+| **Ollama** | Ollama Cloud, or your own server | Per-model | Per-model | Per-model | ✅ (auto) |
+| **WebWright** | OpenAI-compatible chat API | ❌ | ✅ | ✅ | ✅ |
 | **CLI Proxy** | Codex, Claude, Gemini, Cursor — prompt-only | ❌ | ❌ | ❌ | ❌ |
 
 ### Structured Output Details
 
-- **JSON Mode**: Basic JSON object output
-- **JSON Schema**: Full schema validation with strict mode
-- **Provider Detection**: Use `provider.supports_structured_output(&model)` to check capability
+- **JSON Mode**: the provider returns valid JSON but does not hold it to a schema. If you pass a schema anyway, octolib usually sends it as a tool the model has to call and checks the arguments locally.
+- **JSON + Schema**: at least some of the provider's models can be held to your schema while they generate. `provider.enforces_response_schema(&model)` tells you which.
+- **Checking the answer yourself**: call `chat_completion_enforced(provider.as_ref(), params)` instead of `provider.chat_completion(params)` and octolib validates the answer against your schema, whatever the provider does. An answer that does not match comes back as an error.
+- **Provider Detection**: `provider.supports_structured_output(&model)` tells you whether you can ask for structured output at all. It returns `false` for MiniMax, whose API ignores `response_format`; a schema request there still goes out as a tool call.
 
 ### 🧠 Thinking/Reasoning Support
 
-Octolib provides first-class support for models that produce thinking/reasoning content. Thinking is stored **separately** from the main response content, similar to how `tool_calls` are separate from content.
+When a model returns its reasoning, octolib puts it in `response.thinking`, **separate** from the answer in `response.content`.
 
 ```rust
 use octolib::{ProviderFactory, ChatCompletionParams, Message, ThinkingBlock};
 
 async fn thinking_example() -> anyhow::Result<()> {
     // Thinking-capable models: MiniMax, OpenAI o-series, Moonshot (K3), Z.ai (GLM hybrid thinking), xAI
-    let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M3")?;
+    let (provider, model) = ProviderFactory::get_provider_for_model("minimax:MiniMax-M4")?;
 
     let messages = vec![
         Message::user("Solve this complex math problem step by step"),
@@ -687,14 +663,14 @@ async fn thinking_example() -> anyhow::Result<()> {
 |----------|----------------|-------|
 | **MiniMax** | Content blocks (`{"type": "thinking"}`) | Full thinking block extraction |
 | **xAI** | Responses API reasoning items | Summary extraction plus encrypted reasoning preservation across tool rounds |
-| **OpenAI o-series** | `reasoning_content` field | o1, o3, o4 models |
+| **OpenAI o-series** | Responses API reasoning items | o3 models; also GPT-5 and GPT-6. The token count is always reported, the text only when OpenAI returns it |
 | **OpenRouter** | `reasoning_details` | Gemini and other providers |
-| **Moonshot (Kimi)** | `reasoning_content` field | K3 always reasons |
-| **Z.ai** | reasoning_content field with legacy think-tag fallback | GLM hybrid thinking models (4.5/4.6/4.7/5.x) |
+| **Moonshot (Kimi)** | `thinking` blocks; `reasoning_content` field with `MOONSHOT_API_MODE=openai` | K3 always reasons |
+| **Z.ai** | `thinking` blocks for text models; for vision models the `reasoning_content` field, with `<think>` tags as a fallback | GLM hybrid thinking models (4.5/4.6/4.7/5.x) |
 
 #### Token Tracking
 
-Thinking tokens are tracked separately in `TokenUsage.reasoning_tokens`:
+Thinking tokens have their own counter, `TokenUsage.reasoning_tokens`, and are not part of `output_tokens`. Providers bill them at the output rate, and `usage.cost` includes them:
 
 ```rust
 if let Some(usage) = &response.exchange.usage {
@@ -711,7 +687,8 @@ if let Some(usage) = &response.exchange.usage {
 
 - **[Overview](doc/01-overview.md)** — library introduction and core concepts
 - **[Installation Guide](doc/02-installation.md)** — setup and API keys
-- **[Advanced Usage](doc/03-advanced-usage.md)** and **[Advanced Guide](doc/04-advanced-guide.md)** — advanced features and the full environment-variable table
+- **[Advanced Usage](doc/03-advanced-usage.md)** — tool calls, images, errors, retries and caching
+- **[Advanced Guide](doc/04-advanced-guide.md)** — provider capabilities, environment variables and endpoints
 - **[Embedding Guide](doc/05-embedding.md)** — embedding generation with multiple providers
 - **[Reranking Guide](doc/06-reranking.md)** — document relevance scoring
 - **[Tool Calling](doc/07-tool-calling.md)** — cross-provider tool calling
@@ -720,17 +697,17 @@ if let Some(usage) = &response.exchange.usage {
 
 Also:
 
-- **[Examples](examples/)** — one runnable file per feature; every snippet in this README has a fuller version there
+- **[Examples](examples/)** — runnable programs for chat providers, media, embeddings, reranking, structured output and OAuth
 - **[CHANGELOG](CHANGELOG.md)** — release history
 - **[API reference](https://docs.rs/octolib)** — generated rustdoc
 - **[AGENTS.md](AGENTS.md)** — repository guide: project layout, conventions, and how to add a provider
 
 ## 🔒 Privacy & Security
 
-- **Keys from the environment only** — read at call time, never accepted as function parameters
+- **Keys come from the environment** — octolib reads them when you make a call. `ChatCompletionParams::with_api_key` passes a different key for one request, and octolib removes that key from error messages. The `chatgpt`, `cli`, `cloudflare` and `google-vertex` providers refuse a per-request key. Sign in with ChatGPT keeps its tokens in `octolib/chatgpt/auth.json` in the user's config directory
 - **No panics in library code** — every fallible path returns `Result`; no `unwrap()`, `expect()`, or `panic!()` outside tests
 - **No hidden output** — the library never prints; diagnostics go through `tracing` when you enable it
-- **Local-first option** — Ollama, Local, and OctoHub run against your own infrastructure with no external calls
+- **Can stay on your machine** — `local:` calls `http://localhost:11434` by default. `ollama:` and `octohub:` call `ollama.com` and `hub.octomind.run` until you set `OLLAMA_API_URL` or `OCTOHUB_API_URL` to your own server
 
 ## 🤝 Support & Community
 

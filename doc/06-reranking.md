@@ -1,15 +1,15 @@
 # Document Reranking Guide
 
-Octolib provides document reranking capabilities to improve search result relevance. Rerankers use cross-encoder models that jointly process query-document pairs for more accurate relevance scoring than embedding-based similarity alone.
+A reranker takes a search query and a list of documents and sorts the documents by how well they answer the query. Use it after a first search to put the best results on top. Octolib uses cross-encoder models for this: they read the query and the document together, which gives more accurate scores than comparing embeddings.
 
 ## 🎯 What is Reranking?
 
-Reranking is a two-stage retrieval process:
+Reranking is the second step of a search in two stages:
 
-1. **Initial Retrieval**: Use embeddings or lexical search (BM25, TF-IDF) to get candidate documents
-2. **Reranking**: Score candidates with a cross-encoder model for precise relevance ordering
+1. **Initial Retrieval**: find candidate documents with embeddings or keyword search (BM25, TF-IDF). This is fast enough for a large collection
+2. **Reranking**: score only those candidates with a cross-encoder and sort them
 
-Cross-encoders process query and document together, enabling deeper semantic understanding than separate embeddings.
+A cross-encoder is too slow to run on the whole collection, because it has to read every document again for each query.
 
 ## 🚀 Supported Providers
 
@@ -18,7 +18,7 @@ Cross-encoders process query and document together, enabling deeper semantic und
 | Provider | Models | Context Length | Features |
 |----------|--------|----------------|----------|
 | **Voyage AI** | rerank-3, rerank-3-lite, rerank-2.5, rerank-2.5-lite, rerank-2, rerank-2-lite, rerank-1, rerank-lite-1 | 4K-32K tokens | Multilingual, instruction-following |
-| **Cohere** | rerank-v4.0-pro, rerank-v4.0-fast, rerank-v3.5, rerank-english-v3.0, rerank-multilingual-v3.0 | 4K-32K tokens | Enterprise-grade, multilingual |
+| **Cohere** | rerank-v4.0-pro, rerank-v4.0-fast, rerank-v3.5, rerank-english-v3.0, rerank-multilingual-v3.0 | 4K-32K tokens | Multilingual |
 | **Jina AI** | jina-reranker-v3.5, jina-reranker-v3, jina-reranker-m0, jina-reranker-v2-base-multilingual, jina-colbert-v2 | 1K-131K tokens | Automatic chunking, multilingual |
 | **Mixedbread AI** | mixedbread-ai/mxbai-rerank-v3.1-listwise, mxbai-rerank-large-v2 | 8K tokens | Listwise v3.1 default, RL-trained v2 |
 
@@ -27,8 +27,8 @@ Cross-encoders process query and document together, enabling deeper semantic und
 | Provider | Models | Features | API Key |
 |----------|--------|----------|---------|
 | **Local** | Any reranker model via llama.cpp server, vLLM, or TEI | Jina-compatible `/v1/rerank` endpoint. **Note: Ollama does NOT support reranking.** | Optional LOCAL_RERANK_API_KEY |
-| **FastEmbed** | bge-reranker-base, bge-reranker-large, jina-reranker-v1-turbo-en, jina-reranker-v2-base-multilingual | ONNX-based, CPU-friendly, no API costs | ❌ No API key |
-| **HuggingFace** | bge-reranker-base, bge-reranker-large | Sentence-transformers models via HuggingFace Hub | ❌ No API key |
+| **FastEmbed** | bge-reranker-base, bge-reranker-v2-m3, jina-reranker-v1-turbo-en, jina-reranker-v2-base-multilingual | Runs in your process on ONNX Runtime, no API costs | ❌ No API key |
+| **HuggingFace** | BAAI/bge-reranker-base, BAAI/bge-reranker-large, BAAI/bge-reranker-v2-m3, jinaai/jina-reranker-v2-base-multilingual, cross-encoder/ms-marco-MiniLM-L-6-v2 and -L-12-v2 | BERT and XLM-RoBERTa cross-encoders, downloaded from the HuggingFace Hub on first use | ❌ No API key |
 
 ### 📝 Model Details
 
@@ -36,13 +36,13 @@ Cross-encoders process query and document together, enabling deeper semantic und
 
 | Model | Context Length | Description | Use Case |
 |-------|----------------|-------------|----------|
-| `rerank-3` | 32K tokens | Latest model, highest accuracy | Best quality, multilingual |
+| `rerank-3` | 32K tokens | Latest model, Voyage's most accurate | Best quality, multilingual |
 | `rerank-3-lite` | 32K tokens | Latest lite model, rerank-2.5 quality | Balanced performance |
 | `rerank-2.5` | 32K tokens | Previous generation | General purpose |
 | `rerank-2.5-lite` | 32K tokens | Previous generation lite | Balanced performance |
 | `rerank-2` | 16K tokens | Second generation | General purpose |
 | `rerank-2-lite` | 8K tokens | Optimized for speed | Fast reranking |
-| `rerank-1` | 8K tokens | First generation | Legacy support |
+| `rerank-1` | 8K tokens | First generation | Existing setups |
 | `rerank-lite-1` | 4K tokens | Fastest model | Low-latency needs |
 
 **Cohere Models:**
@@ -62,13 +62,14 @@ Cross-encoders process query and document together, enabling deeper semantic und
 | `mixedbread-ai/mxbai-rerank-v3.1-listwise` | - | Listwise, hosted default | Best quality |
 | `mxbai-rerank-large-v2` | 8K tokens | RL-trained, pointwise | High accuracy reranking |
 
-**Jina AI Models:**
+**Jina AI Models:** `jina-reranker-v3.5` (131K context), `jina-reranker-v3`, `jina-reranker-m0`, `jina-reranker-v2-base-multilingual` and `jina-colbert-v2`.
+
 **FastEmbed Models (Local):**
 
 | Model | Description | Use Case |
 |-------|-------------|----------|
 | `bge-reranker-base` | BAAI base model | Balanced quality/speed |
-| `bge-reranker-large` | BAAI large model | Best quality |
+| `bge-reranker-v2-m3` | BAAI v2 model | Best quality, multilingual |
 | `jina-reranker-v1-turbo-en` | Jina turbo model | Fast inference |
 | `jina-reranker-v2-base-multilingual` | Jina multilingual | Multilingual local |
 
@@ -94,9 +95,9 @@ export MXBAI_API_KEY="your_mixedbread_key"
 
 **Local Providers:**
 ```bash
-# Enable fastembed feature in Cargo.toml
+# FastEmbed: on by default, no API key needed.
+# If you turned the default features off, enable it again:
 cargo build --features fastembed
-# No API keys needed!
 
 # Local reranker (llama.cpp server, vLLM, TEI)
 # Optional: customize endpoint URL and API key
@@ -216,6 +217,8 @@ async fn rerank_all_example() -> anyhow::Result<()> {
 
 ### Custom Truncation Control
 
+Voyage cuts a query or document that is too long for the model. Turn that off if you prefer an error. This works for Voyage only; the other providers ignore the setting:
+
 ```rust
 use octolib::reranker::rerank_with_truncation;
 
@@ -241,7 +244,7 @@ async fn truncation_example() -> anyhow::Result<()> {
 
 ### Environment Variables
 
-Set your Voyage API key:
+The examples below use Voyage, so set its API key. The keys of the other providers are under [Environment Setup](#environment-setup).
 
 ```bash
 export VOYAGE_API_KEY="your-voyage-api-key"
@@ -251,9 +254,9 @@ export VOYAGE_API_KEY="your-voyage-api-key"
 
 **Voyage AI Limits:**
 - Maximum 1,000 documents per request
-- Query token limits: 1K-8K depending on model
-- Total tokens = (query_tokens × num_documents) + sum(document_tokens)
-- Total token limits: 300K-600K depending on model
+- Query length: 1K-8K tokens, depending on the model
+- Total length of one request: 300K-600K tokens, depending on the model
+- The query counts once per document: total tokens = (query_tokens × num_documents) + sum(document_tokens)
 
 ## 🎯 Response Structure
 
@@ -274,6 +277,8 @@ pub struct RerankResult {
 
 ### 1. Two-Stage Retrieval Pipeline
 
+Search broadly with embeddings, then rerank only the best candidates:
+
 ```rust
 use octolib::embedding::generate_embeddings;
 use octolib::reranker::rerank;
@@ -292,6 +297,8 @@ async fn rag_pipeline(query: &str, corpus: Vec<String>) -> anyhow::Result<Vec<St
 
 ### 2. Instruction-Following (rerank-2.5 and newer)
 
+Put an instruction in front of the query to tell the model what matters to you:
+
 ```rust
 // Add instructions to query for better relevance
 let query = "Instruction: Focus on technical accuracy. Query: What is quantum computing?";
@@ -300,7 +307,7 @@ let response = rerank(query, documents, "voyage", "rerank-3", Some(3)).await?;
 
 ### 3. Batch Processing
 
-Process large document sets in chunks:
+Voyage takes at most 1,000 documents per request. Split a larger set and sort the results of all requests together:
 
 ```rust
 async fn rerank_large_corpus(
@@ -351,6 +358,8 @@ async fn robust_reranking(query: &str, docs: Vec<String>) -> anyhow::Result<()> 
 
 ### RAG (Retrieval-Augmented Generation)
 
+Give the chat model only the documents that match the question best:
+
 ```rust
 use octolib::reranker::rerank;
 use octolib::llm::{ProviderFactory, ChatCompletionParams, Message};
@@ -391,6 +400,8 @@ async fn rag_with_reranking(
 
 ### Semantic Search Enhancement
 
+The same two stages without the answer from a chat model:
+
 ```rust
 // Combine embedding similarity with reranking
 async fn hybrid_search(
@@ -419,22 +430,22 @@ async fn hybrid_search(
 
 | Scenario | Recommended Model | Reason |
 |----------|------------------|---------|
-| Best quality | `rerank-3` | Highest accuracy |
+| Best quality | `rerank-3` | Voyage's most accurate model |
 | Balanced | `rerank-3-lite` | rerank-2.5 quality, lower cost and latency |
 | Long documents | `rerank-3` | 32K context |
 
 ### Cost Optimization
 
-1. **Use top_k**: Only rerank what you need
-2. **Pre-filter**: Use cheap methods first (embeddings, BM25)
-3. **Batch wisely**: Balance latency vs. throughput
-4. **Cache results**: Reuse reranking for identical queries
+1. **Pre-filter**: send fewer candidates. A cheap search (embeddings, BM25) can drop most documents first, and you pay for every document you send
+2. **Use top_k**: get back only as many results as you need. It shortens the response, not the bill
+3. **Batch wisely**: one large request is slower to answer, many small ones cost more round trips
+4. **Cache results**: do not rerank the same query and documents twice
 
 ## 🔗 Related Features
 
 - [Embedding Generation](05-embedding.md) - For initial retrieval
-- [Advanced Guide](04-advanced-guide.md) - Complete usage patterns
-- [Tool Calling](07-tool-calling.md) - LLM integration
+- [Advanced Guide](04-advanced-guide.md) - Providers, environment variables and endpoints
+- [Tool Calling](07-tool-calling.md) - Let a chat model call your functions
 
 ## 📚 Additional Resources
 

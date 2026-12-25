@@ -2,15 +2,22 @@
 
 ## Requirements
 
-- Rust 1.70+ (Recommended: Latest stable version)
+- Rust 1.92 or newer with the default features (see [Minimum Supported Rust Version](#minimum-supported-rust-version-msrv))
 - Cargo
-- Internet connection for dependency downloads
+- An internet connection to download dependencies, and the model files if you use local models
 
 ## Installation Methods
 
-### 1. Git Repository (Recommended)
+### 1. crates.io (Recommended)
 
 Add to your `Cargo.toml`:
+
+```toml
+[dependencies]
+octolib = "<version>"
+```
+
+The latest version is on [crates.io](https://crates.io/crates/octolib). To use code that is not released yet, take it from git:
 
 ```toml
 [dependencies]
@@ -19,16 +26,18 @@ octolib = { git = "https://github.com/muvon/octolib" }
 
 ### 2. With Optional Features
 
-Enable local embedding models:
+The local embedding models are on by default:
+- `fastembed` - Local FastEmbed models
+- `huggingface` - Local HuggingFace models
+
+They bring in ONNX Runtime and candle, which are large dependencies. If you do not need them, turn the defaults off and list what you use:
 
 ```toml
 [dependencies]
-octolib = { git = "https://github.com/muvon/octolib", features = ["fastembed", "huggingface"] }
+octolib = { version = "<version>", default-features = false, features = ["llm", "embeddings"] }
 ```
 
-Available features:
-- `fastembed` - Local FastEmbed models
-- `huggingface` - Local HuggingFace models
+The [README](../README.md#-quick-installation) lists every feature.
 
 ### 3. Specific Version from Git
 
@@ -36,7 +45,7 @@ Pin to a specific commit or branch:
 
 ```toml
 [dependencies]
-octolib = { git = "https://github.com/muvon/octolib", branch = "main" }
+octolib = { git = "https://github.com/muvon/octolib", branch = "master" }
 # Or specific commit
 octolib = { git = "https://github.com/muvon/octolib", rev = "abc123" }
 ```
@@ -53,7 +62,7 @@ octolib = { path = "/path/to/local/octolib" }
 
 ### API Keys
 
-Each provider requires its specific API key:
+Set the key of each provider you use. `OLLAMA_API_KEY` and `OCTOHUB_API_KEY` are optional if your server does not ask for one. The [Advanced Guide](04-advanced-guide.md#-environment-variables) has the full list.
 
 ```bash
 # LLM Providers
@@ -71,6 +80,7 @@ export DEEPSEEK_API_KEY="your_deepseek_api_key"
 export ZAI_API_KEY="your_zai_api_key"
 export MOONSHOT_API_KEY="your_moonshot_api_key"
 export CLOUDFLARE_API_KEY="your_cloudflare_api_key"
+export CLOUDFLARE_ACCOUNT_ID="your_cloudflare_account_id"
 export TOGETHER_API_KEY="your_together_api_key"
 export OCTOHUB_API_KEY="your_octohub_api_key"
 export GOOGLE_STUDIO_API_KEY="your_google_studio_api_key"
@@ -83,12 +93,14 @@ export GOOGLE_API_KEY="your_google_api_key"
 
 # Reranking Providers
 export COHERE_API_KEY="your_cohere_api_key"
+export MXBAI_API_KEY="your_mixedbread_api_key"
 
 # Cloud Providers
 export GOOGLE_VERTEX_CREDENTIAL_FILE="/path/to/credentials.json"
-export AWS_ACCESS_KEY_ID="your_access_key"
-export AWS_SECRET_ACCESS_KEY="your_secret_key"
+export AWS_BEARER_TOKEN_BEDROCK="your_bedrock_api_key"
 ```
+
+Amazon Bedrock needs a Bedrock API key, not a regular AWS access key. Create one in the AWS Console under IAM → Users → Security credentials.
 
 
 ### Rust Project Setup
@@ -101,15 +113,16 @@ cd my_ai_project
 
 2. Add Octolib to `Cargo.toml`
 
-3. Enable async runtime in `Cargo.toml`:
+3. Add an async runtime to `Cargo.toml`:
 ```toml
 [dependencies]
-tokio = { version = "1.45.1", features = ["full"] }
+tokio = { version = "<version>", features = ["full"] }
+anyhow = "<version>"
 ```
 
 ## Async Runtime
 
-Octolib is designed to work with async Rust. We recommend using Tokio:
+Octolib calls are async and run on Tokio, so your program needs a Tokio runtime:
 
 ```rust
 #[tokio::main]
@@ -124,16 +137,16 @@ async fn main() -> anyhow::Result<()> {
 ### Common Issues
 
 1. **Dependency Conflicts**
-   - Ensure compatible versions of `serde`, `reqwest`, and `tokio`
-   - Use `cargo update` to resolve minor version conflicts
+   - Run `cargo tree -d` to see which crates appear in two versions
+   - Run `cargo update` to resolve minor version conflicts
 
 2. **API Key Errors**
-   - Double-check environment variable names
-   - Verify API key validity with provider's dashboard
+   - Compare the variable name with the list above; the error message names the variable octolib looked for
+   - Check in the provider's dashboard that the key is still active
 
 3. **SSL/TLS Issues**
-   - Ensure up-to-date CA certificates
-   - Use `rustls-tls` feature if needed
+   - Update the CA certificates on your system
+   - Octolib always uses rustls, so there is no TLS feature to switch on
 
 ## Development Dependencies
 
@@ -141,21 +154,22 @@ For development and testing:
 
 ```toml
 [dev-dependencies]
-anyhow = "1.0.98"
-tokio = { version = "1.45.1", features = ["test-util", "macros"] }
+anyhow = "<version>"
+tokio = { version = "<version>", features = ["test-util", "macros"] }
 ```
 
 ## Minimum Supported Rust Version (MSRV)
 
-- Rust 1.70.0
-- Recommended: Latest stable Rust version
+- With the default features: Rust 1.92, because the ONNX Runtime crate (`ort`) needs it
+- Without the local models (`fastembed`, `huggingface`, `hindsight`): Rust 1.89 with the dependency versions in `Cargo.lock`
+- Recommended: the latest stable Rust version
 
 ## Security Recommendations
 
-- Never commit API keys to version control
-- Use environment variables or secure secret management
-- Rotate API keys periodically
-- Set up API key restrictions in provider dashboards
+- Do not commit API keys to version control
+- Keep them in environment variables or a secret manager
+- Replace them from time to time
+- Limit what each key can do in the provider's dashboard
 
 ## Next Steps
 

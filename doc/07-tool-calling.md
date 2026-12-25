@@ -2,23 +2,23 @@
 
 ## Overview
 
-Octolib provides comprehensive tool calling support across multiple AI providers with automatic format conversion and metadata preservation.
+With tool calling, the model asks your code to run a function and uses the result in its answer. You describe your tools once; octolib converts them for each provider and turns every provider's tool calls into the same type.
 
 ## Architecture
 
 ### Two-Type System
 
-Octolib uses two distinct types for tool calls, each serving a specific purpose:
+Octolib has one type for running a tool call and one for storing it:
 
 ```rust
-// Runtime execution type - used during tool execution
+// For running a tool
 pub struct ToolCall {
     pub id: String,
     pub name: String,
     pub arguments: serde_json::Value,
 }
 
-// Storage/serialization type - used in conversation history
+// For storing the call in the conversation history
 pub struct GenericToolCall {
     pub id: String,
     pub name: String,
@@ -29,33 +29,24 @@ pub struct GenericToolCall {
 
 **Why two types?**
 
-1. **`ToolCall` (Runtime)**:
-   - Clean, minimal structure
-   - No provider-specific baggage
-   - Fast and efficient for execution
-   - Used when actually calling tools
-
-2. **`GenericToolCall` (Storage)**:
-   - Preserves provider-specific metadata
-   - Used in conversation history
-   - Serialized to JSON in messages
-   - Supports round-trip through API calls
-
-This separation follows the **Interface Segregation Principle** - keeping runtime code clean while storage code remains flexible.
+1. **`ToolCall`** has only what your code needs to run the tool: the ID, the name and the arguments.
+2. **`GenericToolCall`** also has `meta`, the extra data some providers want back on the next request, such as Gemini's thought signatures. It is what you save as JSON in a message.
 
 ## Conversion API
 
 ### Converting to Runtime Format
 
-Use `to_tool_calls()` when you need to execute tools:
+Use `to_tool_calls()` to run the tools:
 
 ```rust
 use octolib::ProviderToolCalls;
 
-// Extract from provider response
-let provider_calls = ProviderToolCalls::extract_from_exchange(&exchange)?;
+// Read the tool calls from the response; None means the model called no tool
+let Some(provider_calls) = ProviderToolCalls::extract_from_exchange(&response.exchange)? else {
+    return Ok(());
+};
 
-// Convert to runtime format
+// Convert to the type for running tools
 let tool_calls = provider_calls.to_tool_calls()?;
 
 // Execute tools
@@ -73,15 +64,17 @@ for tool_call in tool_calls {
 
 ### Converting to Storage Format
 
-Use `to_generic_tool_calls()` when storing in conversation history:
+Use `to_generic_tool_calls()` to store the calls in the conversation history:
 
 ```rust
 use octolib::{ProviderToolCalls, Message};
 
-// Extract from provider response
-let provider_calls = ProviderToolCalls::extract_from_exchange(&exchange)?;
+// Read the tool calls from the response; None means the model called no tool
+let Some(provider_calls) = ProviderToolCalls::extract_from_exchange(&response.exchange)? else {
+    return Ok(());
+};
 
-// Convert to storage format
+// Convert to the type for storing
 let generic_calls = provider_calls.to_generic_tool_calls();
 
 // Store in message
@@ -94,14 +87,16 @@ messages.push(assistant_msg);
 
 ### Gemini Thought Signatures
 
-Gemini 3 models require thought signatures to be preserved during multi-turn function calling. Octolib handles this automatically:
+Gemini 3 models sign their tool calls and reject the next request if the signature is missing. Octolib keeps the signatures for you, as long as you store the calls with `to_generic_tool_calls()`:
 
 **OpenRouter + Gemini:**
 ```rust
 // Response from OpenRouter with Gemini
-// reasoning_details are automatically extracted and stored in meta
+// reasoning_details are read from the response and stored in meta
 
-let provider_calls = ProviderToolCalls::extract_from_exchange(&exchange)?;
+let Some(provider_calls) = ProviderToolCalls::extract_from_exchange(&response.exchange)? else {
+    return Ok(());
+};
 let generic_calls = provider_calls.to_generic_tool_calls();
 
 // generic_calls[0].meta contains:
@@ -111,8 +106,8 @@ let generic_calls = provider_calls.to_generic_tool_calls();
 //   ]
 // }
 
-// When converting back to provider format, reasoning_details
-// are automatically restored at the message level
+// When you send the history back, octolib puts reasoning_details
+// on the message again
 ```
 
 **Google Studio (Gemini API):**
@@ -123,7 +118,7 @@ let generic_calls = provider_calls.to_generic_tool_calls();
 ```
 ### Metadata Structure
 
-The `meta` field is a flexible JSON object that can store any provider-specific data:
+`meta` is a JSON object that can hold any data a provider needs back:
 
 ```rust
 pub struct GenericToolCall {
@@ -134,7 +129,7 @@ pub struct GenericToolCall {
 // {
 //   "reasoning_details": [...],  // OpenRouter Gemini
 //   "extra_content": {...},      // Google Studio (thought signatures)
-//   "custom_field": "..."        // Extensible architecture
+//   "custom_field": "..."        // Any other provider data
 // }
 ```
 
@@ -167,6 +162,7 @@ async fn tool_calling_example() -> anyhow::Result<()> {
                 "required": ["location"]
             }),
             cache_control: None,
+            freeform: None,
         },
     ];
 
@@ -180,7 +176,7 @@ async fn tool_calling_example() -> anyhow::Result<()> {
 
     let response = provider.chat_completion(params).await?;
 
-    // Extract tool calls using new API
+    // Did the model call a tool?
     if let Some(provider_calls) = ProviderToolCalls::extract_from_exchange(&response.exchange)? {
         // Convert to storage format (preserves metadata)
         let generic_calls = provider_calls.to_generic_tool_calls();
@@ -225,12 +221,12 @@ async fn tool_calling_example() -> anyhow::Result<()> {
 
 ## Async Tool Calls
 
-A slow tool can answer in more than one step: the first result says the call is still running, and its outcome follows in a later message. Meanwhile the model can call other tools, reply to the user, or wait. Anthropic's Messages API provides this through its `wait` tool. No other provider in Octolib takes it.
+A slow tool can answer in more than one step: the first result says the call is still running, and the outcome follows in a later message. In the meantime the model can call other tools, reply to the user, or wait. This works through the `wait` tool of Anthropic's Messages API. Octolib supports it for Anthropic only.
 
 ### Requirements
 
-- The request goes to Anthropic's own API. With `ANTHROPIC_API_URL` pointing anywhere else, a request that uses async tools fails before it is sent.
-- The model reports the capability. Ask the provider; it reads the answer once per process and model from Anthropic's Models API (`capabilities.async_tools.supported`):
+- The request goes to Anthropic's own API. If `ANTHROPIC_API_URL` points anywhere else, a request that uses async tools fails before it is sent.
+- The model supports it. Ask the provider, which looks it up in Anthropic's Models API (`capabilities.async_tools.supported`) once per process and model:
 
 ```rust
 if provider.supports_async_tools(&model).await {
@@ -238,11 +234,11 @@ if provider.supports_async_tools(&model).await {
 }
 ```
 
-Nothing is inferred from a model's name: a model the Models API does not clear answers `false`.
+Octolib does not guess from the model's name: if the Models API does not confirm the support, the answer is `false`.
 
 ### Offering the Wait Tool
 
-Offer the wait tool on every request of the conversation that sends `tools`, on later requests too, even after every call has ended:
+Offer the wait tool on every request of the conversation that sends `tools`. Keep offering it on later requests, even after every call has ended:
 
 ```rust
 use octolib::llm::{ChatCompletionParams, WaitTool};
@@ -252,7 +248,7 @@ let params = ChatCompletionParams::new(&messages, &model, 1024)
     .with_wait_tool(WaitTool { max_wait_seconds: Some(600) });
 ```
 
-Octolib appends the wait tool after the custom tools in `tools`. `max_wait_seconds` is an integer from 1 to 86400, or `None` for no limit. The API tells the model the value and does not enforce it: the application applies the limit and decides how long to hold a `wait` call.
+Octolib adds the wait tool after your own tools in `tools`. `max_wait_seconds` is an integer from 1 to 86400, or `None` for no limit. The API tells the model this value but does not enforce it: your application applies the limit and decides how long to hold a `wait` call.
 
 ### Answering a Slow Call
 
@@ -278,19 +274,19 @@ let outcome = Message::tool("227 passed, 1 failed: test_login", "toolu_01", "run
 | `ToolResultStatus::Completed` | The call ended without an error. |
 | `ToolResultStatus::Failed` | The call ended with an error. The result's content must be text and cannot be empty. |
 
-A result with no status is a final result, as it is everywhere else: the call ends and accepts no more results. The first result of a call may carry `Completed` or `Failed` while the request offers no wait tool. A request whose messages hold a running result, or a second result for one call (a late result), must offer the wait tool.
+A result without a status is final, as everywhere else: the call ends and accepts no more results. The first result of a call may carry `Completed` or `Failed` even if the request offers no wait tool. A request must offer the wait tool if its messages contain a running result, or a second result for one call (a late result).
 
-A late result goes in a message after Claude's next response: two results of one call need a response between them. Nothing follows a call's final result.
+Send a late result after Claude's next response: there must be a response between two results of one call. Nothing may follow the final result of a call.
 
 ### An Empty Response
 
-Claude can end its turn with an empty response while a call is still running. That is a turn of its own: the call stays open, and the application continues once a result is ready. Octolib returns such a turn as it came, with no text and no tool call, and sends no continuation prompt for it.
+Claude can end its turn with an empty response while a call is still running. The call stays open, and your application continues once a result is ready. Octolib returns such a turn as it came, without text or a tool call, and does not send a continuation prompt.
 
-Leave the empty response out of the messages of the next request, and put the call's new result in the last `user` message instead of adding a second one for that call. In any other conversation an empty turn is still continued once: Octolib sends the request again with a continuation prompt, and both calls are billed.
+Leave the empty response out of the next request, and put the new result of the call in the last `user` message instead of adding a second message for that call. In any other conversation, octolib still continues an empty turn once: it sends the request again with a continuation prompt, and you pay for both calls.
 
 ### Refused Requests
 
-Octolib refuses, before anything is sent, a request that uses async tools (the wait tool or a status) in one of these shapes, each of which Anthropic answers with a 400. The transcript is checked as it goes out: a response that the request leaves out, an empty assistant turn for example, separates nothing.
+If a request uses async tools (the wait tool or a status) in one of the ways below, octolib refuses it before anything is sent. Anthropic would answer each of them with a 400. The check looks at the messages that really go out. A response that is left out of the request, such as an empty assistant turn, does not count as a response between two results.
 
 | Request | Error |
 |---------|-------|
@@ -304,23 +300,23 @@ Octolib refuses, before anything is sent, a request that uses async tools (the w
 | A running result or a late result belongs to a call the request does not hold, or to a tool it does not define as a custom tool, the `wait` tool included. The tool is the one its call went to; the result's own name plays no part | `ProviderError::UnsupportedOperation` |
 | A `Failed` result has empty content or an image | `ProviderError::UnsupportedOperation` |
 
-When the Models API itself fails, the request fails with that error and the next request reads the capability again. The lookup follows no redirect, so the credential never reaches another host. A request that uses neither the wait tool nor a status is unchanged and reads nothing.
+If the Models API itself fails, your request fails with that error, and the next request asks again. The lookup follows no redirect, so your credential never reaches another host. A request that uses neither the wait tool nor a status is unchanged and triggers no lookup.
 
 ### Message Threads
 
-The wait tool belongs to the create request of a thread, and the later requests of that thread keep it. Offering the wait tool on a later request changes `tools`, so the conversation then starts a new thread and is sent in full.
+If you use message threads, offer the wait tool from the first request of a thread on; the later requests keep it. If you add it later, `tools` changes, so a new thread starts and the whole conversation is sent again.
 
 ### Other Providers
 
-`supports_async_tools` is `false` for every other provider. They ignore `wait_tool` and `tool_result_status`: no wait tool is sent, a status is dropped, and a result goes out as the final result it would always have been, so a `Running` result reaches the model as a final one. An endpoint that speaks Anthropic's Messages format without being Anthropic refuses such a request with `ProviderError::UnsupportedOperation` instead.
+`supports_async_tools` is `false` for every other provider. What happens to `wait_tool` and `tool_result_status` there depends on the protocol. A provider that octolib reaches over Anthropic's Messages format, such as DeepSeek, MiniMax or Moonshot by default, refuses the request with `ProviderError::UnsupportedOperation`. On any other protocol, no wait tool is sent and the status is dropped, so even a `Running` result reaches the model as a final one.
 
-A status is never sent together with `is_error`.
+Octolib never sends a status together with `is_error`.
 
 ## Provider Support
 
 ### Metadata Support Matrix
 
-| Provider | Metadata Type | Automatic Handling |
+| Provider | Extra data in `meta` | Kept by octolib |
 |----------|--------------|-------------------|
 | **OpenRouter + Gemini** | `reasoning_details` | ✅ Yes |
 | **Google Studio (Gemini)** | `extra_content` (thought signatures) | ✅ Yes |
@@ -330,15 +326,13 @@ A status is never sent together with `is_error`.
 ### Provider-Specific Notes
 
 **OpenRouter with Gemini 3:**
-- Automatically extracts `reasoning_details` from response
-- Stores in `GenericToolCall.meta`
-- Restores at message level when sending back
-- Fixes 400 errors: "Function call is missing a thought_signature"
+- Octolib reads `reasoning_details` from the response, stores it in `GenericToolCall.meta` and puts it back on the message when you send the history
+- This prevents the 400 error "Function call is missing a thought_signature"
 
 **Google Studio (Gemini API):**
-- Automatically stores each tool call's `extra_content` (thought signature) in `GenericToolCall.meta`
-- Restores it on the tool call when sending history back
-- Fixes 400 errors: "Function call is missing a thought_signature"
+- Octolib stores the `extra_content` (thought signature) of each tool call in `GenericToolCall.meta` and puts it back on the tool call when you send the history
+- This prevents the 400 error "Function call is missing a thought_signature"
+
 ## Best Practices
 
 ### 1. Use Appropriate Type for Context
@@ -364,7 +358,7 @@ assistant_msg.tool_calls = Some(serde_json::to_value(&tool_calls)?); // Loses me
 ```rust
 // ✅ GOOD: Preserve metadata in conversation history
 let generic_calls = provider_calls.to_generic_tool_calls();
-// Metadata automatically preserved
+// meta is included
 
 // ❌ BAD: Manual conversion loses metadata
 let manual_calls: Vec<GenericToolCall> = tool_calls
@@ -383,7 +377,7 @@ let manual_calls: Vec<GenericToolCall> = tool_calls
 ```rust
 // ✅ GOOD: Use octolib's conversion methods
 let generic_calls = provider_calls.to_generic_tool_calls();
-// Works for all providers, handles metadata automatically
+// Works for all providers and keeps meta
 
 // ❌ BAD: Manual provider-specific handling
 match provider_name {
@@ -391,7 +385,7 @@ match provider_name {
     "google-vertex" => { /* extract thought_signature */ }
     _ => {}
 }
-// Duplicates logic, error-prone
+// Repeats what octolib already does, and is easy to get wrong
 ```
 
 ## Troubleshooting
@@ -404,7 +398,7 @@ match provider_name {
 ```
 
 **Solution:**
-Use `to_generic_tool_calls()` to preserve metadata:
+Store the calls with `to_generic_tool_calls()`, which keeps the signature:
 
 ```rust
 // ✅ Correct
@@ -418,15 +412,17 @@ assistant_msg.tool_calls = Some(serde_json::to_value(&tool_calls)?);
 
 ### Metadata Not Preserved
 
-**Problem:** Metadata lost between turns
+**Problem:** `meta` is empty on the next turn
 
-**Solution:** Always use `GenericToolCall` for storage:
+**Solution:** Store `GenericToolCall`, not `ToolCall`:
 
 ```rust
-// Extract from exchange
-let provider_calls = ProviderToolCalls::extract_from_exchange(&exchange)?;
+// Read the tool calls from the response; None means the model called no tool
+let Some(provider_calls) = ProviderToolCalls::extract_from_exchange(&response.exchange)? else {
+    return Ok(());
+};
 
-// Convert to storage format (preserves metadata)
+// Convert to the type for storing (keeps meta)
 let generic_calls = provider_calls.to_generic_tool_calls();
 
 // Store in message

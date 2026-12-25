@@ -18,6 +18,8 @@ let tools = vec![FunctionDefinition {
         },
         "required": ["location"]
     }),
+    cache_control: None,
+    freeform: None,
 }];
 
 let params = params.with_tools(tools);
@@ -50,16 +52,18 @@ if let Some(tool_calls) = response.tool_calls {
 
 ### Tool Call Format Conversion
 
-Octolib provides two types for tool calls:
+Octolib has two types for tool calls:
 
-- **`ToolCall`**: Runtime execution type (minimal, fast)
-- **`GenericToolCall`**: Storage/serialization type (with metadata support)
+- **`ToolCall`**: what your code reads to run the tool (ID, name, arguments)
+- **`GenericToolCall`**: what you store in the conversation history; it also carries data the provider wants back
 
 ```rust
 use octolib::{ProviderToolCalls, GenericToolCall};
 
-// Extract provider-specific tool calls from response
-let provider_calls = ProviderToolCalls::extract_from_exchange(&exchange)?;
+// Read the tool calls from the response; None means the model called no tool
+let Some(provider_calls) = ProviderToolCalls::extract_from_exchange(&response.exchange)? else {
+    return Ok(());
+};
 
 // Convert to runtime format for execution
 let tool_calls = provider_calls.to_tool_calls()?;
@@ -72,13 +76,11 @@ let generic_calls = provider_calls.to_generic_tool_calls();
 // Store in messages for multi-turn conversations
 ```
 
-**Why two types?**
-- `ToolCall`: Clean runtime type without provider-specific baggage
-- `GenericToolCall`: Preserves metadata like Gemini thought signatures
+**Which one do I use?** Run tools from `ToolCall`. Store `GenericToolCall`: if you store `ToolCall` instead, data such as Gemini thought signatures is lost and the next request can fail.
 
 ### Provider-Specific Metadata
 
-Some providers return additional metadata with tool calls (e.g., Gemini 3 thought signatures). Octolib automatically preserves this in the `meta` field:
+Some providers send extra data with a tool call and expect it back on the next request, for example the thought signatures of Gemini 3. Octolib keeps it in the `meta` field:
 
 ```rust
 // GenericToolCall structure
@@ -89,15 +91,15 @@ pub struct GenericToolCall {
     pub meta: Option<serde_json::Map<String, serde_json::Value>>, // Provider metadata
 }
 
-// Metadata is automatically handled by providers
-// For OpenRouter with Gemini 3, reasoning_details are preserved
-// For google-studio (Gemini API), extra_content thought signatures are preserved
+// You do not have to read or change meta yourself.
+// OpenRouter with Gemini 3: holds reasoning_details
+// google-studio (Gemini API): holds the extra_content thought signatures
 ```
 
 **Supported metadata:**
 - **OpenRouter + Gemini**: `reasoning_details` array (thought signatures)
 - **Google Studio (Gemini)**: `extra_content` per tool call (thought signatures)
-- **Extensible architecture**: The `meta` field supports any provider-specific data
+- **Other providers**: `meta` is a JSON object, so it can hold any data a provider needs back
 
 ## Vision Support
 
@@ -120,7 +122,12 @@ let message = Message::user("Describe this image")
 
 ### Comprehensive Error Management
 
+`chat_completion` returns an `anyhow::Error`. To react to a specific failure, downcast it to octolib's own error types. OpenAI, ChatGPT, Anthropic, Amazon, Cloudflare, Google and Meta have more than one way to sign in or need extra setup, so they report a missing key as a plain message and not as `ProviderError::ApiKeyNotFound`:
+
 ```rust
+use octolib::llm::retry::RetryableStatusError;
+use octolib::ProviderError;
+
 match provider.chat_completion(params).await {
     Ok(response) => {
         println!("Response: {}", response.content);
@@ -135,20 +142,14 @@ match provider.chat_completion(params).await {
             println!("Total Cost: ${}", usage.cost.unwrap_or(0.0));
         }
     },
-    Err(e) => match e {
-        ProviderError::RateLimitExceeded { provider } => {
-            // Implement backoff strategy
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        },
-        ProviderError::ApiKeyNotFound { provider } => {
-            // Handle missing API key
-            eprintln!("API key missing for {}", provider);
-        },
-        ProviderError::ModelNotSupported { provider, model } => {
-            eprintln!("Model {} not supported by {}", model, provider);
-        },
-        _ => {
-            eprintln!("Unexpected error: {}", e);
+    Err(e) => {
+        if let Some(status) = e.downcast_ref::<RetryableStatusError>() {
+            // 429 or 5xx, still failing after all retries
+            eprintln!("Provider answered HTTP {}, try again later", status.status);
+        } else if let Some(ProviderError::ApiKeyNotFound { provider, env_var }) = e.downcast_ref() {
+            eprintln!("API key missing for {}: set {}", provider, env_var);
+        } else {
+            eprintln!("Request failed: {}", e);
         }
     }
 }
@@ -158,10 +159,12 @@ match provider.chat_completion(params).await {
 
 ### Configurable Retry Strategy
 
+Octolib retries HTTP 429 and 5xx responses and connection failures. Each wait is twice as long as the one before. If a 429 or 503 response carries `Retry-After` in seconds, octolib waits at least that long. A single wait never exceeds 5 minutes.
+
 ```rust
 let params = ChatCompletionParams::new(&messages, &model, 1000)
-    .with_max_retries(5)  // Maximum retry attempts
-    .with_retry_timeout(Duration::from_secs(2)); // Base timeout for exponential backoff
+    .with_max_retries(5)  // Retries after the first attempt
+    .with_retry_timeout(Duration::from_secs(2)); // First wait; doubles with every retry
 
 // Optional cancellation
 let (tx, rx) = tokio::sync::watch::channel(false);
@@ -175,9 +178,11 @@ tx.send(true)?;
 
 ### Cache Configuration
 
+Mark a tool definition as cacheable, so Anthropic can reuse it instead of billing it in full on every request. Anthropic accepts a lifetime of 5 minutes or 1 hour:
+
 ```rust
 let cache_config = CacheConfig::new(
-    CacheTTL::Minutes(30),  // 30-minute cache
+    CacheTTL::short(),      // 5 minutes; CacheTTL::long() is 1 hour
     CacheType::Ephemeral    // Temporary cache
 );
 
@@ -187,6 +192,7 @@ let function_def = FunctionDefinition {
     description: "A function with caching".to_string(),
     parameters: serde_json::json!({}),
     cache_control: Some(cache_config.to_json()),
+    freeform: None,
 };
 ```
 
@@ -210,22 +216,22 @@ if provider.supports_caching(&model) {
 
 ## Performance Considerations
 
-- Use `clone()` sparingly
-- Leverage async/await for non-blocking operations
-- Configure appropriate timeouts
-- Monitor token usage and costs
+- Run independent requests at the same time with `tokio::join!` or `futures::future::join_all`
+- Set `with_request_timeout` so that one slow request cannot hold up your application
+- Watch `usage` in the responses to see where tokens and money go
 
 ## Security Best Practices
 
-- Use environment variables for API keys
-- Implement proper error handling
-- Validate and sanitize inputs
-- Use the latest library version
+- Keep API keys in environment variables
+- Handle the `Err` case of every call
+- Check tool arguments before you act on them: they come from the model
+- Keep octolib up to date
 
 ## Debugging and Logging
 
+Each response carries the request that was sent and the raw answer:
+
 ```rust
-// Capture full provider exchange for debugging
 let response = provider.chat_completion(params).await?;
 println!("Request: {}", response.exchange.request);
 println!("Response: {}", response.exchange.response);
@@ -233,4 +239,4 @@ println!("Response: {}", response.exchange.response);
 
 ## Contribution
 
-Discover an advanced use case? [Contribute to our documentation!](https://github.com/Muvon/octomind/issues)
+Missing something here? [Open an issue](https://github.com/Muvon/octolib/issues).

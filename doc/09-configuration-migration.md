@@ -1,13 +1,13 @@
 # Versioned Configuration Migration
 
-Octolib provides reusable building blocks for upgrading application-owned TOML configuration files without discarding user values, comments, unknown fields, or formatting.
+When a new release of your application changes its TOML configuration, users still have the old file. With these helpers your application can upgrade that file on its own and keep the user's values, comments, unknown fields and formatting.
 
 The API is split into two modules:
 
 - `octolib::utils::config_migration` parses versions, runs an ordered migration chain, and provides helpers for copying fields from an embedded template.
-- `octolib::utils::config_file` serializes concurrent upgrades, creates a versioned backup, and replaces the configuration atomically.
+- `octolib::utils::config_file` lets one process upgrade at a time, writes a backup named after the old version, and replaces the configuration atomically: after a crash the file is either the old one or the new one, never half of each.
 
-Your application still owns its configuration schema, embedded default template, migration steps, and final typed validation.
+Your application still defines its configuration fields, the embedded default template, the migration steps, and the final check that the result is valid.
 
 ## Define the version contract
 
@@ -28,13 +28,13 @@ enabled = true
 const DEFAULT_CONFIG: &str = include_str!("../config-templates/default.toml");
 ```
 
-Embedding is important: a released binary must migrate against the template it was built with, not a checkout-relative file that may belong to another release.
+Embed the template with `include_str!`. A released binary must use the template it was built with, not a file from a source checkout that may belong to another release.
 
-If early releases had no `version` field, decide which released schema they represent and configure that explicitly with `with_missing_version`. Do not treat an absent version as the newest schema.
+If your early releases had no `version` field, find out which schema version they match and set it with `with_missing_version`. Do not treat a missing version as the newest schema: those files would then never be upgraded.
 
 ## Define sequential migration steps
 
-Each step changes one schema version only. The migration driver runs every required step in order and updates the root `version` field after each successful step.
+Each step goes up by one schema version. `MigrationPlan` runs the steps the file needs in order and updates the root `version` field after each successful step.
 
 ```rust
 use anyhow::Result;
@@ -67,29 +67,29 @@ fn migration_plan() -> MigrationPlan {
 }
 ```
 
-When a later release introduces version 3, append a `2 -> 3` step. Do not fold the new behavior into `1 -> 2`: users may already be on version 2, and the chain must work from every supported starting version.
+When a later release introduces version 3, add a `2 -> 3` step. Do not put the new change into `1 -> 2`: users who are already on version 2 would never get it. The chain must work from every version you still support.
 
 Useful helpers are:
 
 - `copy_missing_item`: copy one template field only when the user does not have it.
-- `merge_missing`: recursively fill missing fields beneath a key while preserving user values.
+- `merge_missing`: fill in the missing fields under a key, at every level, and keep the user's values.
 - `ensure_table`: copy a missing table from the template, then return it for more targeted edits.
-- `required_table` and `required_table_mut`: access a required table with a contextual error.
-- `copy_item`: deliberately replace or insert an item from the template. Prefer the non-overwriting helpers for ordinary additions.
+- `required_table` and `required_table_mut`: get a table that must exist, or an error that says which one is missing.
+- `copy_item`: insert an item from the template, or replace the user's item with it. For ordinary additions use the helpers above, which do not overwrite anything.
 
-Migration callbacks must not set `version`; `MigrationPlan` owns that field. Keep each callback narrow, deterministic, and safe when user-defined or unknown fields are present.
+Your migration functions must not set `version`; `MigrationPlan` does that. Keep each function small, make it give the same result every time, and expect fields in the file that you do not know.
 
 ## Load, validate, and persist safely
 
-The safe order for an existing outdated file is:
+Upgrade an outdated file in this order:
 
 1. Read its exact bytes.
 2. Build the migrated TOML in memory.
 3. Deserialize and validate the migrated result with the application's normal parser.
-4. Write the original bytes to `config.toml.v<N>.bak`.
+4. Write the original bytes to `config.toml.v<N>.<digest>.bak`.
 5. Atomically replace `config.toml`, preserving its permissions.
 
-The following example also avoids creating a lock file for configurations that are already current. It re-reads and re-runs the plan after acquiring the lock because another process may have completed the migration meanwhile.
+The following example creates no lock file for a configuration that is already current. After it gets the lock, it reads the file and runs the plan again, because another process may have finished the migration in the meantime.
 
 ```rust
 use anyhow::{Context, Result};
@@ -170,28 +170,28 @@ fn load_config(path: &Path) -> Result<AppConfig> {
 }
 ```
 
-This example uses `toml` and `serde` in the application for typed validation. Octolib deliberately does not choose the application's configuration type or validation rules.
+The example uses `toml` and `serde` in the application to check the result. Which types and rules you check against is up to your application; octolib does not prescribe any.
 
 ## File behavior
 
-For `config.toml`, the persistence helpers use these sibling files:
+For `config.toml`, the helpers create these files next to it:
 
-- `.config.toml.lock`: the advisory lock. It is intentionally retained because deleting it can let processes lock different inodes.
-- `config.toml.v1.bak`: the exact pre-migration content for a migration starting at version 1.
-- `.config.toml.<uuid>.tmp`: a same-directory temporary file used during atomic replacement and removed after success or a handled failure.
+- `.config.toml.lock`: the lock file. It stays there on purpose: if it were deleted, two processes could each lock a different file and both upgrade at once.
+- `config.toml.v1.<digest>.bak`: the exact content before a migration that started at version 1. `<digest>` is a short hash of that content.
+- `.config.toml.<uuid>.tmp`: a temporary file used for the atomic replacement. It is gone after the replacement, or after an error that octolib handles.
 
-An existing backup with identical bytes is accepted, which makes retrying safe. An existing same-version backup with different bytes aborts the write rather than destroying the earlier backup.
+Running a migration again is safe. If a backup with the same content exists, octolib keeps it. If the user changed the file between two runs, the hash differs, so the new backup gets its own name and the earlier one stays.
 
-`atomic_write` syncs the temporary file before rename and, on Unix, syncs the parent directory afterward. `apply_migration` also carries the original file permissions to the replacement.
+`atomic_write` syncs the temporary file to disk before the rename and, on Unix, syncs the parent directory afterward. `apply_migration` also gives the new file the permissions of the original.
 
 ## Failure and compatibility rules
 
-- A configuration newer than the embedded template is rejected. This prevents an older binary from silently downgrading a newer file.
-- A missing migration step, a non-advancing step, or a step that overshoots the template version is rejected.
-- Invalid source TOML and invalid migrated application configuration fail before replacement.
+- A configuration newer than the embedded template is rejected. So an older binary cannot silently downgrade a newer file.
+- `migrate` returns an error if a step is missing, does not raise the version, or goes past the template's version.
+- If the user's TOML is invalid, or the migrated configuration does not pass your check, the original file is not touched.
 - `Ok(None)` from `MigrationPlan::migrate` means the file is already current; leave it byte-for-byte unchanged.
-- Missing configurations should be created from the embedded template exactly. Migration helpers are for existing user files, not for synthesizing a new default.
-- Do not deserialize and reserialize merely to migrate. That loses the comments and formatting these utilities are designed to preserve.
-- Do not merge every new default into every existing config automatically. Add only fields required by the schema transition, so changed defaults do not overwrite or unexpectedly expand user configuration.
+- If there is no configuration yet, write the embedded template as it is. The migration helpers are for files a user already has.
+- Do not migrate by reading the file into your types and writing it out again. That loses the comments and formatting these helpers keep.
+- Do not copy every new default into every existing file. Add only the fields the new schema needs, so that users do not find settings in their file that they never asked for.
 
 For API-level details, see the rustdoc for `utils::config_migration` and `utils::config_file`.

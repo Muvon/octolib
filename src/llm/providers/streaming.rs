@@ -124,15 +124,15 @@ pub(super) async fn send_and_read_events(
 	};
 	let status = response.status();
 	let headers = response.headers().clone();
-	let is_sse = headers
-		.get(reqwest::header::CONTENT_TYPE)
-		.and_then(|value| value.to_str().ok())
-		.is_some_and(|value| {
-			value
-				.split(';')
-				.next()
-				.is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"))
-		});
+	let is_sse = match headers.get(reqwest::header::CONTENT_TYPE) {
+		Some(value) => value
+			.to_str()
+			.ok()
+			.and_then(|value| value.split(';').next())
+			.is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream")),
+		// OpenAI's ChatGPT plan route sends the stream it was asked for without a type.
+		None => matches!(format, Format::Responses),
+	};
 	let body = if status.is_success() && is_sse {
 		let mut decoder = Decoder::default();
 		loop {

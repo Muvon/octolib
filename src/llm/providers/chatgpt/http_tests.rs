@@ -139,3 +139,34 @@ async fn sse_accepts_multiline_data_and_requires_a_completed_event() {
 		}
 	}
 }
+
+/// What octolib makes of a 200 answer with these headers and this body.
+async fn read_answer(headers: &'static str, body: &'static str) -> Result<Value> {
+	use tokio::io::{AsyncReadExt, AsyncWriteExt};
+	let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+	let url = format!("http://{}", listener.local_addr()?);
+	let server = tokio::spawn(async move {
+		let (mut stream, _) = listener.accept().await.unwrap();
+		let mut request = [0; 4096];
+		assert!(stream.read(&mut request).await.unwrap() > 0);
+		let length = body.len();
+		let answer = format!("HTTP/1.1 200 OK\r\n{headers}Content-Length: {length}\r\nConnection: close\r\n\r\n{body}");
+		stream.write_all(answer.as_bytes()).await.unwrap();
+	});
+	let timeout = Some(std::time::Duration::from_secs(5));
+	let captured = read_response(shared::http_client().get(url), timeout, None, None).await;
+	server.await?;
+	Ok(serde_json::from_str(&captured?.body)?)
+}
+
+#[tokio::test]
+async fn a_stream_without_a_content_type_is_read_as_a_stream() {
+	const STREAM: &str = "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"output\":[]}}\n\n";
+	for headers in ["", "Content-Type: text/event-stream; charset=utf-8\r\n"] {
+		assert_eq!(read_answer(headers, STREAM).await.unwrap()["id"], "resp_1", "{headers}");
+	}
+	let json = read_answer("Content-Type: application/json\r\n", "{\"id\":\"resp_2\"}").await;
+	assert_eq!(json.unwrap()["id"], "resp_2");
+	assert!(read_answer("", "").await.is_err());
+	assert!(read_answer("Content-Type: text/html\r\n", "<html>").await.is_err());
+}

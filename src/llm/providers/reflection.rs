@@ -60,6 +60,26 @@ fn find_model(model: &str) -> Option<&'static (&'static str, usize)> {
 	MODELS.iter().find(|(id, _)| id.eq_ignore_ascii_case(model))
 }
 
+/// Reflection answers 400 to a schema with a `minimum` and no `maximum`, "except a
+/// minimum of 0, or 1 on an integer" (live, 2026-12-26). A nullable integer is not
+/// an integer to it.
+fn unsupported_bounds(schema: &serde_json::Map<String, serde_json::Value>) -> Vec<&'static str> {
+	let Some(minimum) = schema.get("minimum").filter(|_| !schema.contains_key("maximum")) else {
+		return Vec::new();
+	};
+	let is_integer = schema.get("type").is_some_and(|kind| kind == "integer");
+	let supported = match minimum.as_f64() {
+		Some(0.0) => true,
+		Some(1.0) => is_integer,
+		_ => false,
+	};
+	if supported {
+		Vec::new()
+	} else {
+		vec!["minimum"]
+	}
+}
+
 /// Reflection AI provider
 #[derive(Debug, Clone, Default)]
 pub struct ReflectionProvider {
@@ -147,6 +167,13 @@ impl AiProvider for ReflectionProvider {
 			params.model = canonical.to_string();
 		}
 		let model = params.model.clone();
+		if let Some(schema) = params
+			.response_format
+			.as_mut()
+			.and_then(|format| format.schema.as_mut())
+		{
+			crate::llm::utils::move_bounds_to_description(schema, unsupported_bounds);
+		}
 
 		let mut response = openai_compat_chat_completion(
 			OpenAiCompatConfig {

@@ -77,3 +77,33 @@ async fn request_omits_sampling_fields() {
 		assert!(body.get(field).is_none(), "{field} must not be sent");
 	}
 }
+
+#[test]
+fn a_minimum_reflection_refuses_moves_into_the_description() {
+	let sent = |mut field: serde_json::Value| {
+		crate::llm::utils::move_bounds_to_description(&mut field, unsupported_bounds);
+		field
+	};
+	for accepted in [
+		serde_json::json!({"type": "integer", "minimum": 0}),
+		serde_json::json!({"type": "integer", "minimum": 1}),
+		serde_json::json!({"type": "number", "minimum": 0}),
+		serde_json::json!({"type": ["integer", "null"], "minimum": 0}),
+		serde_json::json!({"type": "integer", "minimum": 2, "maximum": 5}),
+		serde_json::json!({"type": "integer", "maximum": 5}),
+	] {
+		assert_eq!(sent(accepted.clone()), accepted);
+	}
+	for (kind, minimum) in [
+		(serde_json::json!(["integer", "null"]), serde_json::json!(1)),
+		(serde_json::json!("integer"), serde_json::json!(2)),
+		(serde_json::json!("integer"), serde_json::json!(-1)),
+		(serde_json::json!("number"), serde_json::json!(1)),
+	] {
+		let nested = serde_json::json!({"type": "object", "properties": {"n": {"type": kind, "minimum": minimum}}});
+		assert_eq!(
+			sent(nested)["properties"]["n"],
+			serde_json::json!({"type": kind, "description": format!("{{minimum: {minimum}}}")})
+		);
+	}
+}

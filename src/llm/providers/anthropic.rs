@@ -193,55 +193,24 @@ const UNSUPPORTED_SCHEMA_KEYWORDS: &[&str] = &[
 /// step, so a bound the decoder could not hold still fails closed.
 fn output_format_schema(schema: &serde_json::Value) -> serde_json::Value {
 	let mut schema = crate::llm::utils::normalize_strict_schema(schema, crate::llm::types::ResponseMode::Strict);
-	strip_unsupported_bounds(&mut schema);
+	crate::llm::utils::move_bounds_to_description(&mut schema, unsupported_bounds);
 	schema
 }
 
-fn strip_unsupported_bounds(schema: &mut serde_json::Value) {
-	let Some(obj) = schema.as_object_mut() else {
-		return;
-	};
-
-	let mut moved = Vec::new();
-	for keyword in UNSUPPORTED_SCHEMA_KEYWORDS {
-		if let Some(value) = obj.remove(*keyword) {
-			moved.push(format!("{keyword}: {value}"));
-		}
+fn unsupported_bounds(schema: &serde_json::Map<String, serde_json::Value>) -> Vec<&'static str> {
+	let mut bounds: Vec<_> = UNSUPPORTED_SCHEMA_KEYWORDS
+		.iter()
+		.copied()
+		.filter(|keyword| schema.contains_key(*keyword))
+		.collect();
+	if schema
+		.get("minItems")
+		.and_then(|min| min.as_u64())
+		.is_some_and(|min| min > 1)
+	{
+		bounds.push("minItems");
 	}
-	if let Some(min) = obj.get("minItems").and_then(|v| v.as_u64()).filter(|min| *min > 1) {
-		obj.remove("minItems");
-		moved.push(format!("minItems: {min}"));
-	}
-	if !moved.is_empty() {
-		let bounds = format!("{{{}}}", moved.join(", "));
-		let description = match obj.get("description").and_then(|d| d.as_str()) {
-			Some(text) => format!("{text}\n\n{bounds}"),
-			None => bounds,
-		};
-		obj.insert("description".to_string(), serde_json::Value::String(description));
-	}
-
-	// Recurse only into subschemas, never into a `properties` map itself: a
-	// property may be named like a keyword.
-	for key in ["properties", "$defs", "definitions"] {
-		if let Some(children) = obj.get_mut(key).and_then(|c| c.as_object_mut()) {
-			for child in children.values_mut() {
-				strip_unsupported_bounds(child);
-			}
-		}
-	}
-	for key in ["items", "additionalProperties"] {
-		if let Some(child) = obj.get_mut(key) {
-			strip_unsupported_bounds(child);
-		}
-	}
-	for key in ["anyOf", "allOf", "oneOf"] {
-		if let Some(variants) = obj.get_mut(key).and_then(|v| v.as_array_mut()) {
-			for variant in variants {
-				strip_unsupported_bounds(variant);
-			}
-		}
-	}
+	bounds
 }
 
 /// Output ceiling per model family, used when the caller leaves `max_tokens`

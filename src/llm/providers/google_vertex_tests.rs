@@ -569,3 +569,21 @@ async fn a_per_call_key_is_refused_and_a_missing_credentials_file_fails_before_a
 	let error = provider.chat_completion(params).await.unwrap_err();
 	assert!(error.to_string().contains("credentials file not found"), "{error}");
 }
+
+#[test]
+fn a_refused_service_account_key_is_an_authorization_failure() {
+	use reqwest::StatusCode;
+	let read = |status, body| read_token_response(status, body).map_err(|error| error.to_string());
+	assert_eq!(
+		read(StatusCode::OK, r#"{"access_token":"token"}"#),
+		Ok("token".to_string())
+	);
+	let refused = r#"{"error":"invalid_grant","error_description":"Invalid JWT Signature."}"#;
+	assert!(read(StatusCode::BAD_REQUEST, refused)
+		.unwrap_err()
+		.starts_with("Google OAuth2 API error 401: "));
+	assert!(read(StatusCode::SERVICE_UNAVAILABLE, "")
+		.unwrap_err()
+		.starts_with("Google OAuth2 API error 503: "));
+	assert!(read(StatusCode::OK, "{}").is_err());
+}

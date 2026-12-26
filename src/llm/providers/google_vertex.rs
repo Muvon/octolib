@@ -487,18 +487,34 @@ async fn generate_access_token(creds: GoogleServiceAccount) -> Result<String> {
 		"grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion={}",
 		jwt
 	);
-	let resp: TokenResponse = super::shared::http_client()
+	let response = super::shared::http_client()
 		.post("https://oauth2.googleapis.com/token")
 		.header("Content-Type", "application/x-www-form-urlencoded")
 		.body(body)
 		.send()
 		.await
-		.context("Failed to send token request to Google OAuth2 endpoint")?
-		.json()
+		.context("Failed to send token request to Google OAuth2 endpoint")?;
+	let status = response.status();
+	let body = response
+		.text()
 		.await
-		.context("Failed to parse token response from Google OAuth2 endpoint")?;
+		.context("Failed to read token response from Google OAuth2 endpoint")?;
+	read_token_response(status, &body)
+}
 
-	Ok(resp.access_token)
+fn read_token_response(status: reqwest::StatusCode, body: &str) -> Result<String> {
+	if !status.is_success() {
+		// Google answers 400 to a key that was deleted or whose account is disabled.
+		let status = if body.contains("invalid_grant") {
+			reqwest::StatusCode::UNAUTHORIZED
+		} else {
+			status
+		};
+		anyhow::bail!("Google OAuth2 API error {}: {}", status.as_u16(), body);
+	}
+	let token: TokenResponse =
+		serde_json::from_str(body).context("Failed to parse token response from Google OAuth2 endpoint")?;
+	Ok(token.access_token)
 }
 
 /// The project a setting names, or the service account's own

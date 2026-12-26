@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.63.0] - 2026-12-26
+
+Credentials now expose account names and support account-scoped providers; MiniMax separates API and token-plan methods, and Vertex OAuth failures report accurate statuses.
+
+### ✨ New Features & Enhancements
+
+- **account**: separate MiniMax API and token-plan methods `b78f17c0`
+- **llm**: expose account names from credentials `b2f366fd`
+- **llm**: support account-scoped provider credentials `589c45bd`
+
+### 🔧 Improvements & Optimizations
+
+- **providers**: remove default-construction lint suppressions `186ca87c`
+- **release**: remove dependency caching from release workflow `d785a4c9`
+
+### 🐛 Bug Fixes & Stability
+
+- **google-vertex**: report OAuth token failures with accurate status `c575243f`
+
+### 📚 Documentation & Examples
+
+- **docs**: refresh provider and usage documentation `1726c1a4`
+
 ## [0.62.3] - 2026-12-24
 
 Embedding requests enforce provider limits; blank AWS Bedrock regions are ignored in default API URLs, and blank credential variables are treated as unset.

@@ -240,7 +240,7 @@ const fn api_key(secret_setting: &'static str) -> AccessMethod {
 	}
 }
 
-/// A subscription whose key works on the plan's own endpoint only.
+/// A subscription with keys of its own. `preset` names its endpoint when that is not the API's.
 const fn plan(
 	id: &'static str,
 	label: &'static str,
@@ -343,6 +343,7 @@ static ACCOUNT_PROVIDERS: &[AccountProvider] = &[
 		id: "cloudflare",
 		label: "Cloudflare Workers AI",
 		methods: &[AccessMethod {
+			id: "api-token",
 			label: "API token",
 			fields: &[AccessField {
 				id: "account_id",
@@ -426,10 +427,10 @@ static ACCOUNT_PROVIDERS: &[AccountProvider] = &[
 	AccountProvider {
 		id: "minimax",
 		label: "MiniMax",
-		methods: &[AccessMethod {
-			label: "API or Token Plan key",
-			..api_key(minimax::MINIMAX_API_KEY_ENV)
-		}],
+		methods: &[
+			api_key(minimax::MINIMAX_API_KEY_ENV),
+			plan("token-plan", "Token Plan", minimax::MINIMAX_API_KEY_ENV, &[]),
+		],
 	},
 	AccountProvider {
 		id: "xiaomi",

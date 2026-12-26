@@ -704,7 +704,7 @@ Also:
 
 ## 🔒 Privacy & Security
 
-- **Keys come from the environment** — octolib reads them when you make a call. `ChatCompletionParams::with_api_key` passes a different key for one request, and octolib removes that key from error messages. The `chatgpt`, `cli`, `cloudflare` and `google-vertex` providers refuse a per-request key. Sign in with ChatGPT keeps its tokens in `octolib/chatgpt/auth.json` in the user's config directory
+- **Keys come from the environment** — octolib reads them when you make a call. `ChatCompletionParams::with_api_key` passes a different key for one request, and octolib removes that key from error messages. The `chatgpt`, `cli`, `cloudflare` and `google-vertex` providers refuse a per-request key. To run a provider on an account that one of your users brought (an API key, a coding or token plan, a ChatGPT sign-in), build it with `ProviderFactory::create_account_provider`: it reads nothing from the environment. `llm::account` lists the providers and their access methods. Sign in with ChatGPT keeps its tokens in `octolib/chatgpt/auth.json` in the user's config directory
 - **No panics in library code** — every fallible path returns `Result`; no `unwrap()`, `expect()`, or `panic!()` outside tests
 - **No hidden output** — the library never prints; diagnostics go through `tracing` when you enable it
 - **Can stay on your machine** — `local:` calls `http://localhost:11434` by default. `ollama:` and `octohub:` call `ollama.com` and `hub.octomind.run` until you set `OLLAMA_API_URL` or `OCTOHUB_API_URL` to your own server

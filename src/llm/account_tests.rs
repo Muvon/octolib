@@ -169,7 +169,7 @@ fn fields_that_build_an_address_take_their_own_form_only() {
 	}
 	assert_eq!(region(&"a".repeat(MAX_REGION_LENGTH)), Ok(()));
 
-	let account = |value: &str| credential("cloudflare", API_KEY_METHOD, "key", &[("account_id", value)]).validate();
+	let account = |value: &str| credential("cloudflare", "api-token", "key", &[("account_id", value)]).validate();
 	assert_eq!(account("023e105f4ecef8ad9ca31a8372d0c353"), Ok(()));
 	for value in [
 		"",
@@ -182,7 +182,7 @@ fn fields_that_build_an_address_take_their_own_form_only() {
 		);
 	}
 	assert_eq!(
-		credential("cloudflare", API_KEY_METHOD, "key", &[]).validate(),
+		credential("cloudflare", "api-token", "key", &[]).validate(),
 		Err(AccountCredentialError::InvalidField("account_id".into()))
 	);
 }

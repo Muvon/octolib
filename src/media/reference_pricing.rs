@@ -716,9 +716,10 @@ fn gpt_image_2_6_edit(body: &Body) -> CostEstimate {
 /// A GPT Image price by size and quality, plus the prompt at "Text tokens (per
 /// 1M): $5.00 input", one token per character as an upper bound. `quality`
 /// defaults to `high`; `auto` lets the model choose, so it is priced as the
-/// dearest one. The tables' prices do not grow with area (a square costs more than
-/// 1024x1536), so a size they do not list, `image_size: auto` included, is priced
-/// at the dearest listed size.
+/// dearest one. A size the tables do not list is priced as the smallest listed
+/// square that covers its area: at every listed area the square costs the most
+/// (1024x1024 more than 1024x1536). Past the largest square, or when the model
+/// picks the size (`image_size: auto`), it is priced as the dearest listed size.
 fn gpt_image<const N: usize>(
 	body: &Body,
 	qualities: &[&str; N],
@@ -729,7 +730,15 @@ fn gpt_image<const N: usize>(
 	let requested = body.text("quality", "high");
 	let quality = qualities.iter().position(|name| *name == requested).unwrap_or(N - 1);
 	let size = body.fal_image_size(default_size, FAL_MAX_IMAGE_SIZE);
-	let price = per_image_usd.iter().find(|(listed, _)| *listed == size).map_or_else(
+	let area = |(width, height): (u64, u64)| width.saturating_mul(height);
+	let listed = per_image_usd.iter().find(|(listed, _)| *listed == size);
+	let covering_square = || {
+		per_image_usd
+			.iter()
+			.filter(|(listed, _)| listed.0 == listed.1 && area(*listed) >= area(size))
+			.min_by_key(|(listed, _)| area(*listed))
+	};
+	let price = listed.or_else(covering_square).map_or_else(
 		|| {
 			per_image_usd
 				.iter()

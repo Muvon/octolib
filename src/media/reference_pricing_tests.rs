@@ -503,10 +503,10 @@ fn tiered_images_add_their_published_surcharges() {
 		.usd_per_unit,
 		0.006,
 	);
-	// A size the table does not list costs as much as the dearest listed one.
+	// 576x1024 is not in the table: the square that covers it is 1024x1024.
 	assert_usd(
 		price("fal", "fal-ai/gpt-image-2", json!({"image_size": "portrait_16_9"})).usd_per_unit,
-		0.401,
+		0.211,
 	);
 	assert_usd(
 		price(
@@ -634,6 +634,23 @@ fn a_null_duration_is_priced_at_the_longest_clip() {
 		assert_eq!(price("fal", model, json!({"duration": null})).quantity, Some(45.0));
 		assert_eq!(price("fal", model, json!({"duration": 3})).quantity, Some(3.0));
 	}
+}
+
+/// A size GPT Image's table does not list costs no more than the listed square
+/// that covers it; past the largest square, the dearest listed size.
+#[test]
+fn an_unlisted_gpt_image_size_is_priced_as_the_square_that_covers_it() {
+	const MODEL: &str = "openai/gpt-image-2.6/flare/text-to-image";
+	let usd = |width: u64, height: u64| {
+		price("fal", MODEL, json!({"image_size": {"width": width, "height": height}})).usd_per_unit
+	};
+	assert_usd(usd(768, 1360), 0.05268);
+	assert_usd(usd(1024, 1024), 0.05268);
+	assert_usd(usd(1040, 1024), 0.07533);
+	assert_usd(usd(2880, 2880), 0.17790);
+	assert_usd(usd(2896, 2880), 0.17790);
+	let landscape = json!({"image_size": {"width": 1360, "height": 768}});
+	assert_usd(price("fal", "openai/gpt-image-2", landscape).usd_per_unit, 0.211);
 }
 
 /// Seedance 2.6 has its own token rates on the meter 2.0 uses.

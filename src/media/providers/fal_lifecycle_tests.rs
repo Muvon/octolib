@@ -667,7 +667,11 @@ async fn dimensions_are_sent_as_image_size_and_an_aspect_ratio_as_its_string() {
 			(200, r#"{"request_id":"req-2"}"#.to_string()),
 		],
 		listing(IMAGE_MODEL, "text-to-image"),
-		None,
+		Some(openapi_document(
+			IMAGE_MODEL,
+			json!({"aspect_ratio": {"type": "string"}}),
+			json!({}),
+		)),
 		None,
 	);
 	let provider = FalMediaProvider::new();
@@ -689,6 +693,76 @@ async fn dimensions_are_sent_as_image_size_and_an_aspect_ratio_as_its_string() {
 	);
 	assert_eq!(request_body(&queue, 1)["aspect_ratio"], json!("16:9"));
 	assert!(request_body(&queue, 1).get("image_size").is_none());
+}
+
+/// fal ignores a field an endpoint does not have, so a ratio sent to one that
+/// sizes its output in pixels has to arrive as pixels.
+#[tokio::test]
+#[serial_test::serial]
+async fn an_aspect_ratio_becomes_pixels_where_the_endpoint_takes_only_image_size() {
+	const MODEL: &str = "fal-test/pixels-only";
+	for (ratio, pixels) in [
+		((1, 1), (1024, 1024)),
+		((9, 16), (768, 1360)),
+		((16, 9), (1360, 768)),
+		((3, 2), (1248, 832)),
+	] {
+		let (queue, _scope) = start(
+			vec![(200, r#"{"request_id":"req-1"}"#.to_string())],
+			listing(MODEL, "text-to-image"),
+			Some(openapi_document(
+				MODEL,
+				json!({"image_size": {"type": "string"}}),
+				json!({}),
+			)),
+			None,
+		);
+		let mut request = ImageGenerationRequest::new("a poster").with_model(MODEL);
+		request.geometry = Some(OutputGeometry::AspectRatio {
+			width: ratio.0,
+			height: ratio.1,
+		});
+		FalMediaProvider::new().submit_image(request).await.expect("queued");
+
+		let body = request_body(&queue, 0);
+		assert_eq!(body["image_size"], json!({"width": pixels.0, "height": pixels.1}));
+		assert!(body.get("aspect_ratio").is_none());
+	}
+}
+
+/// An endpoint with no field for the shape: refused before anything is billed, or
+/// dropped with a warning when the caller asked for that.
+#[tokio::test]
+#[serial_test::serial]
+async fn an_aspect_ratio_with_no_field_to_go_in_follows_the_unsupported_policy() {
+	const MODEL: &str = "fal-test/no-shape";
+	let (queue, _scope) = start(
+		vec![(200, r#"{"request_id":"req-1"}"#.to_string())],
+		listing(MODEL, "text-to-image"),
+		Some(openapi_document(
+			MODEL,
+			json!({"prompt": {"type": "string"}}),
+			json!({}),
+		)),
+		None,
+	);
+	let provider = FalMediaProvider::new();
+	let mut request = ImageGenerationRequest::new("a castle").with_model(MODEL);
+	request.geometry = Some(OutputGeometry::AspectRatio { width: 16, height: 9 });
+
+	let error = provider.submit_image(request.clone()).await.expect_err("no field");
+	assert!(matches!(error, MediaError::UnsupportedParameter { ref parameter, .. } if parameter == "aspect_ratio"));
+	assert!(queue.requests().is_empty(), "nothing was submitted");
+
+	request.request_options.unsupported_parameter_policy = UnsupportedParameterPolicy::WarnAndDrop;
+	let operation = provider.submit_image(request).await.expect("queued");
+	assert!(operation
+		.handle
+		.expect("a queued job has a handle")
+		.warnings
+		.iter()
+		.any(|warning| warning.parameter.as_deref() == Some("aspect_ratio")));
+	assert!(request_body(&queue, 0).get("aspect_ratio").is_none());
 }
 
 #[tokio::test]

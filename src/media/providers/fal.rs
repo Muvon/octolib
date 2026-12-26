@@ -391,7 +391,7 @@ impl ImageGenerationProvider for FalMediaProvider {
 	async fn submit_image(&self, request: ImageGenerationRequest) -> MediaResult<Operation<ImageGenerationResult>> {
 		validate_nonempty(&request.model, &request.prompt)?;
 		let mut options = parse_options(&request.provider_options)?;
-		let warnings = request_warnings(&request.request_options);
+		let mut warnings = request_warnings(&request.request_options);
 		insert_semantic(&mut options, "prompt", "prompt", json!(request.prompt))?;
 		if let Some(count) = request.count {
 			insert_semantic(&mut options, "count", "num_images", json!(count))?;
@@ -404,9 +404,6 @@ impl ImageGenerationProvider for FalMediaProvider {
 		}
 		if let Some(format) = request.output_format {
 			insert_semantic(&mut options, "output_format", "output_format", json!(format.as_str()))?;
-		}
-		if let Some(geometry) = request.geometry {
-			insert_geometry(&mut options, geometry)?;
 		}
 		if request.mode == ImageGenerationMode::Inpaint && request.mask.is_none() {
 			return Err(MediaError::InvalidRequest("inpainting requires a mask".to_string()));
@@ -425,6 +422,16 @@ impl ImageGenerationProvider for FalMediaProvider {
 			image_source_route(&request.model, task, request.source_images.len(), &options).await?
 		};
 		ensure_endpoint_produces(&route.endpoint, task).await?;
+		if let Some(geometry) = request.geometry {
+			insert_geometry(
+				&route.endpoint,
+				&mut options,
+				geometry,
+				&request.request_options,
+				&mut warnings,
+			)
+			.await?;
+		}
 		// Uploaded last: a request refused above never puts the user's image on fal.
 		if !request.source_images.is_empty() {
 			let mut sources = Vec::with_capacity(request.source_images.len());
@@ -571,7 +578,14 @@ impl VideoGenerationProvider for FalMediaProvider {
 			insert_semantic(&mut options, "output_format", "output_format", json!(format.as_str()))?;
 		}
 		if let Some(geometry) = request.geometry {
-			insert_geometry(&mut options, geometry)?;
+			insert_geometry(
+				&request.model,
+				&mut options,
+				geometry,
+				&request.request_options,
+				&mut warnings,
+			)
+			.await?;
 		}
 		let task = task_for_video_mode(request.mode);
 		validate_video_mode(&request)?;
@@ -1386,18 +1400,51 @@ fn unsupported(
 	}
 }
 
-fn insert_geometry(options: &mut FalMediaOptions, geometry: OutputGeometry) -> MediaResult<()> {
-	match geometry {
-		OutputGeometry::Dimensions { width, height } => insert_semantic(
-			options,
-			"dimensions",
-			"image_size",
-			json!({"width": width, "height": height}),
-		),
-		OutputGeometry::AspectRatio { .. } => {
-			insert_semantic(options, "aspect_ratio", "aspect_ratio", json!(geometry.as_api_string()))
+/// Send the output's shape in the field `endpoint` has for it. GPT Image, FLUX.2
+/// and Ideogram take no `aspect_ratio`, only `image_size`, and fal ignores a field
+/// it does not know: a 9:16 poster came back 4:3. Those get pixels in that ratio.
+async fn insert_geometry(
+	endpoint: &str,
+	options: &mut FalMediaOptions,
+	geometry: OutputGeometry,
+	request_options: &RequestOptions,
+	warnings: &mut Vec<ProviderWarning>,
+) -> MediaResult<()> {
+	let (width, height) = match geometry {
+		OutputGeometry::Dimensions { width, height } => (width, height),
+		OutputGeometry::AspectRatio { width, height } => {
+			if options.field_map.contains_key("aspect_ratio")
+				|| !fetch_field_schema(endpoint, "aspect_ratio").await?.is_null()
+			{
+				return insert_semantic(options, "aspect_ratio", "aspect_ratio", json!(geometry.as_api_string()));
+			}
+			if fetch_field_schema(endpoint, "image_size").await?.is_null() {
+				return unsupported(
+					request_options,
+					warnings,
+					"aspect_ratio",
+					&format!("fal endpoint {endpoint} has no field for the shape of its output"),
+				);
+			}
+			one_megapixel(width, height)
 		}
-	}
+	};
+	insert_semantic(
+		options,
+		"dimensions",
+		"image_size",
+		json!({"width": width, "height": height}),
+	)
+}
+
+/// The largest size in this ratio within one megapixel, the unit fal bills image
+/// sizes in. Both sides are multiples of 16, which GPT Image requires.
+fn one_megapixel(width: u32, height: u32) -> (u32, u32) {
+	const MEGAPIXEL: f64 = 1024.0 * 1024.0;
+	const SIDE_STEP: f64 = 16.0;
+	let ratio = f64::from(width) / f64::from(height);
+	let side = |pixels: f64| ((pixels / SIDE_STEP).floor().max(1.0) * SIDE_STEP) as u32;
+	(side((MEGAPIXEL * ratio).sqrt()), side((MEGAPIXEL / ratio).sqrt()))
 }
 
 fn queue_state(value: &Value) -> MediaResult<OperationStatus> {

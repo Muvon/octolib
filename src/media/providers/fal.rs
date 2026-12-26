@@ -39,6 +39,9 @@ const LIFECYCLE_HEADER: &str = "X-Fal-Object-Lifecycle-Preference";
 const INPUT_TTL_SECS: u64 = 3_600;
 const OPENAPI_URL_ENV: &str = "FAL_OPENAPI_URL";
 const OPENAPI_URL: &str = "https://fal.ai/api/openapi/queue/openapi.json";
+/// The voice a caller sends when it has no preference.
+const DEFAULT_VOICE_SENTINEL: &str = "default";
+const MILLIS_PER_SECOND: f64 = 1000.0;
 const SCHEMA_REF_PREFIX: &str = "#/components/schemas/";
 /// How many `$ref` hops a schema may take before it is read as unresolvable.
 const SCHEMA_REF_DEPTH: u8 = 8;
@@ -698,26 +701,36 @@ impl SpeechSynthesisProvider for FalMediaProvider {
 			return Err(MediaError::InvalidRequest("speech voice must not be empty".to_string()));
 		}
 		let mut options = parse_options(&request.provider_options)?;
-		let warnings = request_warnings(&request.request_options);
-		insert_semantic(&mut options, "text", "text", json!(request.text))?;
-		insert_semantic(&mut options, "voice", "voice", json!(request.voice))?;
+		let mut warnings = request_warnings(&request.request_options);
+		let text_field = audio_field(&request.model, &options, "text", &["text", "prompt"]).await?;
+		insert_semantic(&mut options, "text", text_field.unwrap_or("text"), json!(request.text))?;
+		insert_voice(&request, &mut options, &mut warnings).await?;
+		if let Some(duration) = request.duration_secs {
+			insert_audio_duration(&request, duration, &mut options, &mut warnings).await?;
+		}
 		if let Some(language) = request.language.as_ref() {
 			insert_semantic(&mut options, "language", "language", json!(language))?;
 		}
 		if let Some(instructions) = request.instructions.as_ref() {
 			insert_semantic(&mut options, "instructions", "instructions", json!(instructions))?;
 		}
-		if let Some(speed) = request.speed {
-			insert_semantic(&mut options, "speed", "speed", json!(speed))?;
-		}
 		// fal audio models take a codec+rate+bitrate enum (e.g. "mp3_44100_128"),
 		// not the bare codec `AudioFormat::as_str()` spells — a bare "mp3" is
 		// rejected by every fal audio model. Map the common codecs to a known-valid
 		// fal value and omit the rest so fal falls back to the model's own default.
 		// (Verified live against fal-ai/elevenlabs/music: bare "mp3" 422s;
-		// "mp3_44100_128" and omitting both succeed.)
+		// "mp3_44100_128" and omitting both succeed.) MiniMax's endpoints use the
+		// same field for "url" or "hex", so a value the enum lacks is omitted too.
 		if let Some(fal_format) = fal_audio_output_format(request.output.format) {
-			insert_semantic(&mut options, "output_format", "output_format", json!(fal_format))?;
+			if options.field_map.contains_key("output_format")
+				|| fetch_field_schema(&request.model, "output_format")
+					.await?
+					.get("enum")
+					.and_then(Value::as_array)
+					.is_none_or(|allowed| allowed.contains(&json!(fal_format)))
+			{
+				insert_semantic(&mut options, "output_format", "output_format", json!(fal_format))?;
+			}
 		}
 		ensure_endpoint_produces(&request.model, MediaTask::TextToSpeech).await?;
 		let value = self
@@ -1089,6 +1102,123 @@ async fn first_frame_field(model: &str, options: &FalMediaOptions) -> MediaResul
 		"start_image_url"
 	})
 }
+
+/// The first of `fields` this endpoint declares. fal's audio endpoints name the
+/// same input differently: ElevenLabs speech takes `text`, its music and MMAudio
+/// take `prompt`. A caller's `field_map` entry still wins (`insert_semantic`
+/// applies it), so the schema is not read then.
+async fn audio_field(
+	model: &str,
+	options: &FalMediaOptions,
+	semantic: &str,
+	fields: &[&'static str],
+) -> MediaResult<Option<&'static str>> {
+	if options.field_map.contains_key(semantic) {
+		return Ok(fields.first().copied());
+	}
+	for field in fields {
+		if !fetch_field_schema(model, field).await?.is_null() {
+			return Ok(Some(field));
+		}
+	}
+	Ok(None)
+}
+
+/// Send the voice and its speed the way the endpoint takes them: as `voice` and
+/// `speed`, or as MiniMax's `voice_setting` object. The portable "default" names
+/// no fal voice, so it leaves the choice to the endpoint. Music and sound
+/// endpoints have neither field.
+async fn insert_voice(
+	request: &SpeechSynthesisRequest,
+	options: &mut FalMediaOptions,
+	warnings: &mut Vec<ProviderWarning>,
+) -> MediaResult<()> {
+	let voice = (request.voice != DEFAULT_VOICE_SENTINEL).then_some(request.voice.as_str());
+	if voice.is_none() && request.speed.is_none() {
+		return Ok(());
+	}
+	match audio_field(&request.model, options, "voice", &["voice", "voice_setting"]).await? {
+		Some("voice_setting") => {
+			let mut setting = Map::new();
+			if let Some(voice) = voice {
+				setting.insert("voice_id".to_string(), json!(voice));
+			}
+			if let Some(speed) = request.speed {
+				setting.insert("speed".to_string(), json!(speed));
+			}
+			insert_semantic(options, "voice_setting", "voice_setting", Value::Object(setting))
+		}
+		Some(field) => {
+			if let Some(voice) = voice {
+				insert_semantic(options, "voice", field, json!(voice))?;
+			}
+			if let Some(speed) = request.speed {
+				insert_semantic(options, "speed", "speed", json!(speed))?;
+			}
+			Ok(())
+		}
+		None => {
+			let reason = format!("fal endpoint {} takes no voice", request.model);
+			for (parameter, given) in [("voice", voice.is_some()), ("speed", request.speed.is_some())] {
+				if given {
+					unsupported(&request.request_options, warnings, parameter, &reason)?;
+				}
+			}
+			Ok(())
+		}
+	}
+}
+
+/// Send the clip length in the endpoint's own field: seconds, or milliseconds
+/// for Eleven Music.
+async fn insert_audio_duration(
+	request: &SpeechSynthesisRequest,
+	duration: f64,
+	options: &mut FalMediaOptions,
+	warnings: &mut Vec<ProviderWarning>,
+) -> MediaResult<()> {
+	if !duration.is_finite() || duration <= 0.0 {
+		return Err(MediaError::InvalidRequest(
+			"audio duration must be positive".to_string(),
+		));
+	}
+	let field = match options.field_map.get("duration") {
+		Some(field) => Some(field.clone()),
+		None => audio_field(
+			&request.model,
+			options,
+			"duration",
+			&["duration", "duration_seconds", "music_length_ms"],
+		)
+		.await?
+		.map(str::to_string),
+	};
+	let value = match &field {
+		Some(field) => {
+			let schema = fetch_field_schema(&request.model, field).await?;
+			let length = if field.ends_with("_ms") {
+				(duration * MILLIS_PER_SECOND).round()
+			} else {
+				duration
+			};
+			duration_for_schema(&request.model, &schema, length)?
+		}
+		None => None,
+	};
+	match (field, value) {
+		(Some(field), Some(value)) => insert_semantic(options, "duration", &field, value),
+		_ => unsupported(
+			&request.request_options,
+			warnings,
+			"duration_secs",
+			&format!(
+				"fal endpoint {} does not declare a usable duration field",
+				request.model
+			),
+		),
+	}
+}
+
 /// Read one input field's schema from the endpoint's public OpenAPI document.
 /// `Value::Null` means the endpoint does not declare the field.
 async fn fetch_field_schema(model: &str, field: &str) -> MediaResult<Value> {

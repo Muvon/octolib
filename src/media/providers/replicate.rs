@@ -537,6 +537,14 @@ impl SpeechSynthesisProvider for ReplicateMediaProvider {
 		if let Some(speed) = request.speed {
 			insert_semantic(&mut options, "speed", "speed", json!(speed))?;
 		}
+		if let Some(duration) = request.duration_secs {
+			if !duration.is_finite() || duration <= 0.0 {
+				return Err(MediaError::InvalidRequest(
+					"audio duration must be positive".to_string(),
+				));
+			}
+			insert_semantic(&mut options, "duration", "duration", json!(duration))?;
+		}
 		insert_semantic(
 			&mut options,
 			"output_format",

@@ -250,7 +250,12 @@ const QUEUED: &str = r#"{"request_id":"req-1"}"#;
 #[serial_test::serial]
 async fn submit_refuses_a_route_the_endpoint_does_not_make() {
 	let model = "fal-ai/test-music";
-	let (mock, _scope) = start_fal(listing(model, "text-to-audio"), vec![(200, QUEUED.to_string())]);
+	let schema = openapi_reply(model, json!({"prompt": {"type": "string"}}));
+	// `text`, `prompt` and `output_format` are looked up, then the job is queued.
+	let (mock, _scope) = start_fal(
+		listing(model, "text-to-audio"),
+		vec![schema.clone(), schema.clone(), schema, (200, QUEUED.to_string())],
+	);
 
 	let error = FalMediaProvider::new()
 		.submit_image(ImageGenerationRequest::new("a calm track").with_model(model))
@@ -272,7 +277,9 @@ async fn submit_refuses_a_route_the_endpoint_does_not_make() {
 		.submit_speech(SpeechSynthesisRequest::new("a calm track", "default").with_model(model))
 		.await
 		.expect("the audio route is accepted");
-	assert_eq!(mock.requests().len(), 1);
+	let requests = mock.requests();
+	assert_eq!(requests.iter().filter(|request| request.method == "POST").count(), 1);
+	assert_eq!(requests.last().expect("queued").method, "POST");
 }
 
 /// A private app is absent from fal's public catalog (404). It cannot be

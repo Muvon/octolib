@@ -737,6 +737,14 @@ fn plan_speech(api: SpeechApi, request: &SpeechSynthesisRequest) -> MediaResult<
 			"Workers AI speech models have no speed control",
 		)?;
 	}
+	if request.duration_secs.is_some() {
+		unsupported(
+			&request.request_options,
+			&mut warnings,
+			"duration_secs",
+			"speech is as long as its text",
+		)?;
+	}
 	if request.instructions.is_some() {
 		unsupported(
 			&request.request_options,

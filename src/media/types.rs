@@ -473,6 +473,9 @@ pub struct SpeechSynthesisRequest {
 	pub language: Option<String>,
 	pub instructions: Option<String>,
 	pub speed: Option<f64>,
+	/// Length of the clip, for endpoints that make music or sounds from a
+	/// description. Speech is as long as its text, so speech models refuse it.
+	pub duration_secs: Option<f64>,
 	pub output: AudioOutputSpec,
 	pub provider_options: ProviderOptions,
 	pub request_options: RequestOptions,
@@ -488,6 +491,7 @@ impl SpeechSynthesisRequest {
 			language: None,
 			instructions: None,
 			speed: None,
+			duration_secs: None,
 			output: AudioOutputSpec::default(),
 			provider_options: BTreeMap::new(),
 			request_options: RequestOptions::default(),

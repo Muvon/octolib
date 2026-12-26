@@ -1035,7 +1035,16 @@ async fn a_speech_job_sends_a_fal_audio_format_and_returns_its_first_artifact() 
 			),
 		],
 		listing(SPEECH_MODEL, "text-to-speech"),
-		None,
+		Some(openapi_document(
+			SPEECH_MODEL,
+			json!({
+				"text": {"type": "string"},
+				"voice": {"type": "string"},
+				"speed": {"type": "number"},
+				"output_format": {"type": "string", "enum": ["mp3_44100_128", "pcm_44100"]}
+			}),
+			json!({}),
+		)),
 		None,
 	);
 	let provider = FalMediaProvider::new();
@@ -1069,6 +1078,148 @@ async fn a_speech_job_sends_a_fal_audio_format_and_returns_its_first_artifact() 
 		.find(|warning| warning.code == WarningCode::PartialOutput)
 		.expect("multiple output warning");
 	assert_eq!(extra.provider_metadata, json!({"artifact_count": 2}));
+}
+
+/// The input fields of fal's audio endpoints, as their OpenAPI documents
+/// declared them on 2026-12-26.
+fn eleven_music_fields() -> Value {
+	json!({
+		"prompt": {"type": "string"},
+		"music_length_ms": {"anyOf": [{"type": "integer", "minimum": 3000, "maximum": 600000}, {"type": "null"}]},
+		"force_instrumental": {"type": "boolean"},
+		"output_format": {"type": "string", "enum": ["mp3_44100_128", "pcm_44100"]}
+	})
+}
+
+fn mmaudio_fields() -> Value {
+	json!({"prompt": {"type": "string"}, "duration": {"type": "number", "minimum": 1, "maximum": 30}})
+}
+
+fn minimax_speech_fields() -> Value {
+	json!({
+		"prompt": {"type": "string"},
+		"voice_setting": {"type": "object"},
+		"output_format": {"type": "string", "enum": ["url", "hex"]}
+	})
+}
+
+/// Submit one audio request against an endpoint that declares `fields`: the
+/// queued body, or the error and proof that nothing was queued.
+async fn submit_audio(model: &str, fields: Value, request: SpeechSynthesisRequest) -> MediaResult<Value> {
+	let (queue, _scope) = start(
+		vec![(200, r#"{"request_id":"req-1"}"#.to_string())],
+		listing(model, "text-to-audio"),
+		Some(openapi_document(model, fields, json!({}))),
+		None,
+	);
+	let submitted = FalMediaProvider::new().submit_speech(request.with_model(model)).await;
+	assert_eq!(queue.requests().len(), usize::from(submitted.is_ok()));
+	submitted.map(|_| request_body(&queue, 0))
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn music_is_sent_as_a_prompt_with_its_length_in_milliseconds() {
+	for (index, (seconds, millis)) in [(3.0, 3_000), (30.0, 30_000), (12.3456, 12_346), (600.0, 600_000)]
+		.into_iter()
+		.enumerate()
+	{
+		let model = format!("fal-ai/flux/lifecycle-music-{index}");
+		let mut request = SpeechSynthesisRequest::new("calm piano", "default");
+		request.duration_secs = Some(seconds);
+		let body = submit_audio(&model, eleven_music_fields(), request)
+			.await
+			.expect("queued");
+		assert_eq!(
+			body,
+			json!({"prompt": "calm piano", "music_length_ms": millis, "output_format": "mp3_44100_128"})
+		);
+	}
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_sound_effect_is_sent_as_a_prompt_with_its_length_in_seconds() {
+	let mut request = SpeechSynthesisRequest::new("rain on a tin roof", "default");
+	request.duration_secs = Some(8.0);
+	let body = submit_audio("fal-ai/flux/lifecycle-sound", mmaudio_fields(), request)
+		.await
+		.expect("queued");
+	assert_eq!(body["prompt"], json!("rain on a tin roof"));
+	assert_eq!(body["duration"], json!(8.0));
+	assert!(body.get("text").is_none() && body.get("voice").is_none());
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn minimax_speech_gets_its_voice_and_speed_in_voice_setting() {
+	let model = "fal-ai/flux/lifecycle-voice-setting";
+	let mut request = SpeechSynthesisRequest::new("hello", "Wise_Woman");
+	request.speed = Some(1.25);
+	let body = submit_audio(model, minimax_speech_fields(), request)
+		.await
+		.expect("queued");
+	assert_eq!(
+		body,
+		json!({"prompt": "hello", "voice_setting": {"voice_id": "Wise_Woman", "speed": 1.25}})
+	);
+
+	// No preference: the endpoint keeps its own voice.
+	let body = submit_audio(
+		model,
+		minimax_speech_fields(),
+		SpeechSynthesisRequest::new("hello", "default"),
+	)
+	.await
+	.expect("queued");
+	assert_eq!(body, json!({"prompt": "hello"}));
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn audio_refuses_what_the_endpoint_cannot_take() {
+	let named_voice = SpeechSynthesisRequest::new("calm piano", "Wise_Woman");
+	let error = submit_audio("fal-ai/flux/lifecycle-refuse-voice", eleven_music_fields(), named_voice)
+		.await
+		.expect_err("music has no voice");
+	assert!(matches!(error, MediaError::UnsupportedParameter { ref parameter, .. } if parameter == "voice"));
+
+	let mut timed_speech = SpeechSynthesisRequest::new("hello", "default");
+	timed_speech.duration_secs = Some(5.0);
+	let error = submit_audio(
+		"fal-ai/flux/lifecycle-refuse-length",
+		minimax_speech_fields(),
+		timed_speech,
+	)
+	.await
+	.expect_err("speech has no length");
+	assert!(matches!(error, MediaError::UnsupportedParameter { ref parameter, .. } if parameter == "duration_secs"));
+
+	for seconds in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+		let mut request = SpeechSynthesisRequest::new("calm piano", "default");
+		request.duration_secs = Some(seconds);
+		let error = submit_audio("fal-ai/flux/lifecycle-refuse-zero", eleven_music_fields(), request)
+			.await
+			.expect_err("not a length");
+		assert!(matches!(error, MediaError::InvalidRequest(_)), "{seconds}: {error}");
+	}
+}
+
+/// A caller's `field_map` wins, so an app fal's public schema does not cover still works.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_field_map_names_the_audio_fields_without_a_schema() {
+	let mut request = SpeechSynthesisRequest::new("hello", "alloy");
+	request.provider_options = fal_options(json!({
+		"field_map": {"text": "script", "voice": "speaker", "output_format": "codec"}
+	}));
+	let body = submit_audio("fal-ai/flux/lifecycle-mapped", json!({}), request)
+		.await
+		.expect("queued");
+	assert_eq!(
+		body,
+		json!({"script": "hello", "speaker": "alloy", "codec": "mp3_44100_128"})
+	);
 }
 
 #[tokio::test]

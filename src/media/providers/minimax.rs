@@ -770,6 +770,7 @@ impl SpeechSynthesisProvider for MinimaxMediaProvider {
 			&[
 				("language", request.language.is_some()),
 				("instructions", request.instructions.is_some()),
+				("duration_secs", request.duration_secs.is_some()),
 				("output.sample_rate_hz", request.output.sample_rate_hz.is_some()),
 				("output.channels", request.output.channels.is_some()),
 			],

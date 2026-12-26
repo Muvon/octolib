@@ -202,13 +202,8 @@ const REFERENCE_MEDIA_MODELS: &[MediaPricingEntry] = &[
 	rule("fal", "fal-ai/minimax/speech-2.8-turbo", |body| {
 		body.characters("prompt", 10_000, 0.06 / 1000.0)
 	}),
-	// "$0.001 per second" of the requested `duration` (default 8, at most 30),
-	// each started second counted whole.
-	rule("fal", "fal-ai/mmaudio-v2", |body| CostEstimate {
-		unit: UsageUnit::AudioSeconds,
-		usd_per_unit: 0.001,
-		quantity: Some(body.seconds("duration", 8.0, 30.0).ceil()),
-	}),
+	rule("fal", "fal-ai/mmaudio-v2/text-to-audio", mmaudio),
+	rule("fal", "fal-ai/mmaudio-v2", mmaudio),
 	// ── fal (estimate — verify per endpoint at fal.ai/pricing) ──
 	// fal prices per endpoint, not per family. Video endpoints bill the
 	// requested duration; everything else falls back to GPU wall-clock, which
@@ -737,6 +732,16 @@ fn eleven_music(body: &Body) -> CostEstimate {
 	}
 }
 
+/// "$0.001 per second" of the requested `duration` (default 8, at most 30), each
+/// started second counted whole. Sound for a video and sound from text cost the same.
+fn mmaudio(body: &Body) -> CostEstimate {
+	CostEstimate {
+		unit: UsageUnit::AudioSeconds,
+		usd_per_unit: 0.001,
+		quantity: Some(body.seconds("duration", 8.0, 30.0).ceil()),
+	}
+}
+
 fn per_image(usd_per_image: f64) -> CostEstimate {
 	// The count is left open: the adapter takes it from the images produced.
 	CostEstimate {
@@ -863,13 +868,12 @@ impl<'a> Body<'a> {
 	}
 
 	/// A per-character rate over the text the provider bills: `field`, else the
-	/// portable `text` octolib sends, else the field's maximum length.
+	/// field's maximum length.
 	fn characters(&self, field: &str, max_characters: usize, usd_per_character: f64) -> CostEstimate {
-		let count = [field, "text"]
-			.into_iter()
-			.map(|name| self.text_length(name))
-			.find(|count| *count > 0)
-			.unwrap_or(max_characters);
+		let count = match self.text_length(field) {
+			0 => max_characters,
+			count => count,
+		};
 		CostEstimate {
 			unit: UsageUnit::Characters,
 			usd_per_unit: usd_per_character,

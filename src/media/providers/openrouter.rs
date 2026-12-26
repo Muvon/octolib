@@ -1127,6 +1127,14 @@ fn build_speech_body(request: &SpeechSynthesisRequest) -> MediaResult<(Map<Strin
 			"OpenRouter's speech endpoint does not expose a portable language field",
 		)?;
 	}
+	if request.duration_secs.is_some() {
+		unsupported(
+			&request.request_options,
+			&mut warnings,
+			"duration_secs",
+			"speech is as long as its text",
+		)?;
+	}
 	if request.output.sample_rate_hz.is_some() || request.output.channels.is_some() {
 		unsupported(
 			&request.request_options,

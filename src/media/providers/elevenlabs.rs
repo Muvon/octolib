@@ -137,6 +137,14 @@ impl ElevenLabsMediaProvider {
 			}
 			voice_settings.insert("speed".to_string(), json!(speed));
 		}
+		if request.duration_secs.is_some() {
+			unsupported(
+				&request.request_options,
+				&mut warnings,
+				"duration_secs",
+				"speech is as long as its text",
+			)?;
+		}
 		if request.instructions.is_some() {
 			unsupported(
 				&request.request_options,

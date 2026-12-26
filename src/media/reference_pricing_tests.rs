@@ -238,6 +238,7 @@ const ROUTED_MEDIA_LANES: &[(&str, &str)] = &[
 	("fal", "fal-ai/minimax/speech-2.8-hd"),
 	("fal", "fal-ai/minimax/speech-2.8-turbo"),
 	("fal", "fal-ai/mmaudio-v2"),
+	("fal", "fal-ai/mmaudio-v2/text-to-audio"),
 	("openrouter", "black-forest-labs/flux.2-pro"),
 	("openrouter", "black-forest-labs/flux.2-flex"),
 	("openrouter", "black-forest-labs/flux.2-max"),
@@ -515,19 +516,27 @@ fn audio_bills_started_minutes_and_the_billed_text() {
 	let speech = price("fal", "fal-ai/minimax/speech-02-hd", json!({"text": "hello"}));
 	assert_eq!(speech.quantity, Some(5.0));
 	assert_usd(speech.usd_per_unit, 0.0001);
-	// The 2.8 endpoints bill `prompt`; octolib's portable `text` stands in for it.
+	// The 2.8 endpoints take and bill `prompt`.
 	assert_eq!(
-		price("fal", "fal-ai/minimax/speech-2.8-hd", json!({"text": "hello"})).quantity,
+		price("fal", "fal-ai/minimax/speech-2.8-hd", json!({"prompt": "hello"})).quantity,
 		Some(5.0)
 	);
 	assert_eq!(
 		price("fal", "fal-ai/minimax/speech-2.8-hd", json!({})).quantity,
 		Some(10_000.0)
 	);
-	assert_eq!(
-		price("fal", "fal-ai/mmaudio-v2", json!({"duration": 2.5})).quantity,
-		Some(3.0)
-	);
+	for (body, seconds) in [
+		(json!({"duration": 1.0}), 1.0),
+		(json!({"duration": 2.5}), 3.0),
+		(json!({"duration": 30.0}), 30.0),
+		(json!({}), 8.0),
+	] {
+		for route in ["fal-ai/mmaudio-v2", "fal-ai/mmaudio-v2/text-to-audio"] {
+			let cost = price("fal", route, body.clone());
+			assert_eq!(cost.quantity, Some(seconds), "{route} {body}");
+			assert_usd(cost.usd_per_unit, 0.001);
+		}
+	}
 }
 
 /// A route without a rule of its own falls to its family's row, or to nothing.

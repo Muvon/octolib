@@ -68,6 +68,8 @@ const ENDED_SESSION_CODES: [&str; 6] = [
 /// Upper bound on the callback request line; the real one is a few hundred bytes.
 const MAX_REQUEST_LINE_BYTES: usize = 8192;
 /// Refresh this early so a request and its retries never start on a dying token.
+/// Bound on one token request; others may be waiting for its result.
+const TOKEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 const REFRESH_MARGIN_SECS: u64 = 300;
 const AUTH_FILE: &str = "auth.json";
 const HOST_ID_FILE: &str = "host-id";
@@ -648,6 +650,7 @@ async fn lock_refresh(path: &Path) -> Result<fs::File> {
 async fn token_request<T: DeserializeOwned>(token_url: &str, form: &[(&str, &str)]) -> Result<T> {
 	let response = shared::http_client()
 		.post(token_url)
+		.timeout(TOKEN_TIMEOUT)
 		.form(form)
 		.send()
 		.await

@@ -131,6 +131,15 @@ impl AccountCredential {
 		}
 	}
 
+	/// The account the secret names, when it names one: an address, not a key.
+	pub fn account_name(&self) -> Option<String> {
+		match access_method(&self.provider, &self.method).ok()?.secret {
+			SecretKind::ApiKey => None,
+			SecretKind::ServiceAccount => google_vertex::service_account_email(&self.secret),
+			SecretKind::ChatgptLogin => self.chatgpt_session()?.email().map(str::to_owned),
+		}
+	}
+
 	/// The session of a ChatGPT sign-in; `None` for every other method.
 	pub fn chatgpt_session(&self) -> Option<chatgpt::AccountSession> {
 		match access_method(&self.provider, &self.method) {

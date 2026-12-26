@@ -443,6 +443,12 @@ pub(crate) fn is_service_account(json: &str) -> bool {
 	})
 }
 
+pub(crate) fn service_account_email(json: &str) -> Option<String> {
+	serde_json::from_str::<GoogleServiceAccount>(json)
+		.ok()
+		.map(|account| account.client_email)
+}
+
 /// The private key line by line: a quoted copy may break them differently.
 pub(crate) fn service_account_secrets(json: &str) -> Vec<String> {
 	serde_json::from_str::<GoogleServiceAccount>(json).map_or_else(
@@ -534,7 +540,9 @@ impl AiProvider for GoogleVertexProvider {
 	fn get_api_key(&self) -> Result<String> {
 		// For Google Vertex AI, we just validate that a service account is configured
 		// The actual token generation happens in chat_completion (async)
-		load_service_account(&self.settings)?;
+		if self.settings.non_blank(GOOGLE_VERTEX_CREDENTIALS_ENV).is_err() {
+			resolve_credentials_file(&self.settings)?;
+		}
 		Ok(String::new()) // Return empty string as placeholder
 	}
 

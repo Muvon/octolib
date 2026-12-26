@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.63.1] - 2026-12-26
+
+Streaming now handles response streams that omit a content type.
+
+### 🐛 Bug Fixes & Stability
+
+- **streaming**: handle response streams without content type `dab85157`
+
 ## [0.63.0] - 2026-12-26
 
 Credentials now expose account names and support account-scoped providers; MiniMax separates API and token-plan methods, and Vertex OAuth failures report accurate statuses.

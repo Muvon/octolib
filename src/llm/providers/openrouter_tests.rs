@@ -1283,8 +1283,6 @@ fn maker_table_gaps_fall_back_to_the_reference_table() {
 }
 #[test]
 fn the_default_provider_is_the_openrouter_provider() {
-	// The Default impl is what this checks; the unit struct is built through it on purpose.
-	#[expect(clippy::default_constructed_unit_structs)]
 	let provider = OpenRouterProvider::default();
 	assert_eq!(provider.name(), "openrouter");
 }

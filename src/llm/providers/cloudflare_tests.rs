@@ -414,8 +414,6 @@ fn catalog_effort_none_runs_at_the_lowest_level_without_an_off_switch() {
 }
 #[test]
 fn the_default_provider_is_the_cloudflare_provider() {
-	// The Default impl is what this checks; the unit struct is built through it on purpose.
-	#[expect(clippy::default_constructed_unit_structs)]
 	let provider = CloudflareWorkersAiProvider::default();
 	assert_eq!(provider.name(), "cloudflare");
 }

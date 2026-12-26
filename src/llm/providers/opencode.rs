@@ -40,10 +40,8 @@
 //!   from opencode.ai/auth covers Zen and Go — matches the models.dev registry)
 //! - `OPENCODE_ZEN_API_URL` / `OPENCODE_GO_API_URL`: Optional endpoint overrides
 
-use super::shared;
-use crate::llm::providers::openai_compat::{
-	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
-};
+use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, Message, ModelPricing, ProviderResponse, ReasoningEffort, TokenUsage};
 use crate::llm::utils::{contains_ignore_ascii_case, PricingTuple};
@@ -71,8 +69,9 @@ const OPENCODE_SESSION_HEADER: &str = "x-opencode-session";
 /// `extra_headers` instead.
 static OPENCODE_SESSION_ID: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().to_string());
 
-fn get_opencode_api_key(provider: &str) -> Result<String> {
-	shared::env_non_blank(OPENCODE_API_KEY_ENV)
+fn get_opencode_api_key(settings: &Settings, provider: &str) -> Result<String> {
+	settings
+		.non_blank(OPENCODE_API_KEY_ENV)
 		.map_err(|_| crate::errors::missing_api_key(provider, OPENCODE_API_KEY_ENV).into())
 }
 
@@ -250,7 +249,7 @@ async fn opencode_chat_completion(
 			usage_fallback_cost: None,
 			use_response_cost: true,
 			enforces_response_schema: match provider_name {
-				"opencode-go" => OpenCodeGoProvider.enforces_response_schema(&model),
+				"opencode-go" => OpenCodeGoProvider::new().enforces_response_schema(&model),
 				"opencode-zen" if model.eq_ignore_ascii_case("flint-40b-free") => false,
 				_ => true,
 			},
@@ -283,11 +282,17 @@ async fn opencode_chat_completion(
 
 /// OpenCode Zen provider (pay-as-you-go)
 #[derive(Debug, Clone, Default)]
-pub struct OpenCodeZenProvider;
+pub struct OpenCodeZenProvider {
+	settings: Settings,
+}
 
 impl OpenCodeZenProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -302,7 +307,7 @@ impl AiProvider for OpenCodeZenProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		get_opencode_api_key("opencode-zen")
+		get_opencode_api_key(&self.settings, "opencode-zen")
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
@@ -311,18 +316,24 @@ impl AiProvider for OpenCodeZenProvider {
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(OPENCODE_ZEN_API_URL_ENV, OPENCODE_ZEN_API_URL);
+		let api_url = self.settings.url(OPENCODE_ZEN_API_URL_ENV, OPENCODE_ZEN_API_URL);
 		opencode_chat_completion("opencode-zen", api_key, api_url, params).await
 	}
 }
 
 /// OpenCode Go provider (subscription)
 #[derive(Debug, Clone, Default)]
-pub struct OpenCodeGoProvider;
+pub struct OpenCodeGoProvider {
+	settings: Settings,
+}
 
 impl OpenCodeGoProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -348,7 +359,7 @@ impl AiProvider for OpenCodeGoProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		get_opencode_api_key("opencode-go")
+		get_opencode_api_key(&self.settings, "opencode-go")
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
@@ -357,7 +368,7 @@ impl AiProvider for OpenCodeGoProvider {
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(OPENCODE_GO_API_URL_ENV, OPENCODE_GO_API_URL);
+		let api_url = self.settings.url(OPENCODE_GO_API_URL_ENV, OPENCODE_GO_API_URL);
 		opencode_chat_completion("opencode-go", api_key, api_url, params).await
 	}
 }

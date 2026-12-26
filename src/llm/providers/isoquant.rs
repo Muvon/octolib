@@ -53,14 +53,14 @@
 
 use crate::llm::providers::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images};
 use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
-use crate::llm::providers::shared::{self, CacheMarker};
+use crate::llm::providers::shared::CacheMarker;
 use crate::llm::reference_models::{get_reference_capabilities, get_reference_pricing};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse, ReasoningEffort};
 use crate::llm::utils::{contains_ignore_ascii_case, normalize_model_name};
 use anyhow::{anyhow, Context, Result};
 use serde::Deserialize;
-use std::env;
 use std::sync::LazyLock;
 use std::time::Duration;
 use tokio::sync::OnceCell;
@@ -352,8 +352,9 @@ async fn load_catalog(api_url: &str) -> Result<()> {
 /// same lazily, and a failure leaves `KNOWN_MODELS` in charge until the next
 /// attempt.
 pub async fn preload() -> Result<()> {
-	configured_mode_env()?;
-	load_catalog(api_url_env().as_deref().unwrap_or(CHAT_COMPLETIONS_URL)).await
+	let settings = Settings::default();
+	configured_mode_env(&settings)?;
+	load_catalog(api_url_env(&settings).as_deref().unwrap_or(CHAT_COMPLETIONS_URL)).await
 }
 
 fn find_model<'a>(models: &'a [IsoquantModel], model: &str) -> Option<&'a IsoquantModel> {
@@ -410,19 +411,19 @@ fn standard_url(mode: ApiMode) -> &'static str {
 	}
 }
 
-/// A variable counts as set only when non-empty, like every other provider.
-fn non_empty_env(name: &str) -> Option<String> {
-	env::var(name).ok().filter(|raw| !raw.is_empty())
+/// A setting counts as set only when non-empty, like every other provider.
+fn non_empty(settings: &Settings, name: &str) -> Option<String> {
+	settings.var(name).ok().filter(|raw| !raw.is_empty())
 }
 
-fn api_url_env() -> Option<String> {
-	non_empty_env(ISOQUANT_API_URL_ENV)
+fn api_url_env(settings: &Settings) -> Option<String> {
+	non_empty(settings, ISOQUANT_API_URL_ENV)
 }
 
 /// The mode variable, parsed once. An invalid value is refused before any
 /// request goes out, the catalog fetch included.
-fn configured_mode_env() -> Result<Option<ApiMode>> {
-	non_empty_env(ISOQUANT_API_MODE_ENV)
+fn configured_mode_env(settings: &Settings) -> Result<Option<ApiMode>> {
+	non_empty(settings, ISOQUANT_API_MODE_ENV)
 		.map(|raw| anthropic_compat::parse_api_mode(ISOQUANT_API_MODE_ENV, &raw))
 		.transpose()
 }
@@ -446,9 +447,9 @@ fn select_endpoint(mode_env: Option<ApiMode>, api_url_env: Option<&str>, model: 
 /// The protocol the configured endpoint speaks for a model. The capability
 /// methods report what is true on it. An unusable configuration is refused by
 /// the request itself; the capabilities then say no more than Chat Completions.
-fn configured_mode(model: &str) -> ApiMode {
-	let mode_env = configured_mode_env().ok().flatten();
-	select_endpoint(mode_env, api_url_env().as_deref(), model).0
+fn configured_mode(settings: &Settings, model: &str) -> ApiMode {
+	let mode_env = configured_mode_env(settings).ok().flatten();
+	select_endpoint(mode_env, api_url_env(settings).as_deref(), model).0
 }
 
 /// Whether a route can force a tool call. The catalog's word counts on Chat
@@ -461,8 +462,8 @@ fn takes_required_tool_choice(api: IsoquantApi, mode: ApiMode) -> bool {
 /// What the configured protocol takes for the model, or `None` when nothing is
 /// known. Messages takes nothing from a model's name: what another host serves
 /// under the same id says nothing about this endpoint.
-fn configured_api(model: &str) -> Option<IsoquantApi> {
-	let mode = configured_mode(model);
+fn configured_api(settings: &Settings, model: &str) -> Option<IsoquantApi> {
+	let mode = configured_mode(settings, model);
 	let known = known_model(model).and_then(|entry| match mode {
 		ApiMode::Anthropic => entry.messages,
 		ApiMode::OpenAi => entry.chat,
@@ -537,11 +538,17 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 
 /// Isoquant provider
 #[derive(Debug, Clone, Default)]
-pub struct IsoquantProvider;
+pub struct IsoquantProvider {
+	settings: Settings,
+}
 
 impl IsoquantProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -558,7 +565,7 @@ impl AiProvider for IsoquantProvider {
 	}
 
 	fn supports_vision(&self, model: &str) -> bool {
-		configured_api(model).is_some_and(|api| api.vision)
+		configured_api(&self.settings, model).is_some_and(|api| api.vision)
 	}
 
 	fn supports_video(&self, _model: &str) -> bool {
@@ -571,7 +578,7 @@ impl AiProvider for IsoquantProvider {
 	/// while deepseek-v4.1-flash-1017-fast counted 204 either way. Chat
 	/// Completions was not measured.
 	fn replays_thinking(&self, model: &str) -> bool {
-		configured_mode(model) == ApiMode::Anthropic && contains_ignore_ascii_case(model, "glm")
+		configured_mode(&self.settings, model) == ApiMode::Anthropic && contains_ignore_ascii_case(model, "glm")
 	}
 
 	fn supports_caching(&self, model: &str) -> bool {
@@ -599,7 +606,7 @@ impl AiProvider for IsoquantProvider {
 	}
 
 	fn supports_structured_output(&self, model: &str) -> bool {
-		configured_api(model).is_some_and(|api| api.structured_output)
+		configured_api(&self.settings, model).is_some_and(|api| api.structured_output)
 	}
 
 	fn enforces_response_schema(&self, model: &str) -> bool {
@@ -607,7 +614,8 @@ impl AiProvider for IsoquantProvider {
 	}
 
 	fn supports_required_tool_choice(&self, model: &str) -> bool {
-		configured_api(model).is_some_and(|api| takes_required_tool_choice(api, configured_mode(model)))
+		configured_api(&self.settings, model)
+			.is_some_and(|api| takes_required_tool_choice(api, configured_mode(&self.settings, model)))
 	}
 
 	fn get_max_input_tokens(&self, model: &str) -> usize {
@@ -620,7 +628,8 @@ impl AiProvider for IsoquantProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(ISOQUANT_API_KEY_ENV)
+		self.settings
+			.non_blank(ISOQUANT_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("isoquant", ISOQUANT_API_KEY_ENV).into())
 	}
 
@@ -631,8 +640,8 @@ impl AiProvider for IsoquantProvider {
 	async fn chat_completion(&self, mut params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		// The mode is validated before any request goes out, the catalog fetch included.
-		let mode_env = configured_mode_env()?;
-		let api_url_env = api_url_env();
+		let mode_env = configured_mode_env(&self.settings)?;
+		let api_url_env = api_url_env(&self.settings);
 
 		// A failed load is retried on the next call; `KNOWN_MODELS` serves this one.
 		if let Err(error) = load_catalog(api_url_env.as_deref().unwrap_or(CHAT_COMPLETIONS_URL)).await {

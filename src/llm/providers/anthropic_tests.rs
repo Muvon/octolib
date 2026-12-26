@@ -16,6 +16,7 @@ use super::*;
 use crate::test_support::env::EnvGuard;
 use crate::test_support::mock_http::MockHttp;
 use serial_test::serial;
+use std::env;
 
 #[test]
 #[serial]

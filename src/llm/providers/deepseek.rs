@@ -53,13 +53,13 @@
 use super::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images};
 use crate::llm::providers::shared::{self, CacheMarker};
 use crate::llm::retry;
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderExchange, ProviderResponse, ReasoningEffort, TokenUsage};
 use crate::llm::utils::{contains_ignore_ascii_case, is_model_in_pricing_table, PricingTuple};
 use anyhow::Result;
 
 use serde::{Deserialize, Serialize};
-use std::env;
 
 // Model pricing (per 1M tokens in USD) - Verified Dec 15, 2026
 // Source: https://api-docs.deepseek.com/quick_start/pricing
@@ -216,11 +216,17 @@ fn split_prompt_tokens(usage: &DeepSeekUsage) -> (u64, u64) {
 
 /// DeepSeek provider
 #[derive(Debug, Clone, Default)]
-pub struct DeepSeekProvider;
+pub struct DeepSeekProvider {
+	settings: Settings,
+}
 
 impl DeepSeekProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -553,7 +559,8 @@ impl AiProvider for DeepSeekProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(DEEPSEEK_API_KEY_ENV)
+		self.settings
+			.non_blank(DEEPSEEK_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("deepseek", DEEPSEEK_API_KEY_ENV).into())
 	}
 
@@ -605,8 +612,8 @@ impl AiProvider for DeepSeekProvider {
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_endpoint(
-			env::var(DEEPSEEK_API_MODE_ENV).ok().as_deref(),
-			env::var(DEEPSEEK_API_URL_ENV).ok().as_deref(),
+			self.settings.var(DEEPSEEK_API_MODE_ENV).ok().as_deref(),
+			self.settings.var(DEEPSEEK_API_URL_ENV).ok().as_deref(),
 		)?;
 		if mode == ApiMode::Anthropic {
 			return anthropic_compat::chat_completion(ANTHROPIC_COMPAT, api_key, api_url, params).await;

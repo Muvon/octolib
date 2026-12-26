@@ -58,29 +58,34 @@
 //!   base URL with its `tp-` key)
 //! - `XIAOMI_API_MODE`: Optional protocol override (`anthropic` or `openai`)
 
-use super::shared;
 use crate::llm::providers::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images};
 use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse, ReasoningEffort};
 use crate::llm::utils::PricingTuple;
 use anyhow::Result;
 use serde_json::json;
-use std::env;
 
 /// Xiaomi MiMo provider
 #[derive(Debug, Clone, Default)]
-pub struct XiaomiProvider;
+pub struct XiaomiProvider {
+	settings: Settings,
+}
 
 impl XiaomiProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
 pub(crate) const XIAOMI_API_KEY_ENV: &str = "XIAOMI_API_KEY";
 const XIAOMI_API_MODE_ENV: &str = "XIAOMI_API_MODE";
-const XIAOMI_API_URL_ENV: &str = "XIAOMI_API_URL";
+pub(crate) const XIAOMI_API_URL_ENV: &str = "XIAOMI_API_URL";
 /// The pay-as-you-go host. Each Token Plan cluster has its own
 /// (`token-plan-{cn,sgp,ams}.xiaomimimo.com`) and is named in `XIAOMI_API_URL`.
 const STANDARD_ORIGIN: &str = "https://api.xiaomimimo.com";
@@ -164,8 +169,9 @@ fn select_endpoint(mode_env: Option<ApiMode>, api_url_env: Option<&str>) -> (Api
 }
 
 /// The mode variable, parsed. An invalid value is refused before any request.
-fn configured_mode_env() -> Result<Option<ApiMode>> {
-	env::var(XIAOMI_API_MODE_ENV)
+fn configured_mode_env(settings: &Settings) -> Result<Option<ApiMode>> {
+	settings
+		.var(XIAOMI_API_MODE_ENV)
 		.ok()
 		.filter(|raw| !raw.is_empty())
 		.map(|raw| anthropic_compat::parse_api_mode(XIAOMI_API_MODE_ENV, &raw))
@@ -173,10 +179,10 @@ fn configured_mode_env() -> Result<Option<ApiMode>> {
 }
 
 /// The protocol a request resolves to right now; capability methods follow it.
-fn configured_mode() -> ApiMode {
+fn configured_mode(settings: &Settings) -> ApiMode {
 	select_endpoint(
-		configured_mode_env().ok().flatten(),
-		env::var(XIAOMI_API_URL_ENV).ok().as_deref(),
+		configured_mode_env(settings).ok().flatten(),
+		settings.var(XIAOMI_API_URL_ENV).ok().as_deref(),
 	)
 	.0
 }
@@ -267,7 +273,7 @@ impl AiProvider for XiaomiProvider {
 	/// samples per delay, every sample hit from 1m to 60m. Messages, the same day
 	/// and host: every sample hit up to 5m and both missed at 7m.
 	fn cache_lifetime(&self, _model: &str, _use_long_cache: bool) -> Option<std::time::Duration> {
-		Some(match configured_mode() {
+		Some(match configured_mode(&self.settings) {
 			ApiMode::OpenAi => crate::llm::config::CacheTTL::long().to_duration(),
 			ApiMode::Anthropic => MESSAGES_CACHE_LIFETIME,
 		})
@@ -284,7 +290,7 @@ impl AiProvider for XiaomiProvider {
 	/// endpoint behaves the same (2 of 2, live, 2026-10-27). Messages documents
 	/// no response format and was not probed, so it reports false there.
 	fn enforces_response_schema(&self, _model: &str) -> bool {
-		configured_mode() == ApiMode::OpenAi
+		configured_mode(&self.settings) == ApiMode::OpenAi
 	}
 
 	fn supports_required_tool_choice(&self, _model: &str) -> bool {
@@ -303,7 +309,8 @@ impl AiProvider for XiaomiProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(XIAOMI_API_KEY_ENV)
+		self.settings
+			.non_blank(XIAOMI_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("xiaomi", XIAOMI_API_KEY_ENV).into())
 	}
 
@@ -314,8 +321,8 @@ impl AiProvider for XiaomiProvider {
 	async fn chat_completion(&self, mut params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		// The mode is validated here: an invalid value makes no request.
-		let mode_env = configured_mode_env()?;
-		let (mode, api_url) = select_endpoint(mode_env, env::var(XIAOMI_API_URL_ENV).ok().as_deref());
+		let mode_env = configured_mode_env(&self.settings)?;
+		let (mode, api_url) = select_endpoint(mode_env, self.settings.var(XIAOMI_API_URL_ENV).ok().as_deref());
 
 		if let Some((canonical, _)) = find_model(&params.model) {
 			params.model = canonical.to_string();

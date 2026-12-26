@@ -17,6 +17,7 @@
 use super::shared;
 use crate::errors::ToolCallError;
 use crate::llm::retry;
+use crate::llm::settings::Settings;
 use crate::llm::traits::{AiProvider, KeepalivePolicy};
 use crate::llm::types::{
 	ChatCompletionParams, Message, ProviderExchange, ProviderResponse, ReasoningEffort, ThinkingBlock, TokenUsage,
@@ -25,12 +26,13 @@ use crate::llm::types::{
 use crate::llm::utils::normalize_model_name;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::env;
 use tokio::sync::OnceCell;
 
 /// OpenRouter provider (uses OpenAI-compatible API)
 #[derive(Debug, Clone)]
-pub struct OpenRouterProvider;
+pub struct OpenRouterProvider {
+	settings: Settings,
+}
 
 impl Default for OpenRouterProvider {
 	fn default() -> Self {
@@ -40,7 +42,11 @@ impl Default for OpenRouterProvider {
 
 impl OpenRouterProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -441,7 +447,8 @@ impl AiProvider for OpenRouterProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(OPENROUTER_API_KEY_ENV)
+		self.settings
+			.non_blank(OPENROUTER_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("openrouter", OPENROUTER_API_KEY_ENV).into())
 	}
 
@@ -688,7 +695,7 @@ impl AiProvider for OpenRouterProvider {
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = env::var(OPENROUTER_API_URL_ENV).unwrap_or_else(|_| OPENROUTER_API_URL.to_string());
+		let api_url = self.settings.url(OPENROUTER_API_URL_ENV, OPENROUTER_API_URL);
 		let catalog_key = api_key.clone();
 		let per_call_api_key = params.api_key.clone();
 		let catalog_url = api_url.clone();

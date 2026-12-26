@@ -340,11 +340,13 @@ async fn login_holds_the_refresh_lock_during_token_exchange() {
 	let pending = PendingLogin {
 		listener,
 		authorize_url: String::new(),
-		redirect_uri: "http://localhost/callback".to_string(),
-		state: "s-1".to_string(),
-		nonce: "n-1".to_string(),
-		code_verifier: "verifier".to_string(),
-		saved_client_id: None,
+		attempt: Attempt {
+			redirect_uri: "http://localhost/callback".to_string(),
+			state: "s-1".to_string(),
+			nonce: "n-1".to_string(),
+			code_verifier: "verifier".to_string(),
+			saved_client_id: None,
+		},
 		auth_path: path.clone(),
 	};
 	let server_path = path.clone();
@@ -437,4 +439,139 @@ async fn send_plain_authenticated_at(
 		shared::send_and_read(request, timeout, extra_headers)
 	})
 	.await
+}
+
+fn account_session(expires_at: u64) -> AccountSession {
+	AccountSession {
+		host_id: "urn:uuid:host-1".to_string(),
+		registration: registration(expires_at),
+	}
+}
+
+fn query(url: &str) -> HashMap<String, String> {
+	reqwest::Url::parse(url).unwrap().query_pairs().into_owned().collect()
+}
+
+#[test]
+fn an_account_sign_in_registers_once_and_then_reuses_the_registration() {
+	let first = query(&AccountSignIn::begin(None).authorize_url("octomind").unwrap());
+	assert_eq!(first["client_id"], REGISTRATION_CLIENT_ID);
+	assert_eq!(first["redirect_uri"], ACCOUNT_REDIRECT_URI);
+	assert!(first["ext_agent_host_id"].starts_with("urn:uuid:"));
+
+	let again = query(
+		&AccountSignIn::begin(Some(&account_session(0)))
+			.authorize_url("octomind")
+			.unwrap(),
+	);
+	assert_eq!(again["client_id"], "client-1");
+	assert_eq!(again["ext_agent_host_id"], "urn:uuid:host-1");
+	assert_ne!(first["state"], again["state"]);
+}
+
+/// The server stores the first half between two requests, so it has to survive
+/// being written out and read back.
+#[tokio::test]
+async fn an_account_sign_in_is_finished_with_the_address_of_the_browser() {
+	let sign_in = AccountSignIn::begin(None);
+	let sign_in: AccountSignIn = serde_json::from_str(&serde_json::to_string(&sign_in).unwrap()).unwrap();
+	let id_token = format!(
+		"e30.{}.signature",
+		URL_SAFE_NO_PAD.encode(
+			serde_json::json!({"sub": "user-1", "email": "dev@example.com", "nonce": sign_in.attempt.nonce})
+				.to_string()
+		)
+	);
+	let tokens = serde_json::json!({
+		"access_token": "account-access", "refresh_token": "account-refresh", "id_token": id_token,
+		"expires_in": 3600, "scope": PLAN_USAGE_SCOPE,
+	});
+	let (token_url, server) = mock_server(vec![(200, tokens)]).await;
+	let callback = format!(
+		" {ACCOUNT_REDIRECT_URI}?code=abc&state={}&client_id=client-9\n",
+		sign_in.attempt.state
+	);
+	let session = sign_in.finish_at(&token_url, &callback).await.unwrap();
+	let request = server.await.unwrap().remove(0);
+	assert!(request.contains("client_id=client-9"), "{request}");
+	let session = AccountSession::from_secret(&session.to_secret().unwrap()).unwrap();
+	assert_eq!(session.access_token(), "account-access");
+	assert_eq!(session.email(), Some("dev@example.com"));
+	assert!(!session.needs_refresh().unwrap());
+}
+
+#[tokio::test]
+async fn an_address_that_is_not_the_answer_is_refused_before_any_request() {
+	let sign_in = AccountSignIn::begin(None);
+	let state = &sign_in.attempt.state;
+	for (address, message) in [
+		(String::new(), "not the address"),
+		("abc".to_string(), "not the address"),
+		(
+			format!("http://127.0.0.1:47811/?code=abc&state={state}"),
+			"not the address",
+		),
+		(
+			format!("{ACCOUNT_REDIRECT_URI}?code=abc&state=other&client_id=c"),
+			"state does not match",
+		),
+		(
+			format!("{ACCOUNT_REDIRECT_URI}?state={state}&client_id=c"),
+			"no authorization code",
+		),
+		(format!("{ACCOUNT_REDIRECT_URI}?code=abc&state={state}"), "no client id"),
+		(
+			format!("{ACCOUNT_REDIRECT_URI}?error=access_denied&state={state}"),
+			"was not approved",
+		),
+	] {
+		let error = sign_in
+			.finish_at("http://127.0.0.1:1", &address)
+			.await
+			.err()
+			.expect("refused");
+		assert!(error.to_string().contains(message), "{address}: {error}");
+	}
+}
+
+#[test]
+fn an_account_session_is_refreshed_from_the_margin_on() {
+	let now = unix_now().unwrap();
+	// A second of slack: the clock may tick between the two reads.
+	assert!(!account_session(now + REFRESH_MARGIN_SECS + 2).needs_refresh().unwrap());
+	assert!(account_session(now + REFRESH_MARGIN_SECS).needs_refresh().unwrap());
+	assert!(account_session(0).needs_refresh().unwrap());
+}
+
+#[tokio::test]
+async fn an_account_refresh_rotates_both_tokens_and_keeps_the_rest() {
+	let (url, server) = mock_server(vec![(200, rotated_tokens())]).await;
+	let refreshed = account_session(0).refreshed_at(&url).await.unwrap();
+	assert_eq!(server.await.unwrap().len(), 1);
+	assert_eq!(refreshed.access_token(), "new-access");
+	assert_eq!(refreshed.registration.refresh_token, "new-refresh");
+	assert_eq!(refreshed.email(), Some("dev@example.com"));
+	assert_eq!(refreshed.host_id, "urn:uuid:host-1");
+}
+
+/// Only an answer that ends the session asks the user to sign in again; an
+/// outage must not.
+#[tokio::test]
+async fn only_a_dead_refresh_token_ends_the_session() {
+	for (status, body, ended) in [
+		(400, serde_json::json!({"error": "invalid_grant"}), true),
+		(
+			401,
+			serde_json::json!({"error": {"code": "refresh_token_reused"}}),
+			true,
+		),
+		(400, serde_json::json!({"error": "invalid_request"}), false),
+		(400, serde_json::Value::Null, false),
+		(503, serde_json::json!("busy"), false),
+	] {
+		let (url, server) = mock_server(vec![(status, body.clone())]).await;
+		let error = account_session(0).refreshed_at(&url).await.err().expect("refused");
+		server.await.unwrap();
+		assert_eq!(error.is::<SessionEnded>(), ended, "{status} {body}: {error:#}");
+	}
 }

@@ -41,10 +41,8 @@
 //! window, vision, function calling and pricing. The compiled tables below are
 //! the offline fallback and the source for anything the catalog omits.
 
-use super::shared;
-use crate::llm::providers::openai_compat::{
-	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
-};
+use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse, ReasoningEffort};
 use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
@@ -221,7 +219,9 @@ fn cached_model(model: &str) -> Option<&'static CatalogModel> {
 
 /// Cloudflare Workers AI provider
 #[derive(Debug, Clone)]
-pub struct CloudflareWorkersAiProvider;
+pub struct CloudflareWorkersAiProvider {
+	settings: Settings,
+}
 
 impl Default for CloudflareWorkersAiProvider {
 	fn default() -> Self {
@@ -231,12 +231,16 @@ impl Default for CloudflareWorkersAiProvider {
 
 impl CloudflareWorkersAiProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 
 	/// Get Cloudflare API token
 	fn get_api_token(&self) -> Result<String> {
-		shared::env_non_blank(CLOUDFLARE_API_KEY_ENV).map_err(|_| {
+		self.settings.non_blank(CLOUDFLARE_API_KEY_ENV).map_err(|_| {
 			anyhow::anyhow!(
 				"Cloudflare API token not found. Set {} environment variable.\n\
                 To create an API token:\n\
@@ -250,7 +254,7 @@ impl CloudflareWorkersAiProvider {
 
 	/// Get Cloudflare Account ID
 	fn get_account_id(&self) -> Result<String> {
-		shared::env_non_blank(CLOUDFLARE_ACCOUNT_ID_ENV).map_err(|_| {
+		self.settings.non_blank(CLOUDFLARE_ACCOUNT_ID_ENV).map_err(|_| {
 			anyhow::anyhow!(
 				"Cloudflare Account ID not found. Set {} environment variable.\n\
                 Find your Account ID in Cloudflare Dashboard → Workers & Pages (in URL or sidebar)",
@@ -589,7 +593,9 @@ impl AiProvider for CloudflareWorkersAiProvider {
 		crate::llm::providers::shared::reject_api_key(self.name(), &params)?;
 		let api_key = self.get_api_key()?;
 		let account_id = self.get_account_id()?;
-		let api_url = get_api_url(CLOUDFLARE_API_URL_ENV, &default_cloudflare_api_url(&account_id));
+		let api_url = self
+			.settings
+			.url(CLOUDFLARE_API_URL_ENV, &default_cloudflare_api_url(&account_id));
 
 		// Lazy catalog load on first call; errors are ignored and retried next call.
 		let token = api_key.clone();

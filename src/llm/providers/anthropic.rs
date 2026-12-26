@@ -17,6 +17,7 @@
 use super::shared;
 use crate::errors::{api_error, config_error, ProviderError};
 use crate::llm::retry;
+use crate::llm::settings::Settings;
 use crate::llm::traits::{AiProvider, KeepalivePolicy};
 use crate::llm::types::{
 	ChatCompletionParams, Message, OutputFormat, ProviderExchange, ProviderResponse, ReasoningEffort, ThinkingBlock,
@@ -27,7 +28,6 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::env;
 use std::sync::{Arc, LazyLock};
 
 /// Anthropic pricing constants (per 1M tokens in USD)
@@ -399,7 +399,9 @@ fn apply_thinking_off(model: &str, request_body: &mut serde_json::Value) {
 
 /// Anthropic provider
 #[derive(Debug, Clone)]
-pub struct AnthropicProvider;
+pub struct AnthropicProvider {
+	settings: Settings,
+}
 
 impl Default for AnthropicProvider {
 	fn default() -> Self {
@@ -409,13 +411,17 @@ impl Default for AnthropicProvider {
 
 impl AnthropicProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 
 	fn auth_headers(&self, params: &ChatCompletionParams) -> Result<reqwest::header::HeaderMap> {
 		let mut headers = reqwest::header::HeaderMap::new();
 		if params.api_key.is_none() {
-			if let Ok(token) = shared::env_non_blank(ANTHROPIC_OAUTH_TOKEN_ENV) {
+			if let Ok(token) = self.settings.non_blank(ANTHROPIC_OAUTH_TOKEN_ENV) {
 				headers.insert("Authorization", shared::sensitive_header(&format!("Bearer {token}"))?);
 				return Ok(headers);
 			}
@@ -492,7 +498,7 @@ impl AiProvider for AnthropicProvider {
 
 	fn get_api_key(&self) -> Result<String> {
 		// Check for OAuth token first (priority)
-		if shared::env_non_blank(ANTHROPIC_OAUTH_TOKEN_ENV).is_ok() {
+		if self.settings.non_blank(ANTHROPIC_OAUTH_TOKEN_ENV).is_ok() {
 			return Err(anyhow::anyhow!(
 				"Using OAuth authentication. API key not available when {} is set.",
 				ANTHROPIC_OAUTH_TOKEN_ENV
@@ -500,7 +506,7 @@ impl AiProvider for AnthropicProvider {
 		}
 
 		// Fall back to API key
-		match shared::env_non_blank(ANTHROPIC_API_KEY_ENV) {
+		match self.settings.non_blank(ANTHROPIC_API_KEY_ENV) {
             Ok(key) => Ok(key),
             Err(_) => Err(anyhow::anyhow!(
                 "Anthropic API key not found in environment variable: {}. Set either {} for API key auth or {} for OAuth.",
@@ -580,12 +586,12 @@ impl AiProvider for AnthropicProvider {
 	}
 
 	async fn supports_async_tools(&self, model: &str) -> bool {
-		self.async_tools_support(model, models_api_url_for(&configured_api_url()))
+		self.async_tools_support(model, models_api_url_for(&configured_api_url(&self.settings)))
 			.await
 	}
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
-		let api_url = configured_api_url();
+		let api_url = configured_api_url(&self.settings);
 		// Async tools are read from the Models API of Anthropic's own endpoint
 		// only: a custom URL may front another host, which must neither be asked
 		// with this key nor see the request shape.
@@ -606,7 +612,7 @@ impl AiProvider for AnthropicProvider {
 			"messages": [{"role": "user", "content": text}],
 		});
 		let request = shared::http_client()
-			.post(format!("{}/count_tokens", configured_api_url()))
+			.post(format!("{}/count_tokens", configured_api_url(&self.settings)))
 			.header("Content-Type", "application/json")
 			.headers(auth_headers)
 			.header("anthropic-version", ANTHROPIC_API_VERSION)
@@ -1472,8 +1478,8 @@ fn build_beta_header(request_body: &serde_json::Value) -> String {
 }
 
 /// The endpoint messages go to: `ANTHROPIC_API_URL`, or Anthropic's own.
-fn configured_api_url() -> String {
-	env::var(ANTHROPIC_API_URL_ENV).unwrap_or_else(|_| ANTHROPIC_API_URL.to_string())
+fn configured_api_url(settings: &Settings) -> String {
+	settings.url(ANTHROPIC_API_URL_ENV, ANTHROPIC_API_URL)
 }
 
 /// The Models API to read capabilities from: Anthropic's own, and only when

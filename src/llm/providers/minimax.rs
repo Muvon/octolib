@@ -25,13 +25,13 @@ use super::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images, Mess
 use super::deepseek;
 use super::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
 use super::shared::{self, CacheMarker};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse, ReasoningEffort};
 use crate::llm::utils::{get_model_pricing, is_model_in_pricing_table, normalize_model_name, PricingTuple};
 use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::Value;
-use std::env;
 
 /// MiniMax pricing constants (per 1M tokens in USD)
 /// Source: https://platform.minimax.io/docs/guides/pricing-paygo (verified Sep 22, 2026)
@@ -232,11 +232,17 @@ fn calculate_minimax_cost(
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct MinimaxProvider;
+pub struct MinimaxProvider {
+	settings: Settings,
+}
 
 impl MinimaxProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -326,7 +332,8 @@ impl AiProvider for MinimaxProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(MINIMAX_API_KEY_ENV)
+		self.settings
+			.non_blank(MINIMAX_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("minimax", MINIMAX_API_KEY_ENV).into())
 	}
 
@@ -388,8 +395,8 @@ impl AiProvider for MinimaxProvider {
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_endpoint(
-			env::var(MINIMAX_API_MODE_ENV).ok().as_deref(),
-			env::var(MINIMAX_API_URL_ENV).ok().as_deref(),
+			self.settings.var(MINIMAX_API_MODE_ENV).ok().as_deref(),
+			self.settings.var(MINIMAX_API_URL_ENV).ok().as_deref(),
 		)?;
 		if mode == ApiMode::Anthropic {
 			return anthropic_compat::chat_completion(ANTHROPIC_COMPAT, api_key, api_url, params).await;

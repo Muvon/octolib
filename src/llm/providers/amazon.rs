@@ -28,9 +28,8 @@
 //!
 //! Alternative: You can implement AWS SigV4 signing, but API keys are simpler for most use cases.
 
-use crate::llm::providers::openai_compat::{
-	chat_completion as openai_compat_chat_completion, get_api_url, get_optional_api_key, OpenAiCompatConfig,
-};
+use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse, TokenUsage};
 use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
@@ -38,7 +37,9 @@ use anyhow::Result;
 
 /// Amazon Bedrock provider
 #[derive(Debug, Clone)]
-pub struct AmazonBedrockProvider;
+pub struct AmazonBedrockProvider {
+	settings: Settings,
+}
 
 impl Default for AmazonBedrockProvider {
 	fn default() -> Self {
@@ -48,12 +49,16 @@ impl Default for AmazonBedrockProvider {
 
 impl AmazonBedrockProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
 pub(crate) const AWS_BEARER_TOKEN_BEDROCK_ENV: &str = "AWS_BEARER_TOKEN_BEDROCK";
-const AWS_BEDROCK_REGION_ENV: &str = "AWS_BEDROCK_REGION";
+pub(crate) const AWS_BEDROCK_REGION_ENV: &str = "AWS_BEDROCK_REGION";
 const AWS_BEDROCK_API_URL_ENV: &str = "AWS_BEDROCK_API_URL";
 
 /// Bedrock on-demand Standard rates (us-east-1, per 1M tokens) for hosted
@@ -183,8 +188,9 @@ pub(crate) fn setup_models() -> impl Iterator<Item = &'static str> {
 	})
 }
 
-fn default_bedrock_api_url() -> String {
-	let region = std::env::var(AWS_BEDROCK_REGION_ENV)
+fn default_bedrock_api_url(settings: &Settings) -> String {
+	let region = settings
+		.var(AWS_BEDROCK_REGION_ENV)
 		.ok()
 		.map(|s| s.trim().to_string())
 		.filter(|s| !s.is_empty())
@@ -206,7 +212,10 @@ impl AiProvider for AmazonBedrockProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		let token = get_optional_api_key(AWS_BEARER_TOKEN_BEDROCK_ENV);
+		let token = self
+			.settings
+			.non_blank(AWS_BEARER_TOKEN_BEDROCK_ENV)
+			.unwrap_or_default();
 		if token.is_empty() {
 			Err(anyhow::anyhow!(
 				"Amazon Bedrock API key not found. Set {} environment variable.\n\
@@ -287,7 +296,9 @@ impl AiProvider for AmazonBedrockProvider {
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(AWS_BEDROCK_API_URL_ENV, &default_bedrock_api_url());
+		let api_url = self
+			.settings
+			.url(AWS_BEDROCK_API_URL_ENV, &default_bedrock_api_url(&self.settings));
 		let model = params.model.clone();
 
 		let mut response = openai_compat_chat_completion(

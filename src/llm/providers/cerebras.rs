@@ -21,10 +21,8 @@
 //! - `CEREBRAS_API_KEY`: Required API key
 //! - `CEREBRAS_API_URL`: Optional endpoint override
 
-use super::shared;
-use crate::llm::providers::openai_compat::{
-	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
-};
+use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use crate::llm::utils::{calculate_cost_from_pricing_table, get_model_pricing, normalize_model_name, PricingTuple};
@@ -32,7 +30,9 @@ use anyhow::Result;
 
 /// Cerebras provider
 #[derive(Debug, Clone)]
-pub struct CerebrasProvider;
+pub struct CerebrasProvider {
+	settings: Settings,
+}
 
 impl Default for CerebrasProvider {
 	fn default() -> Self {
@@ -42,7 +42,11 @@ impl Default for CerebrasProvider {
 
 impl CerebrasProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -91,7 +95,8 @@ impl AiProvider for CerebrasProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(CEREBRAS_API_KEY_ENV)
+		self.settings
+			.non_blank(CEREBRAS_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("cerebras", CEREBRAS_API_KEY_ENV).into())
 	}
 
@@ -146,7 +151,7 @@ impl AiProvider for CerebrasProvider {
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(CEREBRAS_API_URL_ENV, CEREBRAS_API_URL);
+		let api_url = self.settings.url(CEREBRAS_API_URL_ENV, CEREBRAS_API_URL);
 		let model = params.model.clone();
 
 		let mut response = openai_compat_chat_completion(

@@ -166,7 +166,7 @@ fn test_cost_calculation_cached_input() {
 /// Muse Ember 1.1 bills the same rate at any context length.
 #[test]
 fn muse_ember_1_1_is_supported_and_flat_at_every_context_length() {
-	let provider = MetaProvider::new();
+	let provider = MetaProvider;
 	assert!(provider.supports_model("muse-ember-1.1"));
 
 	let pricing = provider.get_model_pricing("muse-ember-1.1").unwrap();

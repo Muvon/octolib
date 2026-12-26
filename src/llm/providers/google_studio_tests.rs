@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use super::*;
+use std::env;
 
 #[test]
 fn cache_lifetime_is_known_only_on_measured_models() {

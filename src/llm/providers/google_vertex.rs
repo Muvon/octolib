@@ -15,7 +15,8 @@
 //! Google Vertex AI provider implementation
 //!
 //! Authentication: Uses service account JSON key file for authentication.
-//! Set GOOGLE_VERTEX_CREDENTIAL_FILE or GOOGLE_APPLICATION_CREDENTIALS to the path of your service account JSON file.
+//! Set GOOGLE_VERTEX_CREDENTIAL_FILE or GOOGLE_APPLICATION_CREDENTIALS to the path of your service account JSON file,
+//! or GOOGLE_VERTEX_CREDENTIALS_JSON to its content.
 //!
 //! To create a service account:
 //! 1. Go to Google Cloud Console → IAM & Admin → Service Accounts
@@ -27,19 +28,21 @@
 //! chat_completion() call. The list is cached for the lifetime of the process.
 
 use crate::llm::providers::openai_compat::{chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse};
 use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
 use anyhow::{Context, Result};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use serde::{Deserialize, Serialize};
-use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::OnceCell;
 
 /// Google Vertex AI provider
 #[derive(Debug, Clone)]
-pub struct GoogleVertexProvider;
+pub struct GoogleVertexProvider {
+	settings: Settings,
+}
 
 impl Default for GoogleVertexProvider {
 	fn default() -> Self {
@@ -49,7 +52,11 @@ impl Default for GoogleVertexProvider {
 
 impl GoogleVertexProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -197,10 +204,12 @@ pub(super) fn calculate_usage_cost(
 	))
 }
 
+/// The service account JSON itself, for a host that keeps it somewhere other than a file.
+pub(crate) const GOOGLE_VERTEX_CREDENTIALS_ENV: &str = "GOOGLE_VERTEX_CREDENTIALS_JSON";
 const GOOGLE_VERTEX_CREDENTIAL_FILE_ENV: &str = "GOOGLE_VERTEX_CREDENTIAL_FILE";
 const GOOGLE_APPLICATION_CREDENTIALS_ENV: &str = "GOOGLE_APPLICATION_CREDENTIALS";
 const GOOGLE_VERTEX_PROJECT_ID_ENV: &str = "GOOGLE_VERTEX_PROJECT_ID";
-const GOOGLE_VERTEX_LOCATION_ENV: &str = "GOOGLE_VERTEX_LOCATION";
+pub(crate) const GOOGLE_VERTEX_LOCATION_ENV: &str = "GOOGLE_VERTEX_LOCATION";
 const GOOGLE_VERTEX_API_URL_ENV: &str = "GOOGLE_VERTEX_API_URL";
 
 fn default_vertex_api_url(project: &str, location: &str) -> String {
@@ -360,7 +369,7 @@ pub(super) fn gemini_max_input_tokens(model: &str) -> usize {
 // --- Auth ---
 
 #[derive(Debug, Deserialize)]
-struct GoogleServiceAccountFile {
+struct GoogleServiceAccount {
 	project_id: Option<String>,
 	client_email: String,
 	private_key: String,
@@ -383,9 +392,9 @@ struct TokenResponse {
 }
 
 /// Resolve the path to the Google service account credentials file
-fn resolve_credentials_file() -> Result<String> {
+fn resolve_credentials_file(settings: &Settings) -> Result<String> {
 	// Try GOOGLE_VERTEX_CREDENTIAL_FILE first (our preferred env var)
-	if let Ok(path) = env::var(GOOGLE_VERTEX_CREDENTIAL_FILE_ENV) {
+	if let Ok(path) = settings.var(GOOGLE_VERTEX_CREDENTIAL_FILE_ENV) {
 		let path = path.trim().to_string();
 		if !path.is_empty() {
 			return Ok(path);
@@ -393,7 +402,7 @@ fn resolve_credentials_file() -> Result<String> {
 	}
 
 	// Fall back to standard GOOGLE_APPLICATION_CREDENTIALS
-	if let Ok(path) = env::var(GOOGLE_APPLICATION_CREDENTIALS_ENV) {
+	if let Ok(path) = settings.var(GOOGLE_APPLICATION_CREDENTIALS_ENV) {
 		let path = path.trim().to_string();
 		if !path.is_empty() {
 			return Ok(path);
@@ -408,14 +417,49 @@ fn resolve_credentials_file() -> Result<String> {
 	))
 }
 
-/// Generate an access token from service account JSON file using JWT authentication
-async fn generate_access_token(credentials_file: &str) -> Result<String> {
-	let client_json = std::fs::read_to_string(credentials_file)
-		.context(format!("Failed to read service account file '{}'", credentials_file))?;
+/// The service account this provider signs requests with.
+fn load_service_account(settings: &Settings) -> Result<GoogleServiceAccount> {
+	let json = match settings.non_blank(GOOGLE_VERTEX_CREDENTIALS_ENV) {
+		Ok(json) => json,
+		Err(_) => {
+			let path = resolve_credentials_file(settings)?;
+			std::fs::read_to_string(&path).with_context(|| format!("Failed to read service account file '{path}'"))?
+		}
+	};
+	serde_json::from_str(&json).context("Failed to parse service account JSON")
+}
 
-	let creds: GoogleServiceAccountFile =
-		serde_json::from_str(&client_json).context("Failed to parse service account JSON")?;
+/// Whether the text is a service account key that can sign a token request. The
+/// project it names becomes part of the endpoint's path.
+pub(crate) fn is_service_account(json: &str) -> bool {
+	serde_json::from_str::<GoogleServiceAccount>(json).is_ok_and(|account| {
+		EncodingKey::from_rsa_pem(account.private_key.as_bytes()).is_ok()
+			&& account.project_id.is_some_and(|project| {
+				!project.is_empty()
+					&& project
+						.bytes()
+						.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-.:".contains(&byte))
+			})
+	})
+}
 
+/// The private key line by line: a quoted copy may break them differently.
+pub(crate) fn service_account_secrets(json: &str) -> Vec<String> {
+	serde_json::from_str::<GoogleServiceAccount>(json).map_or_else(
+		|_| Vec::new(),
+		|account| {
+			account
+				.private_key
+				.lines()
+				.filter(|line| !line.is_empty() && !line.starts_with("-----"))
+				.map(str::to_owned)
+				.collect()
+		},
+	)
+}
+
+/// Generate an access token for the service account using JWT authentication
+async fn generate_access_token(creds: GoogleServiceAccount) -> Result<String> {
 	let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
 	let claims = JwtClaims {
 		iss: creds.client_email.clone(),
@@ -451,28 +495,16 @@ async fn generate_access_token(credentials_file: &str) -> Result<String> {
 	Ok(resp.access_token)
 }
 
-/// Extract project ID from service account JSON file or environment variable
-fn resolve_vertex_project_id(credentials_file: &str) -> Result<String> {
-	// Try environment variable first
-	if let Ok(project) = env::var(GOOGLE_VERTEX_PROJECT_ID_ENV) {
+/// The project a setting names, or the service account's own
+fn resolve_vertex_project_id(settings: &Settings, account: &GoogleServiceAccount) -> Result<String> {
+	if let Ok(project) = settings.var(GOOGLE_VERTEX_PROJECT_ID_ENV) {
 		let project = project.trim().to_string();
 		if !project.is_empty() {
 			return Ok(project);
 		}
 	}
 
-	// Parse service account JSON to extract project_id
-	let file_content = std::fs::read_to_string(credentials_file).context(format!(
-		"Failed to read Google service account file '{}'",
-		credentials_file
-	))?;
-
-	let creds: GoogleServiceAccountFile = serde_json::from_str(&file_content).context(format!(
-		"Failed to parse Google service account JSON file '{}'",
-		credentials_file
-	))?;
-
-	if let Some(project) = creds.project_id {
+	if let Some(project) = &account.project_id {
 		let project = project.trim().to_string();
 		if !project.is_empty() {
 			return Ok(project);
@@ -480,9 +512,8 @@ fn resolve_vertex_project_id(credentials_file: &str) -> Result<String> {
 	}
 
 	Err(anyhow::anyhow!(
-		"Google Cloud project ID not found. Set {} or ensure 'project_id' field exists in service account file '{}'.",
-		GOOGLE_VERTEX_PROJECT_ID_ENV,
-		credentials_file
+		"Google Cloud project ID not found. Set {} or use a service account key with a 'project_id' field.",
+		GOOGLE_VERTEX_PROJECT_ID_ENV
 	))
 }
 
@@ -501,9 +532,9 @@ impl AiProvider for GoogleVertexProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		// For Google Vertex AI, we just validate that credentials file exists
+		// For Google Vertex AI, we just validate that a service account is configured
 		// The actual token generation happens in chat_completion (async)
-		resolve_credentials_file()?;
+		load_service_account(&self.settings)?;
 		Ok(String::new()) // Return empty string as placeholder
 	}
 
@@ -540,14 +571,17 @@ impl AiProvider for GoogleVertexProvider {
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		crate::llm::providers::shared::reject_api_key(self.name(), &params)?;
 		// Generate access token from service account
-		let credentials_file = resolve_credentials_file()?;
-		let api_key = generate_access_token(&credentials_file).await?;
+		let account = load_service_account(&self.settings)?;
+		let project = resolve_vertex_project_id(&self.settings, &account);
+		let api_key = generate_access_token(account).await?;
 
-		let api_url = if let Ok(url) = env::var(GOOGLE_VERTEX_API_URL_ENV) {
+		let api_url = if let Ok(url) = self.settings.var(GOOGLE_VERTEX_API_URL_ENV) {
 			url
 		} else {
-			let project = resolve_vertex_project_id(&credentials_file)?;
-			let location = env::var(GOOGLE_VERTEX_LOCATION_ENV)
+			let project = project?;
+			let location = self
+				.settings
+				.var(GOOGLE_VERTEX_LOCATION_ENV)
 				.ok()
 				.map(|s| s.trim().to_string())
 				.filter(|s| !s.is_empty())

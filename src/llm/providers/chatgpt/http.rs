@@ -75,7 +75,11 @@ impl TurnStateStore {
 
 static TURN_STATES: LazyLock<Mutex<TurnStateStore>> = LazyLock::new(|| Mutex::new(TurnStateStore::default()));
 
-pub(super) async fn complete(params: &ChatCompletionParams, request_body: &Value) -> Result<Value> {
+pub(super) async fn complete(
+	session: &auth::Session,
+	params: &ChatCompletionParams,
+	request_body: &Value,
+) -> Result<Value> {
 	let extra_headers = request_headers(params)?;
 
 	// Errors are retried; `Ok` holds the outcome of a delivered response,
@@ -83,6 +87,7 @@ pub(super) async fn complete(params: &ChatCompletionParams, request_body: &Value
 	let response_json = retry::retry_chat_operation(
 		|| {
 			let client = shared::http_client();
+			let session = session.clone();
 			let request_body = request_body.clone();
 			let request_timeout = params.request_timeout;
 			let stream_timeout = params.stream_timeout;
@@ -90,10 +95,11 @@ pub(super) async fn complete(params: &ChatCompletionParams, request_body: &Value
 			let capture_turn_state = params.prompt_cache_key.is_some();
 			Box::pin(async move {
 				let request = client.post(RESPONSES_URL).json(&request_body);
-				let captured = match auth::send_authenticated(request, |request| {
-					read_response(request, request_timeout, stream_timeout, extra_headers.as_ref())
-				})
-				.await
+				let captured = match session
+					.send(request, |request| {
+						read_response(request, request_timeout, stream_timeout, extra_headers.as_ref())
+					})
+					.await
 				{
 					Ok(captured) => captured,
 					Err(error)

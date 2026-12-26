@@ -26,6 +26,7 @@
 use super::shared;
 use crate::errors::ToolCallError;
 use crate::llm::retry;
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{
 	ChatCompletionParams, Message, ProviderExchange, ProviderResponse, ReasoningEffort, ThinkingBlock, TokenUsage,
@@ -34,7 +35,6 @@ use crate::llm::types::{
 use crate::llm::utils::{get_model_pricing, PricingTuple};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::env;
 
 pub(crate) const TOGETHER_API_KEY_ENV: &str = "TOGETHER_API_KEY";
 const TOGETHER_API_URL_ENV: &str = "TOGETHER_API_URL";
@@ -241,11 +241,17 @@ fn apply_reasoning_effort(request_body: &mut serde_json::Value, model: &str, eff
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct TogetherProvider;
+pub struct TogetherProvider {
+	settings: Settings,
+}
 
 impl TogetherProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -259,7 +265,8 @@ impl AiProvider for TogetherProvider {
 		!model.is_empty()
 	}
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(TOGETHER_API_KEY_ENV)
+		self.settings
+			.non_blank(TOGETHER_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("together", TOGETHER_API_KEY_ENV).into())
 	}
 
@@ -359,7 +366,13 @@ impl AiProvider for TogetherProvider {
 			}
 		}
 
-		execute_together_request(api_key, request_body, &params).await
+		execute_together_request(
+			api_key,
+			self.settings.url(TOGETHER_API_URL_ENV, TOGETHER_API_URL),
+			request_body,
+			&params,
+		)
+		.await
 	}
 }
 
@@ -542,6 +555,7 @@ fn convert_messages(messages: &[Message]) -> Result<Vec<TogetherMessage>, ToolCa
 
 async fn execute_together_request(
 	api_key: String,
+	api_url: String,
 	request_body: serde_json::Value,
 	params: &ChatCompletionParams,
 ) -> Result<ProviderResponse> {
@@ -554,10 +568,10 @@ async fn execute_together_request(
 			let client = shared::http_client();
 			let extra_headers = params.extra_headers.clone();
 			let api_key = api_key.clone();
+			let api_url = api_url.clone();
 			let request_body = request_body.clone();
 
 			Box::pin(async move {
-				let api_url = env::var(TOGETHER_API_URL_ENV).unwrap_or_else(|_| TOGETHER_API_URL.to_string());
 				let req = client.post(&api_url).bearer_auth(&api_key).json(&request_body);
 
 				let captured = super::streaming::send_and_read(

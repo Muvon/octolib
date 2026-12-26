@@ -51,21 +51,27 @@
 //!   speaks; without it the URL's path decides
 
 use super::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images, MessagesUsage};
-use super::shared::{self, CacheMarker};
+use super::shared::CacheMarker;
 use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse, ReasoningEffort};
 use crate::llm::utils::{contains_ignore_ascii_case, get_model_pricing, normalize_model_name, PricingTuple};
 use anyhow::Result;
-use std::env;
 
 /// Tinker provider
 #[derive(Debug, Clone, Default)]
-pub struct TinkerProvider;
+pub struct TinkerProvider {
+	settings: Settings,
+}
 
 impl TinkerProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -112,10 +118,10 @@ fn select_endpoint(mode: Option<&str>, api_url: Option<&str>) -> Result<(ApiMode
 /// The route a request would take right now, for the capability methods that
 /// differ per protocol. A configuration that cannot be resolved is reported as
 /// Messages: the request itself then fails with the configuration error.
-fn configured_mode() -> ApiMode {
+fn configured_mode(settings: &Settings) -> ApiMode {
 	select_endpoint(
-		env::var(TINKER_API_MODE_ENV).ok().as_deref(),
-		env::var(TINKER_API_URL_ENV).ok().as_deref(),
+		settings.var(TINKER_API_MODE_ENV).ok().as_deref(),
+		settings.var(TINKER_API_URL_ENV).ok().as_deref(),
 	)
 	.map(|(mode, _)| mode)
 	.unwrap_or(ApiMode::Anthropic)
@@ -461,7 +467,8 @@ impl AiProvider for TinkerProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(TINKER_API_KEY_ENV)
+		self.settings
+			.non_blank(TINKER_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("tinker", TINKER_API_KEY_ENV).into())
 	}
 
@@ -489,13 +496,13 @@ impl AiProvider for TinkerProvider {
 	/// while gpt-oss-120b counted 359 either way. Chat Completions was not
 	/// measured.
 	fn replays_thinking(&self, model: &str) -> bool {
-		configured_mode() == ApiMode::Anthropic && is_inkling(model)
+		configured_mode(&self.settings) == ApiMode::Anthropic && is_inkling(model)
 	}
 
 	/// Images reach Inkling models on Messages only: the OpenAI-compatible
 	/// endpoint documents no image input (only the SDK renderers handle images).
 	fn supports_vision(&self, model: &str) -> bool {
-		configured_mode() == ApiMode::Anthropic && is_inkling(model)
+		configured_mode(&self.settings) == ApiMode::Anthropic && is_inkling(model)
 	}
 
 	fn supports_structured_output(&self, _model: &str) -> bool {
@@ -514,8 +521,8 @@ impl AiProvider for TinkerProvider {
 	async fn chat_completion(&self, mut params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_endpoint(
-			env::var(TINKER_API_MODE_ENV).ok().as_deref(),
-			env::var(TINKER_API_URL_ENV).ok().as_deref(),
+			self.settings.var(TINKER_API_MODE_ENV).ok().as_deref(),
+			self.settings.var(TINKER_API_URL_ENV).ok().as_deref(),
 		)?;
 		params.model = resolve_model(&params.model).to_string();
 		if mode == ApiMode::Anthropic {

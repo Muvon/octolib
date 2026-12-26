@@ -80,6 +80,7 @@
 use super::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images};
 use super::shared::{self, CacheMarker};
 use crate::llm::retry;
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{
 	ChatCompletionParams, ProviderExchange, ProviderResponse, ReasoningEffort, ResponseMode, ThinkingBlock, TokenUsage,
@@ -89,7 +90,6 @@ use crate::llm::utils::{get_model_pricing, is_model_in_pricing_table, normalize_
 use anyhow::Result;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::env;
 
 /// Z.ai pricing constants (per 1M tokens in USD)
 /// Source: https://docs.z.ai/guides/overview/pricing (verified Sep 22, 2026)
@@ -195,11 +195,17 @@ fn calculate_cost(
 
 /// Z.ai provider
 #[derive(Debug, Clone, Default)]
-pub struct ZaiProvider;
+pub struct ZaiProvider {
+	settings: Settings,
+}
 
 impl ZaiProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 
 	/// The protocol and URL for one request. The protocol is the model's, not
@@ -270,7 +276,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 
 // Constants
 pub(crate) const ZAI_API_KEY_ENV: &str = "ZAI_API_KEY";
-const ZAI_API_URL_ENV: &str = "ZAI_API_URL";
+pub(crate) const ZAI_API_URL_ENV: &str = "ZAI_API_URL";
 const ZAI_API_MODE_ENV: &str = "ZAI_API_MODE";
 /// See `cache_lifetime`.
 const MEASURED_CACHE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(10 * 60);
@@ -396,7 +402,8 @@ impl AiProvider for ZaiProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(ZAI_API_KEY_ENV)
+		self.settings
+			.non_blank(ZAI_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("zai", ZAI_API_KEY_ENV).into())
 	}
 	/// Z.AI documents that historical `reasoning_content` must be returned
@@ -494,8 +501,8 @@ impl AiProvider for ZaiProvider {
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = self.select_endpoint(
-			env::var(ZAI_API_MODE_ENV).ok().as_deref(),
-			env::var(ZAI_API_URL_ENV).ok().as_deref(),
+			self.settings.var(ZAI_API_MODE_ENV).ok().as_deref(),
+			self.settings.var(ZAI_API_URL_ENV).ok().as_deref(),
 			&params.model,
 		)?;
 		if mode == ApiMode::Anthropic {

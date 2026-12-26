@@ -17,6 +17,7 @@
 //! This module contains all LLM-related functionality including providers,
 //! chat completion, tool calls, and configuration.
 
+pub mod account;
 pub mod config;
 pub mod factory;
 pub mod providers;
@@ -25,6 +26,7 @@ pub mod reference_models;
 pub mod reference_pricing;
 pub mod retry;
 pub mod schema_enforcement;
+pub(crate) mod settings;
 pub mod strategies;
 pub mod tool_calls;
 pub mod traits;
@@ -32,6 +34,7 @@ pub mod types;
 pub mod utils;
 
 // Re-export main types and traits for easy access
+pub use account::{AccountCredential, AccountCredentialError, AccountProvider};
 pub use config::{CacheConfig, CacheTTL, CacheType};
 pub use factory::{ProviderFactory, ProviderSetupInfo};
 pub use reference_models::{ModelCapabilities, ModelProperties};

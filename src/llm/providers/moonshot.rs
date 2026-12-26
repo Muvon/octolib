@@ -77,6 +77,7 @@
 use super::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images, MessagesUsage};
 use super::shared::{self, CacheMarker};
 use crate::llm::retry;
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{
 	ChatCompletionParams, ImageData, ProviderExchange, ProviderResponse, ReasoningEffort, TokenUsage, ToolCall,
@@ -85,7 +86,6 @@ use crate::llm::types::{
 use crate::llm::utils::{contains_ignore_ascii_case, is_model_in_pricing_table, PricingTuple};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 // Model pricing (per 1M tokens in USD) - verified Sep 22, 2026 against official docs
@@ -155,16 +155,22 @@ fn calculate_cost(model: &str, input_tokens: u64, completion_tokens: u64) -> Opt
 
 /// Moonshot AI (Kimi) provider
 #[derive(Debug, Clone, Default)]
-pub struct MoonshotProvider;
+pub struct MoonshotProvider {
+	settings: Settings,
+}
 
 impl MoonshotProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
 pub(crate) const MOONSHOT_API_KEY_ENV: &str = "MOONSHOT_API_KEY";
-const MOONSHOT_API_URL_ENV: &str = "MOONSHOT_API_URL";
+pub(crate) const MOONSHOT_API_URL_ENV: &str = "MOONSHOT_API_URL";
 /// Messages endpoint, the default.
 const MOONSHOT_API_URL: &str = "https://api.moonshot.ai/anthropic/v1/messages";
 /// Chat Completions endpoint, for `MOONSHOT_API_MODE=openai`.
@@ -204,10 +210,10 @@ fn select_endpoint(mode: Option<&str>, api_url: Option<&str>) -> Result<(ApiMode
 /// The route a request would take right now, for the capability methods that
 /// differ per protocol. A configuration that cannot be resolved is reported as
 /// Messages: the request itself then fails with the configuration error.
-fn configured_mode() -> ApiMode {
+fn configured_mode(settings: &Settings) -> ApiMode {
 	select_endpoint(
-		env::var(MOONSHOT_API_MODE_ENV).ok().as_deref(),
-		env::var(MOONSHOT_API_URL_ENV).ok().as_deref(),
+		settings.var(MOONSHOT_API_MODE_ENV).ok().as_deref(),
+		settings.var(MOONSHOT_API_URL_ENV).ok().as_deref(),
 	)
 	.map(|(mode, _)| mode)
 	.unwrap_or(ApiMode::Anthropic)
@@ -693,7 +699,8 @@ impl AiProvider for MoonshotProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(MOONSHOT_API_KEY_ENV)
+		self.settings
+			.non_blank(MOONSHOT_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("moonshot", MOONSHOT_API_KEY_ENV).into())
 	}
 
@@ -743,7 +750,7 @@ impl AiProvider for MoonshotProvider {
 	/// claim stays on the route that has the evidence and a Messages schema
 	/// takes the forced-tool path with local validation.
 	fn enforces_response_schema(&self, model: &str) -> bool {
-		configured_mode() == ApiMode::OpenAi
+		configured_mode(&self.settings) == ApiMode::OpenAi
 			&& (contains_ignore_ascii_case(model, "kimi-k3.1") || contains_ignore_ascii_case(model, "kimi-k3.2-flash"))
 	}
 
@@ -752,7 +759,7 @@ impl AiProvider for MoonshotProvider {
 	/// block, so the capability follows the route instead of advertising a turn
 	/// that would be refused.
 	fn supports_video(&self, model: &str) -> bool {
-		configured_mode() == ApiMode::OpenAi
+		configured_mode(&self.settings) == ApiMode::OpenAi
 			&& crate::llm::reference_models::get_reference_capabilities(model)
 				.map(|capabilities| capabilities.video)
 				.unwrap_or(false)
@@ -785,8 +792,8 @@ impl AiProvider for MoonshotProvider {
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_endpoint(
-			env::var(MOONSHOT_API_MODE_ENV).ok().as_deref(),
-			env::var(MOONSHOT_API_URL_ENV).ok().as_deref(),
+			self.settings.var(MOONSHOT_API_MODE_ENV).ok().as_deref(),
+			self.settings.var(MOONSHOT_API_URL_ENV).ok().as_deref(),
 		)?;
 		if mode == ApiMode::Anthropic {
 			return anthropic_compat::chat_completion(ANTHROPIC_COMPAT, api_key, api_url, params).await;

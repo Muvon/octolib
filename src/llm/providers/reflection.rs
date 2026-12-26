@@ -32,10 +32,8 @@
 //! - `REFLECTION_API_KEY`: Required API key
 //! - `REFLECTION_API_URL`: Optional endpoint override
 
-use super::shared;
-use crate::llm::providers::openai_compat::{
-	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
-};
+use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse};
 use crate::llm::utils::PricingTuple;
@@ -64,11 +62,17 @@ fn find_model(model: &str) -> Option<&'static (&'static str, usize)> {
 
 /// Reflection AI provider
 #[derive(Debug, Clone, Default)]
-pub struct ReflectionProvider;
+pub struct ReflectionProvider {
+	settings: Settings,
+}
 
 impl ReflectionProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -125,7 +129,8 @@ impl AiProvider for ReflectionProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(REFLECTION_API_KEY_ENV)
+		self.settings
+			.non_blank(REFLECTION_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("reflection", REFLECTION_API_KEY_ENV).into())
 	}
 
@@ -136,7 +141,7 @@ impl AiProvider for ReflectionProvider {
 
 	async fn chat_completion(&self, mut params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(REFLECTION_API_URL_ENV, REFLECTION_API_URL);
+		let api_url = self.settings.url(REFLECTION_API_URL_ENV, REFLECTION_API_URL);
 
 		if let Some((canonical, _)) = find_model(&params.model) {
 			params.model = canonical.to_string();

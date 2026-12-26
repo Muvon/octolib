@@ -53,18 +53,20 @@
 //!   needs `ALIBABA_WORKSPACE_ID`
 
 use super::anthropic_compat::{self, AnthropicCompatConfig, ApiMode, Images, MessagesUsage};
-use super::shared::{self, CacheMarker};
+use super::shared::CacheMarker;
 use crate::llm::config::CacheTTL;
 use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse, ReasoningEffort};
 use crate::llm::utils::{contains_ignore_ascii_case, normalize_model_name, PricingTuple};
 use anyhow::Result;
-use std::env;
 
 /// Alibaba Cloud Model Studio provider
 #[derive(Debug, Clone)]
-pub struct AlibabaProvider;
+pub struct AlibabaProvider {
+	settings: Settings,
+}
 
 impl Default for AlibabaProvider {
 	fn default() -> Self {
@@ -74,12 +76,16 @@ impl Default for AlibabaProvider {
 
 impl AlibabaProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
 pub(crate) const ALIBABA_API_KEY_ENV: &str = "ALIBABA_API_KEY";
-const ALIBABA_API_URL_ENV: &str = "ALIBABA_API_URL";
+pub(crate) const ALIBABA_API_URL_ENV: &str = "ALIBABA_API_URL";
 const ALIBABA_API_MODE_ENV: &str = "ALIBABA_API_MODE";
 /// Optional workspace identity: with it and no URL, the documented regional
 /// pay-as-you-go Messages base is selected instead of Chat Completions.
@@ -165,11 +171,11 @@ fn select_endpoint(mode: Option<&str>, api_url: Option<&str>, workspace: Option<
 /// The route a request would take right now, for the capability methods that
 /// differ per protocol. A configuration that cannot be resolved is reported as
 /// Chat Completions: the request itself then fails with the configuration error.
-fn configured_mode() -> ApiMode {
+fn configured_mode(settings: &Settings) -> ApiMode {
 	select_endpoint(
-		env::var(ALIBABA_API_MODE_ENV).ok().as_deref(),
-		env::var(ALIBABA_API_URL_ENV).ok().as_deref(),
-		env::var(ALIBABA_WORKSPACE_ID_ENV).ok().as_deref(),
+		settings.var(ALIBABA_API_MODE_ENV).ok().as_deref(),
+		settings.var(ALIBABA_API_URL_ENV).ok().as_deref(),
+		settings.var(ALIBABA_WORKSPACE_ID_ENV).ok().as_deref(),
 	)
 	.map(|(mode, _)| mode)
 	.unwrap_or(ApiMode::OpenAi)
@@ -586,7 +592,8 @@ impl AiProvider for AlibabaProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(ALIBABA_API_KEY_ENV)
+		self.settings
+			.non_blank(ALIBABA_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("alibaba", ALIBABA_API_KEY_ENV).into())
 	}
 
@@ -623,7 +630,7 @@ impl AiProvider for AlibabaProvider {
 	/// (qwen3.8-flash 428 with the block vs 241 without, glm-5.3 311 vs 292),
 	/// so there every model replays.
 	fn replays_thinking(&self, model: &str) -> bool {
-		configured_mode() == ApiMode::Anthropic || preserves_historical_thinking(model)
+		configured_mode(&self.settings) == ApiMode::Anthropic || preserves_historical_thinking(model)
 	}
 
 	// supports_vision and get_max_input_tokens come from the reference table:
@@ -633,7 +640,7 @@ impl AiProvider for AlibabaProvider {
 	/// has no video block, so a video turn is refused there and the capability
 	/// says so, instead of advertising a turn that cannot be served.
 	fn supports_video(&self, model: &str) -> bool {
-		configured_mode() == ApiMode::OpenAi
+		configured_mode(&self.settings) == ApiMode::OpenAi
 			&& crate::llm::reference_models::get_reference_capabilities(model)
 				.map(|capabilities| capabilities.video)
 				.unwrap_or(false)
@@ -650,7 +657,7 @@ impl AiProvider for AlibabaProvider {
 	/// unprobed here, so the claim stays on the route that has the evidence:
 	/// a Messages schema takes the forced-tool path with local validation.
 	fn enforces_response_schema(&self, model: &str) -> bool {
-		configured_mode() == ApiMode::OpenAi && natively_enforces_response_schema(model)
+		configured_mode(&self.settings) == ApiMode::OpenAi && natively_enforces_response_schema(model)
 	}
 
 	/// Peak list rates; the cost of a finished request applies `rate_share_at`.
@@ -661,9 +668,9 @@ impl AiProvider for AlibabaProvider {
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_endpoint(
-			env::var(ALIBABA_API_MODE_ENV).ok().as_deref(),
-			env::var(ALIBABA_API_URL_ENV).ok().as_deref(),
-			env::var(ALIBABA_WORKSPACE_ID_ENV).ok().as_deref(),
+			self.settings.var(ALIBABA_API_MODE_ENV).ok().as_deref(),
+			self.settings.var(ALIBABA_API_URL_ENV).ok().as_deref(),
+			self.settings.var(ALIBABA_WORKSPACE_ID_ENV).ok().as_deref(),
 		)?;
 		let marker = cache_marker(&params.model, params.use_long_cache);
 		let explicit = explicit_cache(&params);

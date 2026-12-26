@@ -107,11 +107,16 @@ fn session_key(cache_key: Option<&str>, model: &str, token: &str, headers: &Head
 	Ok(Some(hasher.finalize().into()))
 }
 
-pub(super) async fn complete(params: &ChatCompletionParams, full: Value) -> Result<(Value, Value)> {
+pub(super) async fn complete(
+	session: &auth::Session,
+	params: &ChatCompletionParams,
+	full: Value,
+) -> Result<(Value, Value)> {
 	let headers = request_headers(params)?;
 	let full = Arc::new(full);
 	retry::retry_chat_operation(
 		|| {
+			let session = session.clone();
 			let headers = headers.clone();
 			let full = full.clone();
 			let model = params.model.clone();
@@ -120,7 +125,7 @@ pub(super) async fn complete(params: &ChatCompletionParams, full: Value) -> Resu
 			let stream_timeout = params.stream_timeout;
 			Box::pin(async move {
 				let result = async {
-					let token = auth::access_token(None).await?;
+					let token = session.access_token(None).await?;
 					match authenticated_request(
 						cache_key.as_deref(),
 						&model,
@@ -133,7 +138,7 @@ pub(super) async fn complete(params: &ChatCompletionParams, full: Value) -> Resu
 					.await
 					{
 						Err(error) if error.is::<Unauthorized>() => {
-							let refreshed = auth::access_token(Some(&token)).await?;
+							let refreshed = session.access_token(Some(&token)).await?;
 							authenticated_request(
 								cache_key.as_deref(),
 								&model,

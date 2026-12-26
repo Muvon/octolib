@@ -17,6 +17,7 @@
 use super::shared;
 use crate::errors::api_error;
 use crate::llm::retry;
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{
 	ChatCompletionParams, FunctionDefinition, ImageData, Message, ProviderExchange, ProviderResponse, ReasoningEffort,
@@ -26,7 +27,6 @@ use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::env;
 
 const FREEFORM_GRAMMAR: &str = "start: plain_source\nplain_source: SOURCE\nSOURCE: /[\\s\\S]+/\n";
 
@@ -634,7 +634,9 @@ pub(super) fn text_format(response_format: &StructuredOutputRequest) -> Option<s
 
 /// OpenAI provider
 #[derive(Debug, Clone)]
-pub struct OpenAiProvider;
+pub struct OpenAiProvider {
+	settings: Settings,
+}
 
 impl Default for OpenAiProvider {
 	fn default() -> Self {
@@ -644,7 +646,11 @@ impl Default for OpenAiProvider {
 
 impl OpenAiProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 
 	fn auth_headers(&self, params: &ChatCompletionParams) -> Result<reqwest::header::HeaderMap> {
@@ -652,8 +658,8 @@ impl OpenAiProvider {
 		let token = if params.api_key.is_some() {
 			shared::resolve_api_key(self, params)?
 		} else if let (Ok(token), Ok(account_id)) = (
-			shared::env_non_blank(OPENAI_OAUTH_ACCESS_TOKEN_ENV),
-			shared::env_non_blank(OPENAI_OAUTH_ACCOUNT_ID_ENV),
+			self.settings.non_blank(OPENAI_OAUTH_ACCESS_TOKEN_ENV),
+			self.settings.non_blank(OPENAI_OAUTH_ACCOUNT_ID_ENV),
 		) {
 			headers.insert("ChatGPT-Account-ID", account_id.parse()?);
 			token
@@ -683,7 +689,7 @@ impl AiProvider for OpenAiProvider {
 
 	fn get_api_key(&self) -> Result<String> {
 		// Check for OAuth tokens first (priority)
-		if shared::env_non_blank(OPENAI_OAUTH_ACCESS_TOKEN_ENV).is_ok() {
+		if self.settings.non_blank(OPENAI_OAUTH_ACCESS_TOKEN_ENV).is_ok() {
 			return Err(anyhow::anyhow!(
 				"Using OAuth authentication. API key not available when {} is set.",
 				OPENAI_OAUTH_ACCESS_TOKEN_ENV
@@ -691,7 +697,7 @@ impl AiProvider for OpenAiProvider {
 		}
 
 		// Fall back to API key
-		match shared::env_non_blank(OPENAI_API_KEY_ENV) {
+		match self.settings.non_blank(OPENAI_API_KEY_ENV) {
             Ok(key) => Ok(key),
             Err(_) => Err(anyhow::anyhow!(
                 "OpenAI API key not found in environment variable: {}. Set either {} for API key auth or {} + {} for OAuth.",
@@ -924,7 +930,7 @@ impl AiProvider for OpenAiProvider {
 		}
 
 		// Execute the request with retry logic
-		let api_url = env::var(OPENAI_API_URL_ENV).unwrap_or_else(|_| OPENAI_API_URL.to_string());
+		let api_url = self.settings.url(OPENAI_API_URL_ENV, OPENAI_API_URL);
 
 		let response = execute_openai_request(
 			auth_headers,
@@ -948,7 +954,7 @@ impl AiProvider for OpenAiProvider {
 	async fn count_input_tokens(&self, model: &str, text: &str) -> Result<u64> {
 		// No per-call key reaches this method: the credential is the process one.
 		let auth_headers = self.auth_headers(&ChatCompletionParams::new(&[], model, 0))?;
-		let api_url = env::var(OPENAI_API_URL_ENV).unwrap_or_else(|_| OPENAI_API_URL.to_string());
+		let api_url = self.settings.url(OPENAI_API_URL_ENV, OPENAI_API_URL);
 		let request = shared::http_client()
 			.post(format!("{api_url}/input_tokens"))
 			.header("Content-Type", "application/json")

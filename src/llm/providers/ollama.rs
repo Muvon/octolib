@@ -26,9 +26,8 @@
 //! pre-warm is a one-token completion that restarts the timer.
 
 use crate::llm::config::CacheTTL;
-use crate::llm::providers::openai_compat::{
-	chat_completion as openai_compat_chat_completion, get_api_url, get_optional_api_key, OpenAiCompatConfig,
-};
+use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::{AiProvider, KeepalivePolicy};
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use crate::llm::utils::{
@@ -39,7 +38,9 @@ use anyhow::Result;
 
 /// Ollama provider
 #[derive(Debug, Clone)]
-pub struct OllamaProvider;
+pub struct OllamaProvider {
+	settings: Settings,
+}
 
 impl Default for OllamaProvider {
 	fn default() -> Self {
@@ -49,7 +50,11 @@ impl Default for OllamaProvider {
 
 impl OllamaProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -131,7 +136,7 @@ impl AiProvider for OllamaProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		Ok(get_optional_api_key(OLLAMA_API_KEY_ENV))
+		Ok(self.settings.non_blank(OLLAMA_API_KEY_ENV).unwrap_or_default())
 	}
 
 	/// Ollama's OpenAI layer replays reasoning for the trailing assistant
@@ -182,7 +187,7 @@ impl AiProvider for OllamaProvider {
 
 	async fn chat_completion(&self, mut params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(OLLAMA_API_URL_ENV, OLLAMA_API_URL);
+		let api_url = self.settings.url(OLLAMA_API_URL_ENV, OLLAMA_API_URL);
 		let model = params.model.clone();
 
 		if params.cache_prewarm {

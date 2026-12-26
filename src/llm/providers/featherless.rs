@@ -30,10 +30,8 @@
 //! - `FEATHERLESS_API_KEY`: Required API key
 //! - `FEATHERLESS_API_URL`: Optional endpoint override
 
-use super::shared;
-use crate::llm::providers::openai_compat::{
-	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
-};
+use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use crate::llm::utils::{get_model_pricing, PricingTuple};
@@ -41,7 +39,9 @@ use anyhow::Result;
 
 /// Featherless provider
 #[derive(Debug, Clone)]
-pub struct FeatherlessProvider;
+pub struct FeatherlessProvider {
+	settings: Settings,
+}
 
 impl Default for FeatherlessProvider {
 	fn default() -> Self {
@@ -51,7 +51,11 @@ impl Default for FeatherlessProvider {
 
 impl FeatherlessProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -158,7 +162,8 @@ impl AiProvider for FeatherlessProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(FEATHERLESS_API_KEY_ENV)
+		self.settings
+			.non_blank(FEATHERLESS_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("featherless", FEATHERLESS_API_KEY_ENV).into())
 	}
 
@@ -201,7 +206,7 @@ impl AiProvider for FeatherlessProvider {
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(FEATHERLESS_API_URL_ENV, FEATHERLESS_API_URL);
+		let api_url = self.settings.url(FEATHERLESS_API_URL_ENV, FEATHERLESS_API_URL);
 		let model = params.model.clone();
 
 		let mut response = openai_compat_chat_completion(

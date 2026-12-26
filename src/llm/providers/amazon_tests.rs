@@ -210,7 +210,7 @@ fn test_default_api_url_ignores_blank_or_padded_region() {
 	let previous = env::var(AWS_BEDROCK_REGION_ENV).ok();
 	let url = |region: &str| {
 		env::set_var(AWS_BEDROCK_REGION_ENV, region);
-		default_bedrock_api_url()
+		default_bedrock_api_url(&Settings::default())
 	};
 	let blank = [url(""), url("  \n")];
 	let padded = url(" eu-west-1\n");

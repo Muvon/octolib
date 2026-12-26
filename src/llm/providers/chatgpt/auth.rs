@@ -12,7 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Sign in with ChatGPT for open-source, locally run apps.
+//! Sign in with ChatGPT.
+//!
+//! [`start_login`] signs in the host itself: it listens for the browser and
+//! keeps the session in a file. [`AccountSignIn`] signs in one user of a server:
+//! the server stores both halves itself, and the user brings back the address
+//! the browser was sent to.
 //!
 //! OAuth 2.0 authorization code + PKCE against a loopback redirect. There is no
 //! client secret: the first sign-in registers the app dynamically and the
@@ -45,6 +50,21 @@ const PLAN_USAGE_SCOPE: &str = "chatgpt.tokens.use.direct";
 /// First-sign-in registration entrypoint, never a client id to keep.
 const REGISTRATION_CLIENT_ID: &str = "dynamic_agent_client";
 const CALLBACK_PATH: &str = "/callback";
+/// Where the browser of a server's user ends up. Nothing listens there: OpenAI
+/// accepts a loopback address only, and the user copies it from the browser.
+const ACCOUNT_REDIRECT_URI: &str = "http://127.0.0.1:47811/callback";
+/// An access token from a host that runs the sign-in itself. With it the provider
+/// neither reads nor refreshes the session file.
+pub(crate) const CHATGPT_ACCESS_TOKEN_ENV: &str = "CHATGPT_ACCESS_TOKEN";
+/// OAuth error codes after which a refresh token never works again.
+const ENDED_SESSION_CODES: [&str; 6] = [
+	"invalid_grant",
+	"invalid_refresh_token",
+	"token_expired",
+	"refresh_token_expired",
+	"refresh_token_invalidated",
+	"refresh_token_reused",
+];
 /// Upper bound on the callback request line; the real one is a few hundred bytes.
 const MAX_REQUEST_LINE_BYTES: usize = 8192;
 /// Refresh this early so a request and its retries never start on a dying token.
@@ -73,7 +93,7 @@ pub struct ChatGptModel {
 }
 
 /// A signed-in registration: the issued client and its tokens.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Registration {
 	client_id: String,
 	subject: String,
@@ -89,6 +109,24 @@ struct Registration {
 impl Registration {
 	fn expires_soon(&self, now: u64) -> bool {
 		self.expires_at <= now + REFRESH_MARGIN_SECS
+	}
+
+	/// Replace the tokens. The old refresh token stops working.
+	async fn refresh(&mut self, token_url: &str) -> Result<()> {
+		let tokens: RefreshResponse = token_request(
+			token_url,
+			&[
+				("grant_type", "refresh_token"),
+				("client_id", self.client_id.as_str()),
+				("refresh_token", self.refresh_token.as_str()),
+				("resource", RESOURCE),
+			],
+		)
+		.await?;
+		self.access_token = tokens.access_token;
+		self.refresh_token = tokens.refresh_token;
+		self.expires_at = unix_now()? + tokens.expires_in;
+		Ok(())
 	}
 }
 
@@ -115,16 +153,259 @@ struct IdTokenClaims {
 	email: Option<String>,
 }
 
-/// A sign-in waiting for the user to approve access in the browser.
-pub struct PendingLogin {
-	listener: TcpListener,
-	authorize_url: String,
+/// The ChatGPT session is over: the user has to sign in again.
+#[derive(Debug, thiserror::Error)]
+#[error("The ChatGPT sign-in has ended; sign in again")]
+pub struct SessionEnded;
+
+/// One authorization request and what is needed to check and redeem its answer.
+#[derive(Serialize, Deserialize)]
+struct Attempt {
 	redirect_uri: String,
 	state: String,
 	nonce: String,
 	code_verifier: String,
 	/// Issued client id of an earlier registration; `None` on first sign-in.
 	saved_client_id: Option<String>,
+}
+
+impl Attempt {
+	fn new(redirect_uri: String, saved_client_id: Option<String>) -> Self {
+		Self {
+			redirect_uri,
+			state: random_token(),
+			nonce: random_token(),
+			code_verifier: format!("{}{}", random_token(), random_token()),
+			saved_client_id,
+		}
+	}
+
+	fn authorize_url(&self, app_name: &str, host_id: &str) -> Result<String> {
+		let code_challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(self.code_verifier.as_bytes()));
+		Ok(reqwest::Url::parse_with_params(
+			AUTHORIZE_URL,
+			[
+				(
+					"client_id",
+					self.saved_client_id.as_deref().unwrap_or(REGISTRATION_CLIENT_ID),
+				),
+				("agent_name_hint", app_name),
+				("ext_agent_host_id", host_id),
+				("response_type", "code"),
+				("redirect_uri", self.redirect_uri.as_str()),
+				("scope", SCOPE),
+				("resource", RESOURCE),
+				("state", self.state.as_str()),
+				("nonce", self.nonce.as_str()),
+				("code_challenge_method", "S256"),
+				("code_challenge", code_challenge.as_str()),
+			],
+		)?
+		.to_string())
+	}
+
+	/// Check the browser's answer. Returns the client id and code to redeem.
+	fn accept(&self, callback: &HashMap<String, String>) -> Result<(String, String)> {
+		if let Some(error) = callback.get("error") {
+			anyhow::bail!(
+				"ChatGPT sign-in was not approved: {} {}",
+				error,
+				callback
+					.get("error_description")
+					.map(String::as_str)
+					.unwrap_or_default()
+			);
+		}
+		anyhow::ensure!(
+			callback.get("state") == Some(&self.state),
+			"ChatGPT sign-in callback state does not match; start the sign-in again"
+		);
+		let code = callback
+			.get("code")
+			.context("ChatGPT sign-in callback has no authorization code")?;
+		// A first sign-in registers the app; the callback carries the issued id.
+		let client_id = callback
+			.get("client_id")
+			.or(self.saved_client_id.as_ref())
+			.context("ChatGPT sign-in callback has no client id")?;
+		Ok((client_id.clone(), code.clone()))
+	}
+
+	async fn redeem(&self, token_url: &str, client_id: String, code: &str) -> Result<Registration> {
+		let tokens: CodeExchangeResponse = token_request(
+			token_url,
+			&[
+				("grant_type", "authorization_code"),
+				("client_id", client_id.as_str()),
+				("code", code),
+				("code_verifier", self.code_verifier.as_str()),
+				("redirect_uri", self.redirect_uri.as_str()),
+				("resource", RESOURCE),
+			],
+		)
+		.await?;
+		anyhow::ensure!(
+			tokens.scope.split_whitespace().any(|scope| scope == PLAN_USAGE_SCOPE),
+			"ChatGPT plan usage was not granted (granted scopes: {})",
+			tokens.scope
+		);
+		let claims = id_token_claims(&tokens.id_token)?;
+		anyhow::ensure!(
+			claims.nonce == self.nonce,
+			"ChatGPT ID token nonce does not match; start the sign-in again"
+		);
+		Ok(Registration {
+			client_id,
+			subject: claims.sub,
+			email: claims.email,
+			id_token: tokens.id_token,
+			access_token: tokens.access_token,
+			refresh_token: tokens.refresh_token,
+			expires_at: unix_now()? + tokens.expires_in,
+			scope: tokens.scope,
+		})
+	}
+}
+
+/// A sign-in of one user of a server, between the two halves. The server keeps
+/// it secret and gives the user only [`AccountSignIn::authorize_url`].
+#[derive(Serialize, Deserialize)]
+pub struct AccountSignIn {
+	host_id: String,
+	attempt: Attempt,
+}
+
+impl AccountSignIn {
+	/// Begin a sign-in, reusing the registration of the session it replaces.
+	pub fn begin(previous: Option<&AccountSession>) -> Self {
+		Self {
+			host_id: previous.map_or_else(new_host_id, |session| session.host_id.clone()),
+			attempt: Attempt::new(
+				ACCOUNT_REDIRECT_URI.to_owned(),
+				previous.map(|session| session.registration.client_id.clone()),
+			),
+		}
+	}
+
+	/// The page where the user approves access. `app_name` is suggested as the
+	/// agent name there.
+	pub fn authorize_url(&self, app_name: &str) -> Result<String> {
+		self.attempt.authorize_url(app_name, &self.host_id)
+	}
+
+	/// Redeem the address the browser was sent to after the approval.
+	pub async fn finish(&self, callback_url: &str) -> Result<AccountSession> {
+		self.finish_at(TOKEN_URL, callback_url).await
+	}
+
+	async fn finish_at(&self, token_url: &str, callback_url: &str) -> Result<AccountSession> {
+		let url = reqwest::Url::parse(callback_url.trim())
+			.ok()
+			.filter(|url| url.path() == CALLBACK_PATH)
+			.context("This is not the address ChatGPT sent the browser to")?;
+		let (client_id, code) = self.attempt.accept(&url.query_pairs().into_owned().collect())?;
+		Ok(AccountSession {
+			host_id: self.host_id.clone(),
+			registration: self.attempt.redeem(token_url, client_id, &code).await?,
+		})
+	}
+}
+
+/// The ChatGPT session of one user of a server, which stores it as a secret.
+#[derive(Serialize, Deserialize)]
+pub struct AccountSession {
+	host_id: String,
+	registration: Registration,
+}
+
+impl AccountSession {
+	pub fn from_secret(secret: &str) -> Result<Self> {
+		// The parse error may quote a token.
+		serde_json::from_str(secret).map_err(|_| anyhow::anyhow!("Invalid ChatGPT session"))
+	}
+
+	pub fn to_secret(&self) -> Result<String> {
+		Ok(serde_json::to_string(self)?)
+	}
+
+	/// The account's address, when ChatGPT shares one.
+	pub fn email(&self) -> Option<&str> {
+		self.registration.email.as_deref()
+	}
+
+	pub fn access_token(&self) -> &str {
+		&self.registration.access_token
+	}
+
+	pub(crate) fn secrets(&self) -> Vec<String> {
+		vec![
+			self.registration.access_token.clone(),
+			self.registration.refresh_token.clone(),
+			self.registration.id_token.clone(),
+		]
+	}
+
+	/// Whether the access token is too close to its end to start a request on.
+	pub fn needs_refresh(&self) -> Result<bool> {
+		Ok(self.registration.expires_soon(unix_now()?))
+	}
+
+	/// The session with new tokens. The refresh token rotates, so the caller
+	/// stores the result and lets no other refresh of this session run beside it.
+	/// Fails with [`SessionEnded`] once the user has to sign in again.
+	pub async fn refreshed(&self) -> Result<Self> {
+		self.refreshed_at(TOKEN_URL).await
+	}
+
+	async fn refreshed_at(&self, token_url: &str) -> Result<Self> {
+		let mut registration = self.registration.clone();
+		registration.refresh(token_url).await?;
+		Ok(Self {
+			host_id: self.host_id.clone(),
+			registration,
+		})
+	}
+}
+
+/// Whose session a request runs on.
+#[derive(Clone)]
+pub(super) enum Session {
+	/// The host's own, kept and refreshed in a file.
+	Saved,
+	/// A token whose owner refreshes it.
+	Token(String),
+}
+
+impl Session {
+	/// Send a replayable request, recovering once on 401 where the session can.
+	pub(super) async fn send<F: std::future::Future<Output = Result<shared::CapturedResponse>>>(
+		&self,
+		request: reqwest::RequestBuilder,
+		send: impl Fn(reqwest::RequestBuilder) -> F,
+	) -> Result<shared::CapturedResponse> {
+		match self {
+			Self::Saved => send_authenticated(request, send).await,
+			Self::Token(token) => send(request.bearer_auth(token)).await,
+		}
+	}
+
+	#[cfg(feature = "websockets")]
+	pub(super) async fn access_token(&self, rejected_token: Option<&str>) -> Result<String> {
+		match self {
+			Self::Saved => access_token_at(&auth_dir()?.join(AUTH_FILE), TOKEN_URL, rejected_token).await,
+			Self::Token(token) => {
+				anyhow::ensure!(rejected_token.is_none(), "ChatGPT rejected the access token");
+				Ok(token.clone())
+			}
+		}
+	}
+}
+
+/// A sign-in waiting for the user to approve access in the browser.
+pub struct PendingLogin {
+	listener: TcpListener,
+	authorize_url: String,
+	attempt: Attempt,
 	auth_path: PathBuf,
 }
 
@@ -150,40 +431,12 @@ pub async fn start_login(app_name: &str) -> Result<PendingLogin> {
 		.await
 		.context("Could not open the sign-in callback listener")?;
 	let redirect_uri = format!("http://127.0.0.1:{}{}", listener.local_addr()?.port(), CALLBACK_PATH);
-	let state = random_token();
-	let nonce = random_token();
-	let code_verifier = format!("{}{}", random_token(), random_token());
-	let code_challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()));
-
-	let authorize_url = reqwest::Url::parse_with_params(
-		AUTHORIZE_URL,
-		[
-			(
-				"client_id",
-				saved_client_id.as_deref().unwrap_or(REGISTRATION_CLIENT_ID),
-			),
-			("agent_name_hint", app_name),
-			("ext_agent_host_id", host_id.as_str()),
-			("response_type", "code"),
-			("redirect_uri", redirect_uri.as_str()),
-			("scope", SCOPE),
-			("resource", RESOURCE),
-			("state", state.as_str()),
-			("nonce", nonce.as_str()),
-			("code_challenge_method", "S256"),
-			("code_challenge", code_challenge.as_str()),
-		],
-	)?
-	.to_string();
+	let attempt = Attempt::new(redirect_uri, saved_client_id);
 
 	Ok(PendingLogin {
 		listener,
-		authorize_url,
-		redirect_uri,
-		state,
-		nonce,
-		code_verifier,
-		saved_client_id,
+		authorize_url: attempt.authorize_url(app_name, &host_id)?,
+		attempt,
 		auth_path,
 	})
 }
@@ -200,67 +453,12 @@ impl PendingLogin {
 
 	async fn finish_with_token_url(self, token_url: &str) -> Result<Account> {
 		let callback = wait_for_callback(&self.listener).await?;
-		if let Some(error) = callback.get("error") {
-			anyhow::bail!(
-				"ChatGPT sign-in was not approved: {} {}",
-				error,
-				callback
-					.get("error_description")
-					.map(String::as_str)
-					.unwrap_or_default()
-			);
-		}
-		anyhow::ensure!(
-			callback.get("state") == Some(&self.state),
-			"ChatGPT sign-in callback state does not match; start the sign-in again"
-		);
-		let code = callback
-			.get("code")
-			.context("ChatGPT sign-in callback has no authorization code")?;
-		// A first sign-in registers the app; the callback carries the issued id.
-		let client_id = match callback.get("client_id") {
-			Some(issued) => issued.clone(),
-			None => self
-				.saved_client_id
-				.context("ChatGPT sign-in callback has no client id")?,
-		};
+		let (client_id, code) = self.attempt.accept(&callback)?;
 
 		// Serialize the exchange as well as the write: both login and refresh
 		// can rotate the server-side credentials for this registration.
 		let _lock = lock_refresh(&self.auth_path).await?;
-		let tokens: CodeExchangeResponse = token_request(
-			token_url,
-			&[
-				("grant_type", "authorization_code"),
-				("client_id", client_id.as_str()),
-				("code", code.as_str()),
-				("code_verifier", self.code_verifier.as_str()),
-				("redirect_uri", self.redirect_uri.as_str()),
-				("resource", RESOURCE),
-			],
-		)
-		.await?;
-		anyhow::ensure!(
-			tokens.scope.split_whitespace().any(|scope| scope == PLAN_USAGE_SCOPE),
-			"ChatGPT plan usage was not granted (granted scopes: {})",
-			tokens.scope
-		);
-		let claims = id_token_claims(&tokens.id_token)?;
-		anyhow::ensure!(
-			claims.nonce == self.nonce,
-			"ChatGPT ID token nonce does not match; start the sign-in again"
-		);
-
-		let registration = Registration {
-			client_id,
-			subject: claims.sub,
-			email: claims.email,
-			id_token: tokens.id_token,
-			access_token: tokens.access_token,
-			refresh_token: tokens.refresh_token,
-			expires_at: unix_now()? + tokens.expires_in,
-			scope: tokens.scope,
-		};
+		let registration = self.attempt.redeem(token_url, client_id, &code).await?;
 		save_registration(&self.auth_path, &registration)?;
 
 		Ok(Account {
@@ -306,7 +504,7 @@ pub async fn list_models() -> Result<Vec<ChatGptModel>> {
 }
 
 /// Send a replayable request with current credentials, recovering once on 401.
-pub(super) async fn send_authenticated<F: std::future::Future<Output = Result<shared::CapturedResponse>>>(
+async fn send_authenticated<F: std::future::Future<Output = Result<shared::CapturedResponse>>>(
 	request: reqwest::RequestBuilder,
 	send: impl Fn(reqwest::RequestBuilder) -> F,
 ) -> Result<shared::CapturedResponse> {
@@ -343,29 +541,14 @@ async fn access_token_at(path: &Path, token_url: &str, rejected_token: Option<&s
 	// Another request or login may have replaced the rejected token while we waited.
 	let mut registration = require_registration(path)?;
 	if needs_refresh(&registration)? {
-		let tokens: RefreshResponse = token_request(
-			token_url,
-			&[
-				("grant_type", "refresh_token"),
-				("client_id", registration.client_id.as_str()),
-				("refresh_token", registration.refresh_token.as_str()),
-				("resource", RESOURCE),
-			],
-		)
-		.await
-		.context("Refreshing the ChatGPT session failed; sign in again with `octomind login chatgpt --force`")?;
-		registration.access_token = tokens.access_token;
-		registration.refresh_token = tokens.refresh_token;
-		registration.expires_at = unix_now()? + tokens.expires_in;
+		registration
+			.refresh(token_url)
+			.await
+			.context("Refreshing the ChatGPT session failed; sign in again with `octomind login chatgpt --force`")?;
 		save_registration(path, &registration)?;
 	}
 
 	Ok(registration.access_token)
-}
-
-#[cfg(feature = "websockets")]
-pub(super) async fn access_token(rejected_token: Option<&str>) -> Result<String> {
-	access_token_at(&auth_dir()?.join(AUTH_FILE), TOKEN_URL, rejected_token).await
 }
 
 /// The stored access token without refreshing it; proves a sign-in exists.
@@ -388,13 +571,17 @@ fn random_token() -> String {
 	uuid::Uuid::new_v4().simple().to_string()
 }
 
+fn new_host_id() -> String {
+	format!("urn:uuid:{}", uuid::Uuid::new_v4())
+}
+
 /// This host's `ext_agent_host_id`, created and persisted before its first sign-in.
 fn host_id(dir: &Path) -> Result<String> {
 	let path = dir.join(HOST_ID_FILE);
 	match fs::read_to_string(&path) {
 		Ok(id) => Ok(id.trim().to_string()),
 		Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-			let id = format!("urn:uuid:{}", uuid::Uuid::new_v4());
+			let id = new_host_id();
 			write_private(&path, id.as_bytes())?;
 			Ok(id)
 		}
@@ -475,10 +662,27 @@ async fn read_json<T: DeserializeOwned>(response: reqwest::Response, source: &st
 		.await
 		.with_context(|| format!("Reading {source} response body (HTTP {status})"))?;
 	if !status.is_success() {
-		anyhow::bail!("{} error {}: {}", source, status, body);
+		let error = anyhow::anyhow!("{} error {}: {}", source, status, body);
+		return Err(if ends_session(&body) {
+			error.context(SessionEnded)
+		} else {
+			error
+		});
 	}
 	// The body may hold tokens, so it stays out of the parse error.
 	serde_json::from_str(&body).with_context(|| format!("{} returned an unexpected response", source))
+}
+
+/// Whether an OAuth error body says that the session cannot be refreshed any more.
+/// OpenAI names the code in `error` itself or in `error.code`.
+fn ends_session(body: &str) -> bool {
+	serde_json::from_str::<serde_json::Value>(body).is_ok_and(|body| {
+		let error = &body["error"];
+		error
+			.as_str()
+			.or_else(|| error["code"].as_str())
+			.is_some_and(|code| ENDED_SESSION_CODES.contains(&code))
+	})
 }
 
 /// Claims of the ID token. Its signature is not checked: the token comes
@@ -565,6 +769,23 @@ async fn read_request(stream: &mut TcpStream) -> Result<reqwest::Url> {
 	let line = std::str::from_utf8(&buffer[..line_end])?;
 	let target = line.split(' ').nth(1).context("malformed request line")?;
 	Ok(reqwest::Url::parse(&format!("http://127.0.0.1{target}"))?)
+}
+
+#[cfg(test)]
+pub(crate) fn test_session(access_token: &str, expires_at: u64) -> AccountSession {
+	AccountSession {
+		host_id: new_host_id(),
+		registration: Registration {
+			client_id: "client".to_owned(),
+			subject: "user".to_owned(),
+			email: None,
+			id_token: String::new(),
+			access_token: access_token.to_owned(),
+			refresh_token: "refresh".to_owned(),
+			expires_at,
+			scope: SCOPE.to_owned(),
+		},
+	}
 }
 
 #[cfg(test)]

@@ -27,10 +27,8 @@
 //! - `GROQ_API_KEY`: Required API key
 //! - `GROQ_API_URL`: Optional endpoint override
 
-use super::shared;
-use crate::llm::providers::openai_compat::{
-	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
-};
+use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use crate::llm::utils::PricingTuple;
@@ -38,7 +36,9 @@ use anyhow::Result;
 
 /// Groq provider
 #[derive(Debug, Clone)]
-pub struct GroqProvider;
+pub struct GroqProvider {
+	settings: Settings,
+}
 
 impl Default for GroqProvider {
 	fn default() -> Self {
@@ -48,7 +48,11 @@ impl Default for GroqProvider {
 
 impl GroqProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -104,7 +108,8 @@ impl AiProvider for GroqProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(GROQ_API_KEY_ENV)
+		self.settings
+			.non_blank(GROQ_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("groq", GROQ_API_KEY_ENV).into())
 	}
 
@@ -139,7 +144,7 @@ impl AiProvider for GroqProvider {
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(GROQ_API_URL_ENV, GROQ_API_URL);
+		let api_url = self.settings.url(GROQ_API_URL_ENV, GROQ_API_URL);
 		let model = params.model.clone();
 
 		let mut response = openai_compat_chat_completion(

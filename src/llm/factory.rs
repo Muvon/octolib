@@ -24,8 +24,10 @@ use crate::llm::providers::{
 };
 // Deprecated: Inception is removed entirely from octolib on 2026-12-28; the
 // factory route stays supported until then.
+use crate::llm::account::AccountCredential;
 #[allow(deprecated)]
 use crate::llm::providers::InceptionProvider;
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use anyhow::Result;
 
@@ -97,45 +99,55 @@ impl ProviderFactory {
 		}
 	}
 
-	/// Create a provider instance based on the provider name
+	/// Create a provider that takes its key, endpoint and options from the environment
 	pub fn create_provider(provider_name: &str) -> Result<Box<dyn AiProvider>> {
+		Self::build(provider_name, Settings::default())
+	}
+
+	/// Create a provider that runs on an account a user brought, and on nothing
+	/// from the environment. See [`crate::llm::account`].
+	pub fn create_account_provider(credential: &AccountCredential) -> Result<Box<dyn AiProvider>> {
+		Self::build(&credential.provider, credential.settings()?)
+	}
+
+	fn build(provider_name: &str, settings: Settings) -> Result<Box<dyn AiProvider>> {
 		match provider_name.to_lowercase().as_str() {
-            "openrouter" => Ok(Box::new(OpenRouterProvider::new())),
-            "openai" => Ok(Box::new(OpenAiProvider::new())),
-            "chatgpt" => Ok(Box::new(ChatGptProvider::new())),
-            "cerebras" => Ok(Box::new(CerebrasProvider::new())),
+            "openrouter" => Ok(Box::new(OpenRouterProvider::with_settings(settings))),
+            "openai" => Ok(Box::new(OpenAiProvider::with_settings(settings))),
+            "chatgpt" => Ok(Box::new(ChatGptProvider::with_settings(settings))),
+            "cerebras" => Ok(Box::new(CerebrasProvider::with_settings(settings))),
             "local" => Ok(Box::new(LocalProvider::new())),
-            "ollama" => Ok(Box::new(OllamaProvider::new())),
-            "anthropic" => Ok(Box::new(AnthropicProvider::new())),
-            "byteplus" => Ok(Box::new(BytePlusProvider::new())),
-            "alibaba" => Ok(Box::new(AlibabaProvider::new())),
-            "google-vertex" => Ok(Box::new(GoogleVertexProvider::new())),
-            "google-studio" => Ok(Box::new(GoogleStudioProvider::new())),
-            "groq" => Ok(Box::new(GroqProvider::new())),
-            "amazon" => Ok(Box::new(AmazonBedrockProvider::new())),
-            "cloudflare" => Ok(Box::new(CloudflareWorkersAiProvider::new())),
-            "deepseek" => Ok(Box::new(DeepSeekProvider::new())),
-            "featherless" => Ok(Box::new(FeatherlessProvider::new())),
-            "fireworks" => Ok(Box::new(FireworksProvider::new())),
-            "hetzner" => Ok(Box::new(HetznerProvider::new())),
+            "ollama" => Ok(Box::new(OllamaProvider::with_settings(settings))),
+            "anthropic" => Ok(Box::new(AnthropicProvider::with_settings(settings))),
+            "byteplus" => Ok(Box::new(BytePlusProvider::with_settings(settings))),
+            "alibaba" => Ok(Box::new(AlibabaProvider::with_settings(settings))),
+            "google-vertex" => Ok(Box::new(GoogleVertexProvider::with_settings(settings))),
+            "google-studio" => Ok(Box::new(GoogleStudioProvider::with_settings(settings))),
+            "groq" => Ok(Box::new(GroqProvider::with_settings(settings))),
+            "amazon" => Ok(Box::new(AmazonBedrockProvider::with_settings(settings))),
+            "cloudflare" => Ok(Box::new(CloudflareWorkersAiProvider::with_settings(settings))),
+            "deepseek" => Ok(Box::new(DeepSeekProvider::with_settings(settings))),
+            "featherless" => Ok(Box::new(FeatherlessProvider::with_settings(settings))),
+            "fireworks" => Ok(Box::new(FireworksProvider::with_settings(settings))),
+            "hetzner" => Ok(Box::new(HetznerProvider::with_settings(settings))),
             // Deprecated: removed entirely on 2026-12-28; route stays until then.
             #[allow(deprecated)]
             "inception" => Ok(Box::new(InceptionProvider::new())),
-            "isoquant" => Ok(Box::new(IsoquantProvider::new())),
-            "meta" => Ok(Box::new(MetaProvider::new())),
-            "minimax" => Ok(Box::new(MinimaxProvider::new())),
-            "moonshot" | "kimi" => Ok(Box::new(MoonshotProvider::new())),
-            "nvidia" => Ok(Box::new(NvidiaProvider::new())),
+            "isoquant" => Ok(Box::new(IsoquantProvider::with_settings(settings))),
+            "meta" => Ok(Box::new(MetaProvider::with_settings(settings))),
+            "minimax" => Ok(Box::new(MinimaxProvider::with_settings(settings))),
+            "moonshot" | "kimi" => Ok(Box::new(MoonshotProvider::with_settings(settings))),
+            "nvidia" => Ok(Box::new(NvidiaProvider::with_settings(settings))),
             "octohub" => Ok(Box::new(OctoHubProvider::new())),
-            "opencode-zen" => Ok(Box::new(OpenCodeZenProvider::new())),
-            "opencode-go" => Ok(Box::new(OpenCodeGoProvider::new())),
-            "reflection" => Ok(Box::new(ReflectionProvider::new())),
-            "tinker" => Ok(Box::new(TinkerProvider::new())),
-            "together" => Ok(Box::new(TogetherProvider::new())),
-            "webwright" => Ok(Box::new(WebWrightProvider::new())),
-            "xai" => Ok(Box::new(XaiProvider::new())),
-            "xiaomi" => Ok(Box::new(XiaomiProvider::new())),
-            "zai" => Ok(Box::new(ZaiProvider::new())),
+            "opencode-zen" => Ok(Box::new(OpenCodeZenProvider::with_settings(settings))),
+            "opencode-go" => Ok(Box::new(OpenCodeGoProvider::with_settings(settings))),
+            "reflection" => Ok(Box::new(ReflectionProvider::with_settings(settings))),
+            "tinker" => Ok(Box::new(TinkerProvider::with_settings(settings))),
+            "together" => Ok(Box::new(TogetherProvider::with_settings(settings))),
+            "webwright" => Ok(Box::new(WebWrightProvider::with_settings(settings))),
+            "xai" => Ok(Box::new(XaiProvider::with_settings(settings))),
+            "xiaomi" => Ok(Box::new(XiaomiProvider::with_settings(settings))),
+            "zai" => Ok(Box::new(ZaiProvider::with_settings(settings))),
             "cli" => Err(anyhow::anyhow!(
                 "CLI provider requires a model string like 'cli:<backend>/<model>'. Use ProviderFactory::get_provider_for_model instead."
             )),

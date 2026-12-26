@@ -319,17 +319,20 @@ fn catalog_url_drops_userinfo_query_and_fragment() {
 #[serial_test::serial]
 fn empty_mode_and_url_variables_behave_like_unset() {
 	let unset = EnvGuard::new().remove("ISOQUANT_API_MODE").remove("ISOQUANT_API_URL");
-	let expected = (configured_mode_env().unwrap(), api_url_env());
+	let expected = (
+		configured_mode_env(&Settings::default()).unwrap(),
+		api_url_env(&Settings::default()),
+	);
 	let expected_endpoint = select_endpoint(expected.0, expected.1.as_deref(), DEEPSEEK);
 	drop(unset);
 
 	let _env = EnvGuard::new().set("ISOQUANT_API_MODE", "").set("ISOQUANT_API_URL", "");
-	let mode = configured_mode_env().unwrap();
-	let url = api_url_env();
+	let mode = configured_mode_env(&Settings::default()).unwrap();
+	let url = api_url_env(&Settings::default());
 	assert_eq!(mode, None);
 	assert_eq!(url, None);
 	assert_eq!(select_endpoint(mode, url.as_deref(), DEEPSEEK), expected_endpoint);
-	assert_eq!(configured_mode(DEEPSEEK), expected_endpoint.0);
+	assert_eq!(configured_mode(&Settings::default(), DEEPSEEK), expected_endpoint.0);
 }
 
 #[test]

@@ -27,10 +27,8 @@
 //! - `BYTEPLUS_API_KEY`: Required API key
 //! - `BYTEPLUS_API_URL`: Optional endpoint override (e.g. coding plan URL)
 
-use super::shared;
-use crate::llm::providers::openai_compat::{
-	chat_completion as openai_compat_chat_completion, get_api_url, OpenAiCompatConfig,
-};
+use crate::llm::providers::openai_compat::{chat_completion as openai_compat_chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use crate::llm::utils::{normalize_model_name, PricingTuple};
@@ -38,7 +36,9 @@ use anyhow::Result;
 
 /// BytePlus ModelArk provider
 #[derive(Debug, Clone)]
-pub struct BytePlusProvider;
+pub struct BytePlusProvider {
+	settings: Settings,
+}
 
 impl Default for BytePlusProvider {
 	fn default() -> Self {
@@ -48,12 +48,16 @@ impl Default for BytePlusProvider {
 
 impl BytePlusProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
 pub(crate) const BYTEPLUS_API_KEY_ENV: &str = "BYTEPLUS_API_KEY";
-const BYTEPLUS_API_URL_ENV: &str = "BYTEPLUS_API_URL";
+pub(crate) const BYTEPLUS_API_URL_ENV: &str = "BYTEPLUS_API_URL";
 const BYTEPLUS_API_URL: &str = "https://ark.ap-southeast.bytepluses.com/api/v3/chat/completions";
 
 // BytePlus ModelArk pricing (per 1M tokens in USD) - Sep 2026
@@ -152,7 +156,8 @@ impl AiProvider for BytePlusProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(BYTEPLUS_API_KEY_ENV)
+		self.settings
+			.non_blank(BYTEPLUS_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("byteplus", BYTEPLUS_API_KEY_ENV).into())
 	}
 
@@ -186,7 +191,7 @@ impl AiProvider for BytePlusProvider {
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(BYTEPLUS_API_URL_ENV, BYTEPLUS_API_URL);
+		let api_url = self.settings.url(BYTEPLUS_API_URL_ENV, BYTEPLUS_API_URL);
 		let model = params.model.clone();
 
 		let mut response = openai_compat_chat_completion(

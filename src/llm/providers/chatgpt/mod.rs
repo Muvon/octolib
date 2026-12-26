@@ -13,7 +13,8 @@
 // limitations under the License.
 
 //! ChatGPT plan usage: Responses API requests billed to the user's ChatGPT
-//! subscription through Sign in with ChatGPT (see [`start_login`]).
+//! subscription through Sign in with ChatGPT (see [`start_login`] for the host's
+//! own session and [`AccountSignIn`] for the users of a server).
 //!
 //! Requests default to HTTP/SSE. The optional `websockets` feature enables
 //! per-request WebSocket selection through `ChatGptTransport`. Both transports
@@ -25,9 +26,16 @@ mod http;
 #[cfg(feature = "websockets")]
 mod websocket;
 
-pub use auth::{current_account, list_models, start_login, Account, ChatGptModel, PendingLogin};
+#[cfg(test)]
+pub(crate) use auth::test_session;
+pub(crate) use auth::CHATGPT_ACCESS_TOKEN_ENV;
+pub use auth::{
+	current_account, list_models, start_login, Account, AccountSession, AccountSignIn, ChatGptModel, PendingLogin,
+	SessionEnded,
+};
 
 use super::openai::{self, OpenAiProvider};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{
 	ChatCompletionParams, ChatGptTransport, FunctionDefinition, Message, ModelPricing, ProviderResponse,
@@ -43,11 +51,23 @@ const SESSION_HEADER: &str = "session-id";
 
 /// ChatGPT subscription provider (`chatgpt:<model>`).
 #[derive(Debug, Clone, Default)]
-pub struct ChatGptProvider;
+pub struct ChatGptProvider {
+	settings: Settings,
+}
 
 impl ChatGptProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
+	}
+
+	fn session(&self) -> auth::Session {
+		self.settings
+			.non_blank(CHATGPT_ACCESS_TOKEN_ENV)
+			.map_or(auth::Session::Saved, auth::Session::Token)
 	}
 }
 
@@ -63,25 +83,28 @@ impl AiProvider for ChatGptProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		auth::stored_access_token()
+		match self.session() {
+			auth::Session::Saved => auth::stored_access_token(),
+			auth::Session::Token(token) => Ok(token),
+		}
 	}
 
 	fn get_max_input_tokens(&self, model: &str) -> usize {
-		OpenAiProvider.get_max_input_tokens(model)
+		OpenAiProvider::new().get_max_input_tokens(model)
 	}
 
 	fn supports_vision(&self, model: &str) -> bool {
-		OpenAiProvider.supports_vision(model)
+		OpenAiProvider::new().supports_vision(model)
 	}
 
 	fn supports_structured_output(&self, model: &str) -> bool {
-		OpenAiProvider.supports_structured_output(model)
+		OpenAiProvider::new().supports_structured_output(model)
 	}
 
 	/// Real per-token API prices, whatever the subscription covers, so cost
 	/// reports actual model consumption.
 	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
-		OpenAiProvider.get_model_pricing(model)
+		OpenAiProvider::new().get_model_pricing(model)
 	}
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
@@ -90,11 +113,11 @@ impl AiProvider for ChatGptProvider {
 		let start_time = std::time::Instant::now();
 		let (request_body, response_json) = match params.chatgpt_transport {
 			ChatGptTransport::Http => {
-				let response = http::complete(&params, &request_body).await?;
+				let response = http::complete(&self.session(), &params, &request_body).await?;
 				(request_body, response)
 			}
 			#[cfg(feature = "websockets")]
-			ChatGptTransport::WebSocket => websocket::complete(&params, request_body).await?,
+			ChatGptTransport::WebSocket => websocket::complete(&self.session(), &params, request_body).await?,
 		};
 		let request_time_ms = start_time.elapsed().as_millis() as u64;
 

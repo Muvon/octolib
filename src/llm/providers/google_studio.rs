@@ -31,22 +31,28 @@ use crate::llm::providers::google_vertex::{
 	calculate_usage_cost, fetch_available_models, gemini_max_input_tokens, get_cached_input_limit,
 	is_gemini_4_generation, is_model_cached, pricing_at, CachedModel,
 };
-use crate::llm::providers::openai_compat::{chat_completion, get_api_url, OpenAiCompatConfig};
+use crate::llm::providers::openai_compat::{chat_completion, OpenAiCompatConfig};
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
 use crate::llm::utils::normalize_model_name;
 use anyhow::Result;
 use serde::Deserialize;
-use std::env;
 use tokio::sync::OnceCell;
 
 /// Google AI Studio provider
 #[derive(Debug, Clone, Default)]
-pub struct GoogleStudioProvider;
+pub struct GoogleStudioProvider {
+	settings: Settings,
+}
 
 impl GoogleStudioProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -95,7 +101,7 @@ impl AiProvider for GoogleStudioProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		match env::var(GOOGLE_STUDIO_API_KEY_ENV) {
+		match self.settings.var(GOOGLE_STUDIO_API_KEY_ENV) {
 			Ok(key) if !key.trim().is_empty() => Ok(key),
 			_ => Err(anyhow::anyhow!(
 				"Google AI Studio API key not found in environment variable: {}. \
@@ -147,7 +153,7 @@ impl AiProvider for GoogleStudioProvider {
 
 	async fn chat_completion(&self, params: ChatCompletionParams) -> Result<ProviderResponse> {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
-		let api_url = get_api_url(GOOGLE_STUDIO_API_URL_ENV, GOOGLE_STUDIO_API_URL);
+		let api_url = self.settings.url(GOOGLE_STUDIO_API_URL_ENV, GOOGLE_STUDIO_API_URL);
 		let model = params.model.clone();
 
 		// Lazy-load available models on first call (errors silently ignored; retries next call)
@@ -191,7 +197,7 @@ impl AiProvider for GoogleStudioProvider {
 	}
 
 	async fn count_input_tokens(&self, model: &str, text: &str) -> Result<u64> {
-		let chat_api_url = get_api_url(GOOGLE_STUDIO_API_URL_ENV, GOOGLE_STUDIO_API_URL);
+		let chat_api_url = self.settings.url(GOOGLE_STUDIO_API_URL_ENV, GOOGLE_STUDIO_API_URL);
 		let request = super::shared::http_client()
 			.post(native_count_tokens_url(&chat_api_url, model)?)
 			.header("Content-Type", "application/json")

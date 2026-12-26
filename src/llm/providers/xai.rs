@@ -22,6 +22,7 @@
 use super::shared;
 use crate::errors::ProviderError;
 use crate::llm::retry;
+use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{
 	ChatCompletionParams, Message, ModelPricing, OutputFormat, ProviderExchange, ProviderResponse, ReasoningEffort,
@@ -31,7 +32,6 @@ use crate::llm::utils::{get_model_pricing, normalize_strict_schema, PricingTuple
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use std::env;
 
 pub(crate) const XAI_API_KEY_ENV: &str = "XAI_API_KEY";
 const XAI_API_URL_ENV: &str = "XAI_API_URL";
@@ -645,11 +645,17 @@ async fn execute_request(
 
 /// xAI provider using the native Responses API.
 #[derive(Debug, Clone, Default)]
-pub struct XaiProvider;
+pub struct XaiProvider {
+	settings: Settings,
+}
 
 impl XaiProvider {
 	pub fn new() -> Self {
-		Self
+		Self::with_settings(Settings::default())
+	}
+
+	pub(crate) fn with_settings(settings: Settings) -> Self {
+		Self { settings }
 	}
 }
 
@@ -664,7 +670,8 @@ impl AiProvider for XaiProvider {
 	}
 
 	fn get_api_key(&self) -> Result<String> {
-		shared::env_non_blank(XAI_API_KEY_ENV)
+		self.settings
+			.non_blank(XAI_API_KEY_ENV)
 			.map_err(|_| crate::errors::missing_api_key("xai", XAI_API_KEY_ENV).into())
 	}
 
@@ -712,7 +719,7 @@ impl AiProvider for XaiProvider {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let previous = resolve_previous_response_id(&params.messages, params.previous_id.clone());
 		let request = build_request(&params, previous.as_deref());
-		let api_url = env::var(XAI_API_URL_ENV).unwrap_or_else(|_| XAI_API_URL.to_string());
+		let api_url = self.settings.url(XAI_API_URL_ENV, XAI_API_URL);
 		execute_request(api_key, api_url, params.model.clone(), request, &params).await
 	}
 }

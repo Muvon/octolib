@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.64.0] - 2026-12-26
+
+Speech providers can use provider-specific options, and model pricing catalogs are refreshed.
+
+### ✨ New Features & Enhancements
+
+- **media**: support provider-specific speech options `20587dd2`
+
+### 🐛 Bug Fixes & Stability
+
+- **pricing**: refresh model pricing catalogs `42d7dc48`
+
 ## [0.63.2] - 2026-12-26
 
 Unsupported schema bounds are now moved into descriptions for LLM requests.

@@ -219,9 +219,16 @@ const ROUTED_MEDIA_LANES: &[(&str, &str)] = &[
 	("fal", "fal-ai/flux-2-flex"),
 	("fal", "fal-ai/flux-2-max"),
 	("fal", "fal-ai/flux-2/klein/4b"),
-	("fal", "fal-ai/gpt-image-2"),
+	("fal", "openai/gpt-image-2"),
+	("fal", "openai/gpt-image-2.6/sunburst/text-to-image"),
+	("fal", "openai/gpt-image-2.6/flare/text-to-image"),
+	("fal", "openai/gpt-image-2/edit"),
 	("fal", "fal-ai/ideogram/v3"),
 	("fal", "google/nano-banana-2.1"),
+	("fal", "google/nano-banana-3"),
+	("fal", "meta/muse-image-2"),
+	("fal", "blackforestlabs/flux-3.1/text-to-image"),
+	("fal", "ideogram/v4.6"),
 	("fal", "blackforestlabs/flux-3/text-to-image"),
 	("fal", "ideogram/v4"),
 	("fal", "fal-ai/recraft/v4.1/text-to-image"),
@@ -229,6 +236,12 @@ const ROUTED_MEDIA_LANES: &[(&str, &str)] = &[
 	("fal", "bytedance/seedance-2.0/fast/text-to-video"),
 	("fal", "bytedance/seedance-2.0/mini/text-to-video"),
 	("fal", "bytedance/seedance-2.5/text-to-video"),
+	("fal", "bytedance/seedance-2.6/text-to-video"),
+	("fal", "bytedance/seedance-2.6/flash/text-to-video"),
+	("fal", "blackforestlabs/flux-3.1/text-to-video"),
+	("fal", "meta/muse-video-2/text-to-video"),
+	("fal", "alibaba/happy-wan/text-to-video"),
+	("fal", "kling/v4.5-preview/text-to-video"),
 	("fal", "fal-ai/kling-video/v2/master/text-to-video"),
 	("fal", "minimax/h3/text-to-video"),
 	("fal", "minimax/h3-max/text-to-video"),
@@ -433,7 +446,7 @@ fn megapixel_images_round_up_the_requested_size() {
 	assert_usd(price("fal", "ideogram/v4", quality).usd_per_unit, 0.10);
 	// Prompt expansion is on by default and carries its fee.
 	assert_usd(price("fal", "ideogram/v4", json!({})).usd_per_unit, 0.015 + 0.01);
-	// FLUX 3 tiers in 1024² megapixels at $0.048.
+	// FLUX 3 publishes one price per resolution.
 	assert_usd(
 		price("fal", "blackforestlabs/flux-3/text-to-image", json!({})).usd_per_unit,
 		0.048,
@@ -445,7 +458,7 @@ fn megapixel_images_round_up_the_requested_size() {
 			json!({"resolution": "2k"}),
 		)
 		.usd_per_unit,
-		0.192,
+		0.10,
 	);
 	assert_usd(
 		price(
@@ -454,7 +467,7 @@ fn megapixel_images_round_up_the_requested_size() {
 			json!({"resolution": "8k"}),
 		)
 		.usd_per_unit,
-		0.768,
+		0.607,
 	);
 }
 
@@ -547,4 +560,137 @@ fn sibling_routes_do_not_borrow_a_rule() {
 		"fal-ai"
 	);
 	assert!(get_reference_pricing("replicate", "black-forest-labs/flux.2-pro").is_none());
+}
+
+/// The new lanes at their documented defaults, read 2026-12-26.
+#[test]
+fn december_2026_lanes_cost_what_their_pages_say() {
+	for (model, body, per_unit, quantity) in [
+		("google/nano-banana-3", json!({}), 0.040, None),
+		("google/nano-banana-3", json!({"resolution": "8K"}), 0.401, None),
+		(
+			"google/nano-banana-3",
+			json!({"background": "transparent"}),
+			0.080,
+			None,
+		),
+		("meta/muse-image-2", json!({}), 0.01, None),
+		("meta/muse-image-2/edit", json!({}), 0.01, None),
+		("blackforestlabs/flux-3.1/text-to-image", json!({}), 0.03, None),
+		(
+			"blackforestlabs/flux-3.1/edit-image",
+			json!({"resolution": "4k"}),
+			0.28,
+			None,
+		),
+		("meta/muse-video-2/text-to-video", json!({}), 0.08, Some(5.0)),
+		(
+			"blackforestlabs/flux-3.1/image-to-video",
+			json!({"duration": 5}),
+			0.12,
+			Some(5.0),
+		),
+		(
+			"blackforestlabs/flux-3.1/text-to-video",
+			json!({"resolution": "2160p"}),
+			0.41,
+			Some(20.0),
+		),
+	] {
+		let estimate = price("fal", model, body.clone());
+		assert_usd(estimate.usd_per_unit, per_unit);
+		assert_eq!(estimate.quantity, quantity, "{model} {body}");
+	}
+}
+
+/// "2K tier covers up to 4,194,304 pixels": both sides of that line, the size the
+/// model picks, and an edit, whose size follows a source the request cannot show.
+#[test]
+fn ideogram_4_6_changes_price_above_2048_squared() {
+	const MODEL: &str = "ideogram/v4.6";
+	let size = |width: u64, height: u64| json!({"image_size": {"width": width, "height": height}});
+	assert_usd(price("fal", MODEL, json!({})).usd_per_unit, 0.06);
+	assert_usd(price("fal", MODEL, json!({"image_size": "auto"})).usd_per_unit, 0.06);
+	assert_usd(
+		price("fal", MODEL, json!({"image_size": "square_hd"})).usd_per_unit,
+		0.06,
+	);
+	assert_usd(price("fal", MODEL, size(2048, 2048)).usd_per_unit, 0.06);
+	assert_usd(price("fal", MODEL, size(2080, 2048)).usd_per_unit, 0.12);
+	assert_usd(price("fal", MODEL, json!({"quality": "very_low"})).usd_per_unit, 0.008);
+	let edit = json!({"image_url": "https://example.test/a.png"});
+	assert_usd(price("fal", "ideogram/v4.6/edit", edit).usd_per_unit, 0.20);
+}
+
+/// A length left out is the endpoint's default; an explicit `null` lets the model
+/// choose, which costs the longest clip.
+#[test]
+fn a_null_duration_is_priced_at_the_longest_clip() {
+	for (model, default_secs) in [
+		("alibaba/happy-wan/text-to-video", 5.0),
+		("kling/v4.5-preview/text-to-video", 10.0),
+	] {
+		assert_eq!(price("fal", model, json!({})).quantity, Some(default_secs));
+		assert_eq!(price("fal", model, json!({"duration": null})).quantity, Some(45.0));
+		assert_eq!(price("fal", model, json!({"duration": 3})).quantity, Some(3.0));
+	}
+}
+
+/// Seedance 2.6 has its own token rates on the meter 2.0 uses.
+#[test]
+fn seedance_2_6_bills_its_own_token_rates() {
+	const MODEL: &str = "bytedance/seedance-2.6/text-to-video";
+	const FLASH: &str = "bytedance/seedance-2.6/flash/text-to-video";
+	assert_usd(price("fal", MODEL, json!({})).usd_per_unit, 0.3034 / 0.014 * 0.0234);
+	assert_eq!(price("fal", MODEL, json!({})).quantity, Some(30.0));
+	assert_usd(
+		price("fal", MODEL, json!({"resolution": "4k"})).usd_per_unit,
+		194.4 * 0.0104,
+	);
+	assert_usd(price("fal", FLASH, json!({})).usd_per_unit, 0.3034 / 0.014 * 0.0094);
+}
+
+/// An edit bills its input images too, on every model that meters them.
+#[test]
+fn an_edit_costs_at_least_as_much_as_a_generation() {
+	let one = json!({"image_urls": ["https://example.test/a.png"]});
+	let two = json!({"image_urls": ["https://example.test/a.png", "https://example.test/b.png"]});
+	for model in [
+		"fal-ai/flux-2-pro",
+		"fal-ai/flux-2-flex",
+		"fal-ai/flux-2-max",
+		"fal-ai/flux-2/klein/4b",
+		"google/nano-banana-2.1",
+		"google/nano-banana-3",
+		"openai/gpt-image-2",
+	] {
+		let edit = format!("{model}/edit");
+		let generated = price("fal", model, json!({})).usd_per_unit;
+		let edited = price("fal", &edit, one.clone()).usd_per_unit;
+		assert!(edited > generated, "{edit}: {edited} <= {generated}");
+		assert!(price("fal", &edit, two.clone()).usd_per_unit > edited, "{edit}");
+	}
+	// "including one input image", at the size the table lists.
+	let listed = json!({"image_urls": ["https://example.test/a.png"], "image_size": "square_hd", "quality": "medium"});
+	assert_usd(price("fal", "openai/gpt-image-2/edit", listed).usd_per_unit, 0.061);
+}
+
+/// GPT Image 2.6 at both ends of its quality scale, and what it cannot read.
+#[test]
+fn gpt_image_2_6_prices_size_and_quality() {
+	for version in ["sunburst", "flare"] {
+		let model = format!("openai/gpt-image-2.6/{version}/text-to-image");
+		let usd = |body: Value| price("fal", &model, body).usd_per_unit;
+		assert_usd(usd(json!({})), 0.03612);
+		assert_usd(usd(json!({"quality": "low"})), 0.01689);
+		assert_usd(usd(json!({"quality": "max"})), 0.14445);
+		assert_usd(usd(json!({"quality": "auto"})), 0.14445);
+		assert_usd(usd(json!({"image_size": "square_hd"})), 0.05268);
+		// The model picks the size: the dearest one at that quality.
+		assert_usd(usd(json!({"image_size": "auto"})), 0.17790);
+
+		let edit = format!("openai/gpt-image-2.6/{version}/edit");
+		let one = json!({"image_urls": ["https://example.test/a.png"], "image_size": "landscape_4_3"});
+		assert_usd(price("fal", &edit, one).usd_per_unit, 0.03612 + 0.013);
+	}
 }

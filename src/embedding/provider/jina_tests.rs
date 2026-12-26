@@ -117,6 +117,8 @@ fn test_jina_model_dimensions() {
 #[test]
 fn test_jina_model_validation() {
 	let models = [
+		"jina-embeddings-v5.1-omni-small",
+		"jina-embeddings-v5.1-omni-nano",
 		"jina-embeddings-v5-text-small",
 		"jina-embeddings-v5-text-nano",
 		"jina-embeddings-v5-omni-small",

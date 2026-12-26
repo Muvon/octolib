@@ -190,3 +190,55 @@ async fn image_to_video_posts_the_image_to_video_route() {
 		"kling-video/v3.0/std/image-to-video"
 	);
 }
+
+fn edit_request(model: &str, pictures: usize) -> ImageGenerationRequest {
+	let mut request = ImageGenerationRequest::new("make it night").with_model(model);
+	request.mode = ImageGenerationMode::Edit;
+	request.source_images = vec![
+		MediaSource::Url {
+			url: "https://example.test/a.png".to_string(),
+			media_type: None,
+		};
+		pictures
+	];
+	request
+}
+
+/// Ideogram 4 takes one picture as `image_url`; the list field was ignored and
+/// the image billed.
+#[tokio::test]
+#[serial_test::serial]
+async fn ideogram_edits_the_one_picture_it_is_given() {
+	let (mock, _env) = start_mock(vec![(200, r#"{"request_id":"req-9"}"#.to_string())]);
+	let provider = HiggsfieldMediaProvider::new();
+	let operation = provider
+		.submit_image(edit_request("ideogram/v4.0", 1))
+		.await
+		.expect("request submitted");
+	assert_eq!(operation.handle.expect("handle present").task, MediaTask::ImageEdit);
+	let body: Value = serde_json::from_str(&mock.requests()[0].body).expect("request json");
+	assert_eq!(body["image_url"], "https://example.test/a.png");
+	assert!(body.get("image_urls").is_none());
+
+	let error = provider
+		.submit_image(edit_request("ideogram/v4.0", 2))
+		.await
+		.expect_err("one picture at a time");
+	assert!(matches!(error, MediaError::InvalidRequest(_)), "{error}");
+	assert_eq!(mock.requests().len(), 1);
+}
+
+/// A model with no picture field is refused before it is sent, so nothing is billed.
+#[tokio::test]
+#[serial_test::serial]
+async fn text_only_image_models_refuse_an_edit() {
+	let (mock, _env) = start_mock(vec![(200, r#"{"request_id":"req-9"}"#.to_string())]);
+	for model in TEXT_ONLY_IMAGE_MODELS {
+		let error = HiggsfieldMediaProvider::new()
+			.submit_image(edit_request(model, 1))
+			.await
+			.expect_err("no picture field");
+		assert!(matches!(error, MediaError::UnsupportedTask { .. }), "{model}: {error}");
+	}
+	assert!(mock.requests().is_empty());
+}

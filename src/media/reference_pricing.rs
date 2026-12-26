@@ -129,6 +129,7 @@ const REFERENCE_MEDIA_MODELS: &[MediaPricingEntry] = &[
 	rule("fal", "fal-ai/nano-banana-2", nano_banana_2),
 	rule("fal", "fal-ai/nano-banana-pro", nano_banana_pro),
 	rule("fal", "google/nano-banana-2.1", nano_banana_2_1),
+	rule("fal", "google/nano-banana-3", nano_banana_3),
 	// "$0.03 for the first output megapixel, plus $0.015 per additional input
 	// or output megapixel, with megapixels rounded up".
 	rule("fal", "fal-ai/flux-2-pro", |body| {
@@ -144,11 +145,30 @@ const REFERENCE_MEDIA_MODELS: &[MediaPricingEntry] = &[
 	rule("fal", "fal-ai/flux-2-max", |body| {
 		per_image(first_and_extra(body.fal_flux_2_megapixels(), 0.07, 0.03))
 	}),
+	// "$0.01 per megapixel" (read 2026-12-26).
+	rule("fal", "fal-ai/flux-2/klein/4b/edit", |body| {
+		per_image(0.01 * body.fal_flux_2_megapixels())
+	}),
 	// "$0.005 per megapixels".
 	rule("fal", "fal-ai/flux-2/klein/4b", |body| {
 		per_image(0.005 * body.fal_flux_2_megapixels())
 	}),
+	// Generation and editing cost the same, per image by resolution alone.
 	rule("fal", "blackforestlabs/flux-3/text-to-image", fal_flux_3),
+	rule("fal", "blackforestlabs/flux-3/edit-image", fal_flux_3),
+	rule("fal", "blackforestlabs/flux-3.1/text-to-image", fal_flux_3_1),
+	rule("fal", "blackforestlabs/flux-3.1/edit-image", fal_flux_3_1),
+	// "Your request will cost $0.01 per generated image" (read 2026-12-26).
+	rule("fal", "meta/muse-image-2", |_| per_image(0.01)),
+	// Sunburst and Flare share one price table; both ids contain
+	// `openai/gpt-image-2`, so they come before it.
+	rule("fal", "openai/gpt-image-2.6/sunburst/text-to-image", gpt_image_2_6),
+	rule("fal", "openai/gpt-image-2.6/sunburst/edit", gpt_image_2_6_edit),
+	rule("fal", "openai/gpt-image-2.6/flare/text-to-image", gpt_image_2_6),
+	rule("fal", "openai/gpt-image-2.6/flare/edit", gpt_image_2_6_edit),
+	rule("fal", "openai/gpt-image-2/edit", gpt_image_2_edit),
+	rule("fal", "openai/gpt-image-2", gpt_image_2),
+	// The id fal first served it under; it still answers.
 	rule("fal", "fal-ai/gpt-image-2", gpt_image_2),
 	// "Each image costs $0.03 with TURBO, $0.06 with BALANCED, and $0.09 with
 	// QUALITY".
@@ -158,6 +178,20 @@ const REFERENCE_MEDIA_MODELS: &[MediaPricingEntry] = &[
 			"BALANCED",
 			&[("TURBO", 0.03), ("BALANCED", 0.06), ("QUALITY", 0.09)],
 		))
+	}),
+	rule("fal", "ideogram/v4.6/edit", |body| {
+		ideogram_4_6(
+			body,
+			&[("very_low", 0.008), ("low", 0.03), ("medium", 0.06), ("high", 0.22)],
+			&[("low", 0.06), ("medium", 0.20), ("high", 0.60)],
+		)
+	}),
+	rule("fal", "ideogram/v4.6", |body| {
+		ideogram_4_6(
+			body,
+			&[("very_low", 0.008), ("low", 0.03), ("medium", 0.06), ("high", 0.10)],
+			&[("low", 0.06), ("medium", 0.12), ("high", 0.20)],
+		)
 	}),
 	rule("fal", "ideogram/v4", fal_ideogram_v4),
 	// "Price: $0.035 per images".
@@ -173,6 +207,26 @@ const REFERENCE_MEDIA_MODELS: &[MediaPricingEntry] = &[
 	rule("fal", "bytedance/seedance-2.0/mini/image-to-video", fal_seedance_2_mini),
 	rule("fal", "bytedance/seedance-2.5/text-to-video", fal_seedance_2_5),
 	rule("fal", "bytedance/seedance-2.5/image-to-video", fal_seedance_2_5),
+	rule("fal", "bytedance/seedance-2.6/text-to-video", fal_seedance_2_6),
+	rule("fal", "bytedance/seedance-2.6/image-to-video", fal_seedance_2_6),
+	rule(
+		"fal",
+		"bytedance/seedance-2.6/flash/text-to-video",
+		fal_seedance_2_6_flash,
+	),
+	rule(
+		"fal",
+		"bytedance/seedance-2.6/flash/image-to-video",
+		fal_seedance_2_6_flash,
+	),
+	rule("fal", "blackforestlabs/flux-3.1/text-to-video", fal_flux_3_1_video),
+	rule("fal", "blackforestlabs/flux-3.1/image-to-video", fal_flux_3_1_video),
+	rule("fal", "meta/muse-video-2/text-to-video", fal_muse_video_2),
+	rule("fal", "meta/muse-video-2/image-to-video", fal_muse_video_2),
+	rule("fal", "alibaba/happy-wan/text-to-video", fal_happy_wan),
+	rule("fal", "alibaba/happy-wan/image-to-video", fal_happy_wan),
+	rule("fal", "kling/v4.5-preview/text-to-video", fal_kling_4_5),
+	rule("fal", "kling/v4.5-preview/image-to-video", fal_kling_4_5),
 	rule("fal", "fal-ai/kling-video/v2/master/text-to-video", fal_kling_2_master),
 	rule("fal", "fal-ai/kling-video/v2/master/image-to-video", fal_kling_2_master),
 	rule(
@@ -455,6 +509,14 @@ const SEEDANCE_2_PER_SECOND: &[(&str, f64)] = &[("480p", 0.3034), ("720p", 0.303
 /// worst case when the model picks the length (`"auto"`).
 const SEEDANCE_2_MAX_SECS: f64 = 15.0;
 const SEEDANCE_2_5_MAX_SECS: f64 = 30.0;
+const SEEDANCE_2_6_MAX_SECS: f64 = 30.0;
+
+/// Thousands of ByteDance video tokens in one second, read back from the
+/// per-second figures above at their "$0.014 per 1,000 tokens": fal's outputs run
+/// slightly over 1280 × 720 and 1920 × 1080. 4K is 3840 × 2160 × 24 / 1024.
+const SEEDANCE_720P_KILOTOKENS: f64 = 0.3034 / 0.014;
+const SEEDANCE_1080P_KILOTOKENS: f64 = 0.682 / 0.014;
+const SEEDANCE_4K_KILOTOKENS: f64 = 194.4;
 
 const TOKENS_PER_MILLION: f64 = 1_000_000.0;
 const MILLIS_PER_MINUTE: f64 = 60_000.0;
@@ -510,10 +572,34 @@ fn nano_banana_pro(body: &Body) -> CostEstimate {
 /// `max_output_tokens` budget (32,768, the cap fal's Nano Banana 2 schema
 /// documents) at its own rate.
 fn nano_banana_2_1(body: &Body) -> CostEstimate {
+	nano_banana_tokens(body, &[("1K", 0.040), ("2K", 0.059), ("4K", 0.134)])
+}
+
+/// Nano Banana 3 bills the same token rates (read 2026-12-26) without a table of
+/// its own. Google publishes one image as "$0.0336 per 1K image, $0.0504 per 2K
+/// image, $0.113 per 4K image, and $0.3402 per 8K image" at $30 per 1M image
+/// tokens (https://ai.google.dev/gemini-api/docs/pricing); fal's $35.294 makes
+/// that the figures below, rounded up. A transparent background returns a
+/// cutout, billed as image output with no published count: one more image.
+fn nano_banana_3(body: &Body) -> CostEstimate {
+	const IMAGES: &[(&str, f64)] = &[("1K", 0.040), ("2K", 0.060), ("4K", 0.134), ("8K", 0.401)];
+	let mut estimate = nano_banana_tokens(body, IMAGES);
+	if body.text("background", "auto") == "transparent" {
+		estimate.usd_per_unit += body.tier("resolution", "1K", IMAGES);
+	}
+	estimate
+}
+
+/// Google's token meter as fal resells it: `images` is one image by resolution,
+/// the rest are the bounds `nano_banana_2_1` explains.
+fn nano_banana_tokens(body: &Body, images: &[(&str, f64)]) -> CostEstimate {
 	const INPUT_USD_PER_TOKEN: f64 = 1.764 / TOKENS_PER_MILLION;
 	const THINKING_USD_PER_TOKEN: f64 = 8.823 / TOKENS_PER_MILLION;
 	const TOKEN_BUDGET: f64 = 32_768.0;
-	let image = body.tier("resolution", "1K", &[("1K", 0.040), ("2K", 0.059), ("4K", 0.134)]);
+	/// One input image at the default `media_resolution` of Gemini 3 and 4
+	/// (https://ai.google.dev/gemini-api/docs/media-resolution).
+	const INPUT_IMAGE_TOKENS: f64 = 1_120.0;
+	let image = body.tier("resolution", "1K", images);
 	let thinking = body.tier(
 		"thinking_level",
 		"medium",
@@ -523,29 +609,38 @@ fn nano_banana_2_1(body: &Body) -> CostEstimate {
 			("high", TOKEN_BUDGET * THINKING_USD_PER_TOKEN),
 		],
 	);
-	let search = if body.flag("enable_web_search") {
+	let search = if body.flag("enable_web_search") || body.flag("enable_image_search") {
 		TOKEN_BUDGET * INPUT_USD_PER_TOKEN
 	} else {
 		0.0
 	};
 	let prompt_characters = body.text_length("prompt") + body.text_length("system_prompt");
-	per_image(image + thinking + search + prompt_characters as f64 * INPUT_USD_PER_TOKEN)
+	let input_tokens = prompt_characters as f64 + body.input_images() * INPUT_IMAGE_TOKENS;
+	per_image(image + thinking + search + input_tokens * INPUT_USD_PER_TOKEN)
 }
 
-/// FLUX 3 bills "megapixels" at $0.048: "Image pricing varies by resolution.
-/// A 1K (1 MP) image costs $0.048" (https://fal.ai/models/blackforestlabs/flux-3/text-to-image,
-/// read 2026-10-27). Black Forest Labs names each tier by its pixel count,
-/// "768²≈0.6 MP, 1K≈1 MP (1024×1024-equivalent), 1.5K≈2 MP, 2K≈4 MP, 4K≈16 MP"
-/// (https://bfl.ai/pricing?category=flux.2, read 2026-10-27), so a tier is
-/// priced as its side squared in 1024² megapixels, rounded up.
+/// "$0.041 at 768×768, $0.048 at 1K, $0.07 at 1.5K, $0.10 at 2K, and $0.607 at
+/// 4K per image. The price depends only on the selected `resolution`"
+/// (https://fal.ai/models/blackforestlabs/flux-3/text-to-image, read 2026-12-26);
+/// the edit page adds that reference images do not change it.
 fn fal_flux_3(body: &Body) -> CostEstimate {
-	const PER_MEGAPIXEL_USD: f64 = 0.048;
-	let megapixels = body.tier(
+	per_image(body.tier(
 		"resolution",
 		"1k",
-		&[("768sq", 1.0), ("1k", 1.0), ("1.5k", 3.0), ("2k", 4.0), ("4k", 16.0)],
-	);
-	per_image(PER_MEGAPIXEL_USD * megapixels)
+		&[
+			("768sq", 0.041),
+			("1k", 0.048),
+			("1.5k", 0.07),
+			("2k", 0.10),
+			("4k", 0.607),
+		],
+	))
+}
+
+/// "$0.03 at 1K, $0.06 at 2K, and $0.28 at 4K per image", generating or editing
+/// (https://fal.ai/models/blackforestlabs/flux-3.1/edit-image, read 2026-12-26).
+fn fal_flux_3_1(body: &Body) -> CostEstimate {
+	per_image(body.tier("resolution", "1k", &[("1k", 0.03), ("2k", 0.06), ("4k", 0.28)]))
 }
 
 /// fal's table for GPT Image 2 "from a technical standpoint": one image by size
@@ -560,31 +655,89 @@ const GPT_IMAGE_2_PER_IMAGE: &[((u64, u64), [f64; 3])] = &[
 	((3840, 2160), [0.012, 0.101, 0.401]),
 ];
 
-/// GPT Image 2 by size and quality, plus the prompt at "Text tokens (per 1M):
-/// $5.00 input", one token per character as an upper bound. `quality: auto`
-/// lets the model choose, so it is priced as `high`. The table's prices do not
-/// grow with area (a square costs more than 1024x1536), so a size it does not
-/// list, `image_size: auto` included, is priced at the dearest listed size.
+/// The edit page's own table, "including one input image"
+/// (https://fal.ai/models/openai/gpt-image-2/edit, read 2026-12-26).
+const GPT_IMAGE_2_PER_EDIT: &[((u64, u64), [f64; 3])] = &[
+	((1024, 768), [0.011, 0.043, 0.151]),
+	((1024, 1024), [0.015, 0.061, 0.219]),
+	((1024, 1536), [0.018, 0.054, 0.178]),
+	((1920, 1080), [0.017, 0.053, 0.158]),
+	((2560, 1440), [0.019, 0.068, 0.234]),
+	((3840, 2160), [0.024, 0.113, 0.413]),
+];
+
+const GPT_IMAGE_2_QUALITIES: [&str; 3] = ["low", "medium", "high"];
+
 fn gpt_image_2(body: &Body) -> CostEstimate {
+	gpt_image(body, &GPT_IMAGE_2_QUALITIES, GPT_IMAGE_2_PER_IMAGE, "landscape_4_3")
+}
+
+/// The widest gap between GPT Image 2's edit table, which includes one input
+/// image, and its generation table: what one input image can add. GPT Image 2.6
+/// bills input images at the same $8.00 per 1M tokens and publishes no figure.
+const GPT_IMAGE_INPUT_IMAGE_USD: f64 = 0.013;
+
+/// Without an `image_size` the output follows the input image, whose size is
+/// not in the request.
+fn gpt_image_2_edit(body: &Body) -> CostEstimate {
+	let mut estimate = gpt_image(body, &GPT_IMAGE_2_QUALITIES, GPT_IMAGE_2_PER_EDIT, "auto");
+	estimate.usd_per_unit += (body.input_images() - 1.0).max(0.0) * GPT_IMAGE_INPUT_IMAGE_USD;
+	estimate
+}
+
+const GPT_IMAGE_2_6_QUALITIES: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// "Estimated output cost per image" by size and quality, the same table on the
+/// Sunburst and Flare pages
+/// (https://fal.ai/models/openai/gpt-image-2.6/sunburst/text-to-image, read 2026-12-26).
+const GPT_IMAGE_2_6_PER_IMAGE: &[((u64, u64), [f64; 5])] = &[
+	((1024, 768), [0.01689, 0.02979, 0.03612, 0.06420, 0.14445]),
+	((1024, 1024), [0.02469, 0.04347, 0.05268, 0.09366, 0.21072]),
+	((1536, 1536), [0.03516, 0.06216, 0.07533, 0.13392, 0.30132]),
+	((2048, 2048), [0.05001, 0.08832, 0.10704, 0.19029, 0.42816]),
+	((2880, 2880), [0.08304, 0.14682, 0.17790, 0.31626, 0.71157]),
+	((1024, 1536), [0.01992, 0.03396, 0.04116, 0.07377, 0.16464]),
+	((1920, 1072), [0.01851, 0.03138, 0.03945, 0.07014, 0.15780]),
+	((2560, 1440), [0.02583, 0.04731, 0.05529, 0.09828, 0.22110]),
+	((3840, 2160), [0.04674, 0.08565, 0.10008, 0.17790, 0.40026]),
+];
+
+fn gpt_image_2_6(body: &Body) -> CostEstimate {
+	gpt_image(body, &GPT_IMAGE_2_6_QUALITIES, GPT_IMAGE_2_6_PER_IMAGE, "landscape_4_3")
+}
+
+/// The table "does not include reference images", so each one is added.
+fn gpt_image_2_6_edit(body: &Body) -> CostEstimate {
+	let mut estimate = gpt_image(body, &GPT_IMAGE_2_6_QUALITIES, GPT_IMAGE_2_6_PER_IMAGE, "auto");
+	estimate.usd_per_unit += body.input_images() * GPT_IMAGE_INPUT_IMAGE_USD;
+	estimate
+}
+
+/// A GPT Image price by size and quality, plus the prompt at "Text tokens (per
+/// 1M): $5.00 input", one token per character as an upper bound. `quality`
+/// defaults to `high`; `auto` lets the model choose, so it is priced as the
+/// dearest one. The tables' prices do not grow with area (a square costs more than
+/// 1024x1536), so a size they do not list, `image_size: auto` included, is priced
+/// at the dearest listed size.
+fn gpt_image<const N: usize>(
+	body: &Body,
+	qualities: &[&str; N],
+	per_image_usd: &[((u64, u64), [f64; N])],
+	default_size: &'static str,
+) -> CostEstimate {
 	const PROMPT_USD_PER_TOKEN: f64 = 5.0 / TOKENS_PER_MILLION;
-	let quality = match body.text("quality", "high") {
-		"low" => 0,
-		"medium" => 1,
-		_ => 2,
-	};
-	let size = body.fal_image_size("landscape_4_3", FAL_MAX_IMAGE_SIZE);
-	let price = GPT_IMAGE_2_PER_IMAGE
-		.iter()
-		.find(|(listed, _)| *listed == size)
-		.map_or_else(
-			|| {
-				GPT_IMAGE_2_PER_IMAGE
-					.iter()
-					.map(|(_, rates)| rates[quality])
-					.fold(0.0, f64::max)
-			},
-			|(_, rates)| rates[quality],
-		);
+	let requested = body.text("quality", "high");
+	let quality = qualities.iter().position(|name| *name == requested).unwrap_or(N - 1);
+	let size = body.fal_image_size(default_size, FAL_MAX_IMAGE_SIZE);
+	let price = per_image_usd.iter().find(|(listed, _)| *listed == size).map_or_else(
+		|| {
+			per_image_usd
+				.iter()
+				.map(|(_, rates)| rates[quality])
+				.fold(0.0, f64::max)
+		},
+		|(_, rates)| rates[quality],
+	);
 	per_image(price + body.text_length("prompt") as f64 * PROMPT_USD_PER_TOKEN)
 }
 
@@ -607,6 +760,25 @@ fn fal_ideogram_v4(body: &Body) -> CostEstimate {
 		EXPANSION_FEE_USD
 	};
 	per_image(per_megapixel * megapixels(width, height) + expansion)
+}
+
+/// "Billing is per output image. At 2K or below, very low costs $0.008, low
+/// $0.03, medium $0.06, and high $0.10. Above 2K, low costs $0.06, medium $0.12,
+/// and high $0.20 per image; very low is limited to 2K. The 2K tier covers up to
+/// 4,194,304 pixels" (https://fal.ai/models/ideogram/v4.6, read 2026-12-26); the
+/// edit page has its own two rows. "auto lets the model pick a size of about 2K",
+/// except that an edit keeps the source's size, which is not in the request.
+fn ideogram_4_6(body: &Body, up_to_2k: &[(&str, f64)], above_2k: &[(&str, f64)]) -> CostEstimate {
+	const TIER_2K_PIXELS: u64 = 4_194_304;
+	let picks_2k =
+		body.input_images() == 0.0 && body.get("image_size").is_none_or(|size| size.as_str() == Some("auto"));
+	let (width, height) = body.fal_image_size("auto", FAL_MAX_IMAGE_SIZE);
+	let rates = if picks_2k || width.saturating_mul(height) <= TIER_2K_PIXELS {
+		up_to_2k
+	} else {
+		above_2k
+	};
+	per_image(body.tier("quality", "medium", rates))
 }
 
 /// "For every second of video you generated, you will be charged $0.084 (audio
@@ -675,6 +847,83 @@ fn fal_seedance_2_5(body: &Body) -> CostEstimate {
 		SEEDANCE_2_5_MAX_SECS,
 		SEEDANCE_2_5_MAX_SECS,
 	)
+}
+
+/// Seedance 2.6 bills ByteDance's meter at "$0.0234 per 1,000 tokens for 720p,
+/// $0.0256 per 1,000 tokens for 1080p and $0.0104 per 1,000 tokens for 4K"
+/// (https://fal.ai/models/bytedance/seedance-2.6/text-to-video, read 2026-12-26);
+/// 4-30 s, and `auto` by default.
+fn fal_seedance_2_6(body: &Body) -> CostEstimate {
+	body.video(
+		"720p",
+		&[
+			("720p", SEEDANCE_720P_KILOTOKENS * 0.0234),
+			("1080p", SEEDANCE_1080P_KILOTOKENS * 0.0256),
+			("4k", SEEDANCE_4K_KILOTOKENS * 0.0104),
+		],
+		SEEDANCE_2_6_MAX_SECS,
+		SEEDANCE_2_6_MAX_SECS,
+	)
+}
+
+/// "$0.0094 per 1,000 tokens for 720p video and $0.0084 per 1,000 tokens for
+/// 1080p video" (https://fal.ai/models/bytedance/seedance-2.6/flash/text-to-video,
+/// read 2026-12-26).
+fn fal_seedance_2_6_flash(body: &Body) -> CostEstimate {
+	body.video(
+		"720p",
+		&[
+			("720p", SEEDANCE_720P_KILOTOKENS * 0.0094),
+			("1080p", SEEDANCE_1080P_KILOTOKENS * 0.0084),
+		],
+		SEEDANCE_2_6_MAX_SECS,
+		SEEDANCE_2_6_MAX_SECS,
+	)
+}
+
+/// "$0.12 per second at 720p, $0.22 at 1080p, $0.28 at 1440p, and $0.41 at 4K",
+/// the list rates under a discount that ends on January 6, 2027
+/// (https://fal.ai/models/blackforestlabs/flux-3.1/text-to-video, read
+/// 2026-12-26); 5-20 s, and `auto` by default.
+fn fal_flux_3_1_video(body: &Body) -> CostEstimate {
+	const MAX_SECS: f64 = 20.0;
+	body.video(
+		"720p",
+		&[("720p", 0.12), ("1080p", 0.22), ("1440p", 0.28), ("2160p", 0.41)],
+		MAX_SECS,
+		MAX_SECS,
+	)
+}
+
+/// "$0.08 per second of video generated", 720p only
+/// (https://fal.ai/models/meta/muse-video-2/text-to-video, read 2026-12-26);
+/// 4-30 s, default 5.
+fn fal_muse_video_2(body: &Body) -> CostEstimate {
+	per_second(0.08, body.seconds("duration", 5.0, 30.0))
+}
+
+/// "$0.05 at 480p, $0.10 at 720p, and $0.20 at 1080p", the list rates under a
+/// half-price offer that ends on January 14, 2027
+/// (https://fal.ai/models/alibaba/happy-wan/text-to-video, read 2026-12-26);
+/// 2-45 s, default 5, and an explicit `null` lets the model choose.
+fn fal_happy_wan(body: &Body) -> CostEstimate {
+	const MAX_SECS: f64 = 45.0;
+	let rate = body.tier(
+		"resolution",
+		"1080p",
+		&[("480p", 0.05), ("720p", 0.10), ("1080p", 0.20)],
+	);
+	per_second(rate, body.seconds_or_model_choice("duration", 5.0, MAX_SECS))
+}
+
+/// "$0.066 per second of output at 480p (Draft Mode) and $0.246 per second at
+/// 1080p" (https://fal.ai/models/kling/v4.5-preview/text-to-video, read
+/// 2026-12-26); 3-45 s, default 10, and an explicit `null` reads the length
+/// from the prompt.
+fn fal_kling_4_5(body: &Body) -> CostEstimate {
+	const MAX_SECS: f64 = 45.0;
+	let rate = body.tier("resolution", "1080p", &[("480p", 0.066), ("1080p", 0.246)]);
+	per_second(rate, body.seconds_or_model_choice("duration", 10.0, MAX_SECS))
 }
 
 /// "For 5s video your request will cost $1.40. For every aditional second
@@ -817,6 +1066,21 @@ impl<'a> Body<'a> {
 			.unwrap_or(max)
 	}
 
+	/// `seconds` for an endpoint where an explicit `null` means "the model
+	/// decides", which is not the same as leaving the field out.
+	fn seconds_or_model_choice(&self, field: &str, default: f64, max: f64) -> f64 {
+		if self.0.get(field).is_some_and(Value::is_null) {
+			return max;
+		}
+		self.seconds(field, default, max)
+	}
+
+	/// Pictures the request sends to be edited.
+	fn input_images(&self) -> f64 {
+		let listed = self.get("image_urls").and_then(Value::as_array).map_or(0, Vec::len);
+		(listed + usize::from(self.get("image_url").is_some())) as f64
+	}
+
 	/// Output width and height from fal's `image_size`: a preset or `{width,
 	/// height}`, `worst` for anything else.
 	fn fal_image_size(&self, default: &'static str, worst: (u64, u64)) -> (u64, u64) {
@@ -837,10 +1101,13 @@ impl<'a> Body<'a> {
 
 	/// FLUX.2 megapixels on fal, from the requested `image_size` (default
 	/// `landscape_4_3`); one that cannot be read is priced at the model's 4 MP
-	/// maximum.
+	/// maximum. An edit follows its source's size and bills every input image too,
+	/// and the request holds neither size, so each counts as that maximum.
 	fn fal_flux_2_megapixels(&self) -> f64 {
-		let (width, height) = self.fal_image_size("landscape_4_3", FLUX_2_MAX_SIZE);
-		megapixels(width, height)
+		let inputs = self.input_images();
+		let default_size = if inputs > 0.0 { "auto" } else { "landscape_4_3" };
+		let (width, height) = self.fal_image_size(default_size, FLUX_2_MAX_SIZE);
+		megapixels(width, height) + inputs * megapixels(FLUX_2_MAX_SIZE.0, FLUX_2_MAX_SIZE.1)
 	}
 
 	/// FLUX.2 megapixels on OpenRouter, from its `size` (`"1024x768"`). Without

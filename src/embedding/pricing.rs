@@ -85,7 +85,9 @@ pub const EMBEDDING_PRICING: &[EmbeddingPricingTuple] = &[
 	("text-embedding-3-small", 0.02),
 	("text-embedding-3-large", 0.13),
 	("text-embedding-ada-002", 0.10),
-	// ── Jina (verified: api.jina.ai/v1/models, 2026-10) ──
+	// ── Jina (verified: api.jina.ai/v1/models, 2026-12) ──
+	("jina-embeddings-v5.1-omni-small", 0.05),
+	("jina-embeddings-v5.1-omni-nano", 0.02),
 	("jina-embeddings-v5-omni-small", 0.05),
 	("jina-embeddings-v5-omni-nano", 0.02),
 	("jina-embeddings-v5-text-small", 0.05),

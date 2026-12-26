@@ -29,6 +29,13 @@ const API_BASE: &str = "https://api.higgsfield.ai";
 const MAX_IDEMPOTENCY_KEY_LEN: usize = 255;
 /// API routes that share the URL namespace with model endpoint ids.
 const RESERVED_PATH_ROOTS: &[&str] = &["requests", "files", "estimate"];
+/// Image models whose request parameters have no picture: one sent to them was
+/// ignored and the image billed anyway. Higgsfield publishes no schema to ask, so
+/// these are read off each model's API reference
+/// (https://open.higgsfield.ai/models/<model>/api-reference, 2026-12-26).
+const TEXT_ONLY_IMAGE_MODELS: &[&str] = &["higgsfield-ai/soul/v2/standard", "recraft/v4.1/text-to-image"];
+/// Image models that take one picture, as `image_url` (same pages, same date).
+const SINGLE_IMAGE_MODELS: &[&str] = &["ideogram/v4.0"];
 const IMAGE_TASKS: &[MediaTask] = &[MediaTask::TextToImage, MediaTask::ImageEdit, MediaTask::ImageVariation];
 const VIDEO_TASKS: &[MediaTask] = &[
 	MediaTask::TextToVideo,
@@ -324,11 +331,31 @@ impl ImageGenerationProvider for HiggsfieldMediaProvider {
 			)?;
 		}
 		if !request.source_images.is_empty() {
+			let task = task_for_image_mode(request.mode);
+			let single = SINGLE_IMAGE_MODELS.contains(&request.model.as_str());
+			if TEXT_ONLY_IMAGE_MODELS.contains(&request.model.as_str()) {
+				return Err(MediaError::UnsupportedTask {
+					provider: PROVIDER.to_string(),
+					model: request.model.clone(),
+					task,
+				});
+			}
+			if single && request.source_images.len() > 1 {
+				return Err(MediaError::InvalidRequest(format!(
+					"{} edits one image at a time, not {}",
+					request.model,
+					request.source_images.len()
+				)));
+			}
 			let mut urls = Vec::with_capacity(request.source_images.len());
 			for source in &request.source_images {
 				urls.push(self.resolve_source(source, &request.request_options).await?);
 			}
-			insert_semantic(&mut options, "source_images", "image_urls", json!(urls))?;
+			if single {
+				insert_semantic(&mut options, "source_image", "image_url", json!(urls[0]))?;
+			} else {
+				insert_semantic(&mut options, "source_images", "image_urls", json!(urls))?;
+			}
 		}
 		let task = task_for_image_mode(request.mode);
 		let id = self

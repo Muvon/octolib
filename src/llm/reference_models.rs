@@ -105,14 +105,15 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(0.10, 0.40, 0.10, 0.01),
 	},
 	ReferenceModelEntry {
+		// Mistral's list (https://mistral.ai/pricing/api/, read Dec 26, 2026).
 		pattern: "mistral-5-flash",
 		capabilities: caps(true, false, true, 1_048_576),
-		pricing: pricing(0.084, 0.24, 0.084, 0.01),
+		pricing: pricing(0.21, 0.60, 0.21, 0.025),
 	},
 	ReferenceModelEntry {
 		pattern: "mistral-5-nano",
 		capabilities: caps(true, false, true, 1_048_576),
-		pricing: pricing(0.042, 0.12, 0.042, 0.005),
+		pricing: pricing(0.105, 0.30, 0.105, 0.0125),
 	},
 	ReferenceModelEntry {
 		pattern: "nex-ic",
@@ -124,19 +125,24 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// 400 to both `json_schema` and `json_object` (live, 2026-12-19).
 		pattern: "juice-1",
 		capabilities: caps(true, false, false, 32_000),
-		pricing: pricing(3.20, 17.60, 3.20, 3.20),
+		pricing: pricing(4.00, 22.00, 4.00, 4.00),
 	},
 	ReferenceModelEntry {
 		pattern: "toolcall-fast:free",
 		capabilities: caps(false, false, false, 100_000),
 		pricing: pricing(0.0, 0.0, 0.0, 0.0),
 	},
+	ReferenceModelEntry {
+		pattern: "toolcall-fast",
+		capabilities: caps(false, false, false, 100_000),
+		pricing: pricing(0.04, 0.0, 0.04, 0.04),
+	},
 	// December 4, 2026: OpenRouter /api/v1/models (including its moving ~ aliases),
 	// Bedrock global CRIS for Ergo, and OpenCode Zen for flint-40b-free.
 	ReferenceModelEntry {
 		pattern: "daisyrose-27b",
 		capabilities: caps(true, false, true, 262_144),
-		pricing: pricing(0.15, 1.875, 0.15, 0.0375),
+		pricing: pricing(0.20, 2.50, 0.20, 0.05),
 	},
 	ReferenceModelEntry {
 		pattern: "ling-3.2-air",
@@ -146,7 +152,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	ReferenceModelEntry {
 		pattern: "lingsante-3.1-air-vl",
 		capabilities: caps(true, false, true, 131_072),
-		pricing: pricing(0.06, 0.18, 0.06, 0.012),
+		pricing: pricing(0.12, 0.36, 0.12, 0.024),
 	},
 	ReferenceModelEntry {
 		pattern: "pixtral-large-2502",
@@ -161,12 +167,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	ReferenceModelEntry {
 		pattern: "solar-mini-4-5",
 		capabilities: caps(false, false, true, 524_288),
-		pricing: pricing(0.01, 0.04, 0.01, 0.001),
+		pricing: pricing(0.03, 0.12, 0.03, 0.003),
 	},
 	ReferenceModelEntry {
 		pattern: "mimo-v2.6-flash-mopd",
 		capabilities: caps(true, true, true, 1_048_576),
-		pricing: pricing(0.25, 0.50, 0.25, 0.025),
+		pricing: pricing(0.50, 1.00, 0.50, 0.05),
 	},
 	ReferenceModelEntry {
 		pattern: "flint-v1.1:free",
@@ -216,7 +222,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	ReferenceModelEntry {
 		pattern: "kimi-pro-latest",
 		capabilities: caps(true, true, true, 1_048_576),
-		pricing: pricing(0.2403, 8.1523, 0.2403, 0.20),
+		pricing: pricing(0.30, 8.00, 0.30, 0.15),
 	},
 	// Dec 5, 2026: OpenRouter ~ aliases and catalog additions, OpenAI vertical models
 	// (maker pricing, openai.rs), Alibaba list prices and OpenCode Go.
@@ -914,6 +920,14 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(1.25, 4.25, 1.25, 0.15),
 	},
 	ReferenceModelEntry {
+		// Meta Muse Glimmer 1.5 (Dec 18, 2026): open weights, 1M context,
+		// text+image+video input. Meta's API does not serve it; the rate is
+		// OpenRouter's (read Dec 26, 2026). Must precede muse-glimmer.
+		pattern: "muse-glimmer-1.5",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(0.30, 1.20, 0.30, 0.04),
+	},
+	ReferenceModelEntry {
 		// Meta Muse Glimmer 30B (Aug 2026): open-weight agentic model, text+image
 		// input, 128K context. Together's pricing page lists $0.35 input, $0.04
 		// cached input and $1.50 output per 1M (https://www.together.ai/pricing,
@@ -993,6 +1007,15 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pattern: "mercury-2",
 		capabilities: caps(false, false, true, 128_000),
 		pricing: pricing(0.25, 0.75, 0.25, 0.025),
+	},
+	ReferenceModelEntry {
+		// Tencent Hy4.1 Flash (Dec 24, 2026): 1M context, text+image input, at
+		// Hy4 Flash's rates (https://fireworks.ai/models/fireworks/hy4p1-flash and
+		// Tencent's undiscounted rate on OpenRouter, read Dec 26, 2026). Must
+		// precede hy4.
+		pattern: "hy4.1-flash",
+		capabilities: caps(true, false, true, 1_048_576),
+		pricing: pricing(0.07, 0.281, 0.07, 0.003),
 	},
 	ReferenceModelEntry {
 		// Tencent Hunyuan 4 preview (Aug 2026): 1M-context text model.
@@ -1125,7 +1148,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		// Sakana Namazu (Aug 2026): 262K-context model with image/file input.
 		pattern: "sakana-namazu",
 		capabilities: caps(true, false, true, 262_144),
-		pricing: pricing(0.95, 4.00, 0.95, 0.15),
+		pricing: pricing(1.90, 6.00, 1.90, 0.30),
 	},
 	ReferenceModelEntry {
 		// Upstage Solar Pro 4 (Aug 2026): 512K-context text model. List price;
@@ -2084,6 +2107,13 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pattern: "qwen-3.5-397b",
 		capabilities: caps(false, false, true, 262_144),
 		pricing: pricing(0.60, 3.60, 0.60, 0.35),
+	},
+	ReferenceModelEntry {
+		// Mistral Large 3 (Dec 2025), on OpenRouter; cheaper than the Large 2
+		// generation the generic row prices, which it must precede.
+		pattern: "mistral-large-2512",
+		capabilities: caps(true, false, true, 262_144),
+		pricing: pricing(0.50, 1.50, 0.50, 0.05),
 	},
 	ReferenceModelEntry {
 		pattern: "mistral-large",

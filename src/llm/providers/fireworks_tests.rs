@@ -80,6 +80,17 @@ fn newly_listed_serverless_routes_use_fireworks_pricing_and_context() {
 		1_040_000
 	);
 
+	for (model, input, output, cache_read, context) in [
+		("accounts/fireworks/models/glm-5p4", 1.40, 4.40, 0.26, 1_040_000),
+		("accounts/fireworks/models/hy4p1-flash", 0.07, 0.281, 0.003, 524_288),
+	] {
+		let pricing = provider.get_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
+		assert_eq!(provider.get_max_input_tokens(model), context, "{model}");
+	}
+
 	let glm_flash = provider
 		.get_model_pricing("accounts/fireworks/models/glm-5p3-flash")
 		.unwrap();

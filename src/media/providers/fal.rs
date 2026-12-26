@@ -419,17 +419,21 @@ impl ImageGenerationProvider for FalMediaProvider {
 			));
 		}
 		let task = task_for_image_mode(request.mode);
-		ensure_endpoint_produces(&request.model, task).await?;
+		let route = if request.source_images.is_empty() {
+			ImageRoute::as_named(&request.model, SourceField::One)
+		} else {
+			image_source_route(&request.model, task, request.source_images.len(), &options).await?
+		};
+		ensure_endpoint_produces(&route.endpoint, task).await?;
 		// Uploaded last: a request refused above never puts the user's image on fal.
 		if !request.source_images.is_empty() {
 			let mut sources = Vec::with_capacity(request.source_images.len());
 			for source in &request.source_images {
 				sources.push(self.resolve_source(source, &request.request_options).await?);
 			}
-			if sources.len() == 1 {
-				insert_semantic(&mut options, "source_image", "image_url", json!(sources[0]))?;
-			} else {
-				insert_semantic(&mut options, "source_images", "image_urls", json!(sources))?;
+			match route.field {
+				SourceField::One => insert_semantic(&mut options, "source_image", "image_url", json!(sources[0]))?,
+				SourceField::Many => insert_semantic(&mut options, "source_images", "image_urls", json!(sources))?,
 			}
 		}
 		if let Some(mask) = request.mask.as_ref() {
@@ -438,19 +442,19 @@ impl ImageGenerationProvider for FalMediaProvider {
 		}
 		let value = self
 			.submit_queue(
-				&request.model,
+				&route.endpoint,
 				options.input.clone(),
 				&options,
 				&request.request_options,
 			)
 			.await?;
 		Ok(queued_operation(
-			&request.model,
+			&route.endpoint,
 			task,
 			&value,
 			shared::resolved_cost_estimate(
 				PROVIDER,
-				&request.model,
+				&route.endpoint,
 				options.cost_estimate,
 				Some(&options.input),
 				None,
@@ -1086,6 +1090,84 @@ fn task_output(task: MediaTask) -> Modality {
 		MediaTask::TextToSpeech => Modality::Audio,
 		MediaTask::SpeechToText | MediaTask::SpeechTranslation => Modality::Text,
 	}
+}
+
+/// How an endpoint takes the pictures to edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SourceField {
+	/// `image_url`, a single picture.
+	One,
+	/// `image_urls`, a list even for one picture.
+	Many,
+}
+
+/// Where an image request is submitted, and the field its pictures go in.
+#[derive(Debug, PartialEq, Eq)]
+struct ImageRoute {
+	endpoint: String,
+	field: SourceField,
+}
+
+impl ImageRoute {
+	fn as_named(model: &str, field: SourceField) -> Self {
+		Self {
+			endpoint: model.to_string(),
+			field,
+		}
+	}
+}
+
+/// The endpoint that edits pictures for `model`. A media face names a model's
+/// text-to-image endpoint, which has no field for a picture: one sent there was
+/// dropped and the image billed anyway. fal serves editing from a sibling route,
+/// so the catalog decides which sibling exists and its schema which field it
+/// takes; a model that has none is refused before anything is uploaded. The
+/// siblings come before the named endpoint because Ideogram V3's own
+/// `image_urls` are style references. A caller that maps the field itself has
+/// already chosen the endpoint.
+async fn image_source_route(
+	model: &str,
+	task: MediaTask,
+	pictures: usize,
+	options: &FalMediaOptions,
+) -> MediaResult<ImageRoute> {
+	if options.field_map.contains_key("source_image") || options.field_map.contains_key("source_images") {
+		let field = if pictures == 1 {
+			SourceField::One
+		} else {
+			SourceField::Many
+		};
+		return Ok(ImageRoute::as_named(model, field));
+	}
+	let stem = model.strip_suffix("/text-to-image").unwrap_or(model);
+	let siblings = ["edit", "edit-image", "image-to-image"].map(|route| format!("{stem}/{route}"));
+	for endpoint in siblings.into_iter().chain([model.to_string()]) {
+		if endpoint_category(&endpoint).await?.is_none() {
+			continue;
+		}
+		if !fetch_field_schema(&endpoint, "image_url").await?.is_null() {
+			if pictures > 1 {
+				return Err(MediaError::InvalidRequest(format!(
+					"{endpoint} edits one image at a time, not {pictures}"
+				)));
+			}
+			return Ok(ImageRoute {
+				endpoint,
+				field: SourceField::One,
+			});
+		}
+		if !fetch_field_schema(&endpoint, "image_urls").await?.is_null() {
+			return Ok(ImageRoute {
+				endpoint,
+				field: SourceField::Many,
+			});
+		}
+	}
+	Err(MediaError::UnsupportedTask {
+		provider: PROVIDER.to_string(),
+		model: model.to_string(),
+		task,
+	})
 }
 
 /// The field this endpoint takes the first frame in. fal's image-to-video

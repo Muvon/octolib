@@ -779,3 +779,119 @@ async fn the_first_frame_uses_the_field_the_endpoint_declares() {
 	assert_eq!(body["start_image_url"], "https://example.test/frame.png");
 	assert!(body.get("image_url").is_none());
 }
+
+const NOT_LISTED: (u16, &str) = (404, r#"{"error":{"type":"not_found"}}"#);
+
+/// The queue (which also serves the OpenAPI document) and catalog mocks for an
+/// image edit. Both answers are cached per endpoint for the whole process, so
+/// every test uses its own model id.
+fn start_edit(catalog: Vec<(u16, String)>, queue: Vec<(u16, String)>) -> (MockHttp, Scope) {
+	let mock = MockHttp::start(queue);
+	let catalog = MockHttp::start(catalog);
+	let env = EnvGuard::new()
+		.set(API_BASE_ENV, mock.base_url())
+		.set(OPENAPI_URL_ENV, format!("{}/openapi.json", mock.base_url()))
+		.set(MODELS_URL_ENV, catalog.base_url())
+		.set(API_KEY_ENV, "mock-key");
+	(mock, Scope { _env: env, catalog })
+}
+
+fn edit_request(model: &str, pictures: usize) -> ImageGenerationRequest {
+	let mut request = ImageGenerationRequest::new("make it night").with_model(model);
+	request.mode = ImageGenerationMode::Edit;
+	request.source_images = vec![frame_url(); pictures];
+	request
+}
+
+/// A media face names the model's text-to-image endpoint, which has no picture
+/// field: the picture was dropped and the image billed. The edit goes to the
+/// sibling route, in the list field that route declares even for one picture.
+#[tokio::test]
+#[serial_test::serial]
+async fn an_image_edit_is_queued_on_the_edit_route() {
+	for (face, endpoint) in [
+		("fal-ai/test-edit-suffix", "fal-ai/test-edit-suffix/edit"),
+		("labs/test-edit-swap/text-to-image", "labs/test-edit-swap/edit-image"),
+		("labs/test-edit-pair/text-to-image", "labs/test-edit-pair/edit"),
+	] {
+		let schema = openapi_reply(endpoint, json!({"image_urls": {"type": "array"}}));
+		let (queue, _scope) = start_edit(
+			vec![listing(endpoint, "image-to-image")],
+			vec![schema.clone(), schema, (200, QUEUED.to_string())],
+		);
+		let operation = FalMediaProvider::new()
+			.submit_image(edit_request(face, 1))
+			.await
+			.expect("queued");
+		let posts = queued_posts(&queue);
+		assert_eq!(posts[0].path, format!("/{endpoint}"));
+		let body: Value = serde_json::from_str(&posts[0].body).expect("submit json");
+		assert_eq!(body["image_urls"], json!(["https://example.test/frame.png"]));
+		assert!(body.get("image_url").is_none());
+		let handle = operation.handle.expect("handle present");
+		assert_eq!(handle.model, endpoint);
+		assert_eq!(handle.task, MediaTask::ImageEdit);
+	}
+}
+
+/// An endpoint that takes the picture itself, and has no sibling, stays as named.
+#[tokio::test]
+#[serial_test::serial]
+async fn an_endpoint_that_takes_the_picture_is_submitted_as_named() {
+	let endpoint = "fal-ai/test-takes-picture/image-to-image";
+	let missing = (NOT_LISTED.0, NOT_LISTED.1.to_string());
+	let (queue, _scope) = start_edit(
+		vec![
+			missing.clone(),
+			missing.clone(),
+			missing,
+			listing(endpoint, "image-to-image"),
+		],
+		vec![openapi_reply(endpoint, image_url_field()), (200, QUEUED.to_string())],
+	);
+	FalMediaProvider::new()
+		.submit_image(edit_request(endpoint, 1))
+		.await
+		.expect("queued");
+	let posts = queued_posts(&queue);
+	assert_eq!(posts[0].path, format!("/{endpoint}"));
+	let body: Value = serde_json::from_str(&posts[0].body).expect("submit json");
+	assert_eq!(body["image_url"], "https://example.test/frame.png");
+}
+
+/// A model that cannot edit, or cannot take that many pictures, is refused with
+/// nothing queued, so nothing is billed.
+#[tokio::test]
+#[serial_test::serial]
+async fn an_edit_the_model_cannot_do_is_refused_before_the_queue() {
+	let face = "fal-ai/test-no-edit/text-to-image";
+	let missing = (NOT_LISTED.0, NOT_LISTED.1.to_string());
+	let (queue, _scope) = start_edit(
+		vec![
+			missing.clone(),
+			missing.clone(),
+			missing,
+			listing(face, "text-to-image"),
+		],
+		vec![openapi_reply(face, json!({"prompt": {"type": "string"}}))],
+	);
+	let error = FalMediaProvider::new()
+		.submit_image(edit_request(face, 1))
+		.await
+		.expect_err("no edit route");
+	assert!(matches!(error, MediaError::UnsupportedTask { .. }), "{error}");
+	assert!(queued_posts(&queue).is_empty());
+	drop(_scope);
+
+	let endpoint = "fal-ai/test-one-picture/edit";
+	let (queue, _scope) = start_edit(
+		vec![listing(endpoint, "image-to-image")],
+		vec![openapi_reply(endpoint, image_url_field())],
+	);
+	let error = FalMediaProvider::new()
+		.submit_image(edit_request("fal-ai/test-one-picture", 2))
+		.await
+		.expect_err("one picture at a time");
+	assert!(matches!(error, MediaError::InvalidRequest(_)), "{error}");
+	assert!(queued_posts(&queue).is_empty());
+}

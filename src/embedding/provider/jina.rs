@@ -32,6 +32,8 @@ impl JinaProviderImpl {
 	pub fn new(model: &str) -> Result<Self> {
 		// Validate model first - fail fast if unsupported
 		let supported_models = [
+			"jina-embeddings-v5.1-omni-small",
+			"jina-embeddings-v5.1-omni-nano",
 			"jina-embeddings-v5-text-small",
 			"jina-embeddings-v5-text-nano",
 			"jina-embeddings-v5-omni-small",
@@ -68,6 +70,8 @@ impl JinaProviderImpl {
 	fn get_model_dimension(model: &str) -> usize {
 		match model {
             // v5: Matryoshka-truncatable down to 32d, these are the API defaults.
+            "jina-embeddings-v5.1-omni-small" => 1024,
+            "jina-embeddings-v5.1-omni-nano" => 768,
             "jina-embeddings-v5-text-small" => 1024,
             "jina-embeddings-v5-text-nano" => 768,
             "jina-embeddings-v5-omni-small" => 1024,
@@ -93,7 +97,8 @@ impl JinaProviderImpl {
 	fn limits(model: &str) -> RequestLimits {
 		RequestLimits {
 			input_tokens: match model {
-				"jina-embeddings-v5-text-small"
+				"jina-embeddings-v5.1-omni-small"
+				| "jina-embeddings-v5-text-small"
 				| "jina-embeddings-v5-omni-small"
 				| "jina-embeddings-v4"
 				| "jina-code-embeddings-0.5b"
@@ -133,7 +138,9 @@ impl EmbeddingProvider for JinaProviderImpl {
 		// REAL validation - only support actual Jina models
 		matches!(
 			self.model_name.as_str(),
-			"jina-embeddings-v5-text-small"
+			"jina-embeddings-v5.1-omni-small"
+				| "jina-embeddings-v5.1-omni-nano"
+				| "jina-embeddings-v5-text-small"
 				| "jina-embeddings-v5-text-nano"
 				| "jina-embeddings-v5-omni-small"
 				| "jina-embeddings-v5-omni-nano"

@@ -54,7 +54,7 @@ fn december_2026_models_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"radixark/daisyrose-27b",
 			caps(true, false, true, 262_144),
-			pricing(0.15, 1.875, 0.15, 0.0375),
+			pricing(0.20, 2.50, 0.20, 0.05),
 		),
 		(
 			"inclusionai/ling-3.2-air",
@@ -64,7 +64,7 @@ fn december_2026_models_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"inclusionai/lingsante-3.1-air-vl",
 			caps(true, false, true, 131_072),
-			pricing(0.06, 0.18, 0.06, 0.012),
+			pricing(0.12, 0.36, 0.12, 0.024),
 		),
 		(
 			"mistralai/pixtral-large-2502",
@@ -79,12 +79,12 @@ fn december_2026_models_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"upstage/solar-mini-4-5",
 			caps(false, false, true, 524_288),
-			pricing(0.01, 0.04, 0.01, 0.001),
+			pricing(0.03, 0.12, 0.03, 0.003),
 		),
 		(
 			"xiaomi/mimo-v2.6-flash-mopd",
 			caps(true, true, true, 1_048_576),
-			pricing(0.25, 0.50, 0.25, 0.025),
+			pricing(0.50, 1.00, 0.50, 0.05),
 		),
 		(
 			"recursive/flint-v1.1:free",
@@ -134,7 +134,7 @@ fn december_2026_models_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"~moonshotai/kimi-pro-latest",
 			caps(true, true, true, 1_048_576),
-			pricing(0.2403, 8.1523, 0.2403, 0.2),
+			pricing(0.30, 8.00, 0.30, 0.15),
 		),
 		(
 			"minimax/minimax-m4",
@@ -678,7 +678,7 @@ fn september_2026_additions_resolve() {
 		("reflection/beam-1.0-501b-a23b", 0.30, 1.00),
 		("elorian/glimpse", 0.60, 3.00),
 		("minimax/minimax-m3.1-flash", 0.15, 0.60),
-		("sakana/sakana-namazu", 0.95, 4.00),
+		("sakana/sakana-namazu", 1.90, 6.00),
 		("upstage/solar-pro4", 0.30, 1.20),
 		("poolside/laguna-s-2.1", 0.09, 0.18),
 		("poolside/laguna-xs-2.1", 0.06, 0.12),
@@ -927,12 +927,22 @@ fn mid_december_2026_models_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"mistralai/mistral-5-flash",
 			caps(true, false, true, 1_048_576),
-			pricing(0.084, 0.24, 0.084, 0.01),
+			pricing(0.21, 0.60, 0.21, 0.025),
 		),
 		(
 			"mistralai/mistral-5-nano",
 			caps(true, false, true, 1_048_576),
-			pricing(0.042, 0.12, 0.042, 0.005),
+			pricing(0.105, 0.30, 0.105, 0.0125),
+		),
+		(
+			"tencent/hy4.1-flash",
+			caps(true, false, true, 1_048_576),
+			pricing(0.07, 0.281, 0.07, 0.003),
+		),
+		(
+			"meta/muse-glimmer-1.5",
+			caps(true, true, true, 1_048_576),
+			pricing(0.30, 1.20, 0.30, 0.04),
 		),
 		(
 			"nex-agi/nex-ic",
@@ -942,7 +952,7 @@ fn mid_december_2026_models_resolve_with_documented_capabilities_and_pricing() {
 		(
 			"juice/juice-1",
 			caps(true, false, false, 32_000),
-			pricing(3.20, 17.60, 3.20, 3.20),
+			pricing(4.00, 22.00, 4.00, 4.00),
 		),
 		(
 			"scaledown/toolcall-fast:free",

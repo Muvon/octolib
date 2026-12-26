@@ -130,6 +130,7 @@ const PRICING: &[PricingTuple] = &[
 	("minimax-m3p1-flash-spot", 0.075, 0.30, 0.075, 0.0075),
 	("minimax-m3p1-flash", 0.15, 0.60, 0.15, 0.015),
 	("minimax-m3", 0.30, 1.20, 0.30, 0.06),
+	("glm-5p4", 1.40, 4.40, 1.40, 0.26),
 	("glm-5p3-flash-us-spot", 0.1125, 0.375, 0.1125, 0.0225),
 	("glm-5p3-flash-us", 0.225, 0.75, 0.225, 0.045),
 	("glm-5p3-flash-flex-spot", 0.0375, 0.125, 0.0375, 0.0075),
@@ -165,6 +166,7 @@ const PRICING: &[PricingTuple] = &[
 	("glm-flash-latest", 0.15, 0.50, 0.15, 0.03),
 	("minimax-latest", 0.30, 1.20, 0.30, 0.06),
 	("qwen-max-latest", 2.00, 6.00, 2.00, 0.25),
+	("hy4p1-flash", 0.07, 0.281, 0.07, 0.003),
 	// Spot only: the Standard rate of these models is their reference row.
 	("ember-1-spot", 1.50, 7.50, 1.50, 0.15),
 	("hy4-flash-spot", 0.035, 0.1405, 0.035, 0.0015),
@@ -222,6 +224,7 @@ impl AiProvider for FireworksProvider {
 		} else if normalized.contains("gpt-oss-120b") || normalized.contains("muse-glimmer-30b") {
 			131_072
 		} else if normalized.contains("kimi-k3")
+			|| normalized.contains("glm-5p4")
 			|| normalized.contains("glm-5p3")
 			|| normalized.contains("glm-5p2")
 			|| normalized.contains("deepseek-v4")
@@ -230,6 +233,8 @@ impl AiProvider for FireworksProvider {
 			|| normalized.contains("minimax-m3p1-flash")
 		{
 			1_040_000
+		} else if normalized.contains("hy4p1-flash") {
+			524_288
 		} else if normalized.contains("minimax-m3") {
 			512_000
 		} else {

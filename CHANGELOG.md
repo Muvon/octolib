@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.63.2] - 2026-12-26
+
+Unsupported schema bounds are now moved into descriptions for LLM requests.
+
+### 🐛 Bug Fixes & Stability
+
+- **llm**: move unsupported schema bounds into descriptions `806de873`
+
 ## [0.63.1] - 2026-12-26
 
 Streaming now handles response streams that omit a content type.

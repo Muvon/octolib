@@ -2437,7 +2437,7 @@ dependencies = [
 
 [[package]]
 name = "octolib"
-version = "0.63.1"
+version = "0.63.2"
 dependencies = [
  "anyhow",
  "arc-swap",

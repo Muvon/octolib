@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.64.1] - 2026-12-29
+
+Media cost estimates now use billable quantities, and Fal image requests select the correct geometry parameter.
+
+### 🐛 Bug Fixes & Stability
+
+- **media**: use billable quantities in cost estimates `f8642bb3`
+- **media**: fix Fal image geometry parameter selection `37ba6483`
+
 ## [0.64.0] - 2026-12-26
 
 Speech providers can use provider-specific options, and model pricing catalogs are refreshed.

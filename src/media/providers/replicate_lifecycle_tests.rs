@@ -481,11 +481,7 @@ fn a_provider_reported_cost_is_kept_and_never_estimated_away() {
 #[test]
 fn an_images_rate_is_multiplied_by_the_normalized_output_count() {
 	let mut warnings = Vec::new();
-	let estimate = CostEstimate {
-		unit: UsageUnit::Images,
-		usd_per_unit: 0.5,
-		quantity: None,
-	};
+	let estimate = CostEstimate::new(UsageUnit::Images, 0.5, None);
 
 	let usage = prediction_usage(
 		&json!({"metrics": {"predict_time": 1.0}}),

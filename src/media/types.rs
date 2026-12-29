@@ -138,6 +138,35 @@ pub struct CostEstimate {
 	pub usd_per_unit: f64,
 	/// Known request quantity, such as input characters. Runtime/output units may be `None`.
 	pub quantity: Option<f64>,
+	/// The most the request can use when it leaves the amount to the model. It
+	/// prices the job only when nothing the provider returns tells the amount.
+	#[serde(default)]
+	pub max_quantity: Option<f64>,
+	/// List price of one of the provider's own billing units, for a provider that
+	/// reports how many a finished job used. That count then sets the cost.
+	#[serde(default)]
+	pub usd_per_billed_unit: Option<f64>,
+}
+
+impl CostEstimate {
+	pub fn new(unit: UsageUnit, usd_per_unit: f64, quantity: Option<f64>) -> Self {
+		Self {
+			unit,
+			usd_per_unit,
+			quantity,
+			max_quantity: None,
+			usd_per_billed_unit: None,
+		}
+	}
+
+	/// The amount to price: what the request settled, else what the result shows
+	/// (`measured`), else the most the request allows.
+	pub(crate) fn billable_quantity(&self, measured: Option<f64>) -> Option<f64> {
+		let most = self.max_quantity.unwrap_or(f64::INFINITY);
+		self.quantity
+			.or(measured.map(|amount| amount.min(most)))
+			.or(self.max_quantity)
+	}
 }
 
 #[non_exhaustive]

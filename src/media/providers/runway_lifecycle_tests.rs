@@ -182,11 +182,7 @@ fn an_unknown_extension_falls_back_to_the_requested_kind() {
 #[test]
 fn an_images_rate_prices_the_normalized_output_count() {
 	let mut warnings = Vec::new();
-	let estimate = CostEstimate {
-		unit: UsageUnit::Images,
-		usd_per_unit: 0.25,
-		quantity: None,
-	};
+	let estimate = CostEstimate::new(UsageUnit::Images, 0.25, None);
 
 	let usage = task_usage(Some(&estimate), Some(2.0), &mut warnings);
 
@@ -469,11 +465,7 @@ async fn an_images_rate_prices_a_polled_image_task() {
 	)]);
 	let provider = RunwayMediaProvider::new();
 	let mut job = handle(MediaTask::TextToImage);
-	job.cost_estimate = Some(CostEstimate {
-		unit: UsageUnit::Images,
-		usd_per_unit: 0.25,
-		quantity: None,
-	});
+	job.cost_estimate = Some(CostEstimate::new(UsageUnit::Images, 0.25, None));
 
 	let operation = provider.poll_image(&job).await.expect("task polled");
 

@@ -584,22 +584,7 @@ fn validate_options(options: &HiggsfieldMediaOptions) -> MediaResult<()> {
 			"Higgsfield field_map target names must not be empty".to_string(),
 		));
 	}
-	if let Some(estimate) = options.cost_estimate.as_ref() {
-		if !estimate.usd_per_unit.is_finite() || estimate.usd_per_unit < 0.0 {
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.usd_per_unit must be finite and non-negative".to_string(),
-			));
-		}
-		if estimate
-			.quantity
-			.is_some_and(|quantity| !quantity.is_finite() || quantity < 0.0)
-		{
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.quantity must be finite and non-negative".to_string(),
-			));
-		}
-	}
-	Ok(())
+	shared::validate_cost_estimate(options.cost_estimate.as_ref())
 }
 
 fn validate_credentials(key: &str) -> MediaResult<()> {
@@ -860,10 +845,11 @@ fn request_usage(
 		});
 	}
 	let estimated_cost = estimate.and_then(|rate| {
-		let quantity = rate.quantity.or(match rate.unit {
+		let quantity = rate.billable_quantity(match rate.unit {
 			UsageUnit::Images => output_count,
 			_ => None,
 		});
+		line_items.extend(shared::seconds_item(rate, quantity));
 		quantity.map(|quantity| quantity * rate.usd_per_unit)
 	});
 	if estimated_cost.is_none() {

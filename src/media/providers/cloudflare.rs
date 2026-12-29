@@ -1108,22 +1108,7 @@ fn validate_options(options: &CloudflareMediaOptions) -> MediaResult<()> {
 	if options.steps.is_some_and(|steps| steps == 0) {
 		return Err(MediaError::InvalidRequest("steps must be at least 1".to_string()));
 	}
-	if let Some(estimate) = options.cost_estimate.as_ref() {
-		if !estimate.usd_per_unit.is_finite() || estimate.usd_per_unit < 0.0 {
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.usd_per_unit must be finite and non-negative".to_string(),
-			));
-		}
-		if estimate
-			.quantity
-			.is_some_and(|quantity| !quantity.is_finite() || quantity < 0.0)
-		{
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.quantity must be finite and non-negative".to_string(),
-			));
-		}
-	}
-	Ok(())
+	shared::validate_cost_estimate(options.cost_estimate.as_ref())
 }
 
 fn unsupported(
@@ -1330,11 +1315,7 @@ mod tests {
 		// A caller-supplied per-image rate wins.
 		let mut priced = image_request("@cf/black-forest-labs/flux-1-schnell");
 		priced.provider_options = CloudflareMediaOptions {
-			cost_estimate: Some(CostEstimate {
-				unit: UsageUnit::Images,
-				usd_per_unit: 0.01,
-				quantity: None,
-			}),
+			cost_estimate: Some(CostEstimate::new(UsageUnit::Images, 0.01, None)),
 			..Default::default()
 		}
 		.into_provider_options()

@@ -405,11 +405,7 @@ fn a_completed_request_without_the_expected_output_is_an_invalid_response() {
 #[test]
 fn an_images_rate_prices_the_normalized_output_count() {
 	let mut warnings = Vec::new();
-	let estimate = CostEstimate {
-		unit: UsageUnit::Images,
-		usd_per_unit: 0.25,
-		quantity: None,
-	};
+	let estimate = CostEstimate::new(UsageUnit::Images, 0.25, None);
 
 	let usage = request_usage(Some(&estimate), Some(3.0), &mut warnings);
 

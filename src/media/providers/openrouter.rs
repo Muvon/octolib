@@ -1467,11 +1467,7 @@ mod tests {
 			.iter()
 			.any(|warning| warning.code == WarningCode::CostUnavailable));
 		// The list price stands in when OpenRouter leaves its charge out.
-		let rate = CostEstimate {
-			unit: UsageUnit::Images,
-			usd_per_unit: 0.03,
-			quantity: None,
-		};
+		let rate = CostEstimate::new(UsageUnit::Images, 0.03, None);
 		let result = parse_image_response(&image, None, Some(&rate), Vec::new()).unwrap();
 		let usage = result.usage.unwrap();
 		assert_eq!((usage.provider_reported_cost, usage.estimated_cost), (None, Some(0.03)));

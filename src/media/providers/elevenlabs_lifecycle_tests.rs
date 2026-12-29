@@ -226,11 +226,7 @@ fn every_uploaded_media_type_gets_the_file_name_scribe_expects() {
 #[test]
 fn a_character_rate_prices_the_requested_text() {
 	let mut warnings = Vec::new();
-	let estimate = CostEstimate {
-		unit: UsageUnit::Characters,
-		usd_per_unit: 0.25,
-		quantity: None,
-	};
+	let estimate = CostEstimate::new(UsageUnit::Characters, 0.25, None);
 
 	let usage = character_usage(5.0, Some(&estimate), &mut warnings);
 

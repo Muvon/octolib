@@ -755,22 +755,7 @@ fn validate_replicate_options(options: &ReplicateMediaOptions) -> MediaResult<()
 			"Replicate field_map target names must not be empty".to_string(),
 		));
 	}
-	if let Some(estimate) = options.cost_estimate.as_ref() {
-		if !estimate.usd_per_unit.is_finite() || estimate.usd_per_unit < 0.0 {
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.usd_per_unit must be finite and non-negative".to_string(),
-			));
-		}
-		if estimate
-			.quantity
-			.is_some_and(|quantity| !quantity.is_finite() || quantity < 0.0)
-		{
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.quantity must be finite and non-negative".to_string(),
-			));
-		}
-	}
-	Ok(())
+	shared::validate_cost_estimate(options.cost_estimate.as_ref())
 }
 
 fn insert_semantic(
@@ -1556,11 +1541,7 @@ mod tests {
 	#[test]
 	fn computes_only_labeled_estimated_cost() {
 		let value = json!({"metrics":{"predict_time":2.5}});
-		let estimate = CostEstimate {
-			unit: UsageUnit::ComputeSeconds,
-			usd_per_unit: 0.001,
-			quantity: None,
-		};
+		let estimate = CostEstimate::new(UsageUnit::ComputeSeconds, 0.001, None);
 		let usage = prediction_usage(&value, Some(&estimate), None, &mut Vec::new());
 		assert_eq!(usage.provider_reported_cost, None);
 		assert_eq!(usage.estimated_cost, Some(0.0025));
@@ -1650,11 +1631,7 @@ mod tests {
 		assert!(invalid_event.into_provider_options().is_err());
 
 		let invalid_cost = ReplicateMediaOptions {
-			cost_estimate: Some(CostEstimate {
-				unit: UsageUnit::Images,
-				usd_per_unit: 0.1,
-				quantity: Some(-1.0),
-			}),
+			cost_estimate: Some(CostEstimate::new(UsageUnit::Images, 0.1, Some(-1.0))),
 			..ReplicateMediaOptions::default()
 		};
 		assert!(invalid_cost.into_provider_options().is_err());

@@ -34,6 +34,8 @@ const STORAGE_BASE_ENV: &str = "FAL_STORAGE_URL";
 const STORAGE_BASE: &str = "https://rest.fal.ai";
 const STORAGE_TYPE: &str = "fal-cdn-v3";
 const LIFECYCLE_HEADER: &str = "X-Fal-Object-Lifecycle-Preference";
+/// "Billing units charged for this request", on the result response.
+const BILLABLE_UNITS_HEADER: &str = "x-fal-billable-units";
 /// An input only has to outlive its queued job; fal deletes it after this, so a
 /// user's photo is not kept on the CDN beyond the generation that needed it.
 const INPUT_TTL_SECS: u64 = 3_600;
@@ -66,6 +68,13 @@ static DISCOVERY_CACHE: LazyLock<RwLock<HashMap<String, CachedDiscovery>>> =
 
 #[derive(Debug, Clone, Default)]
 pub struct FalMediaProvider;
+
+/// A finished queue request: its output, and how many of the endpoint's billing
+/// units fal charged for it. Results from before late 2026 carry no count.
+struct FinishedRequest {
+	payload: Value,
+	billable_units: Option<f64>,
+}
 
 /// Stable fal adapter controls. Model-native fields belong in `input`;
 /// `field_map` maps portable semantic names such as `prompt`, `source_image`,
@@ -215,7 +224,7 @@ impl FalMediaProvider {
 	/// Fetch the stored outcome of a COMPLETED queue request. Account and
 	/// infrastructure errors propagate; other error statuses are the stored
 	/// result of the failed generation itself.
-	async fn fetch_result(&self, handle: &JobHandle) -> MediaResult<Result<Value, GenerationFailure>> {
+	async fn fetch_result(&self, handle: &JobHandle) -> MediaResult<Result<FinishedRequest, GenerationFailure>> {
 		let key = self.key()?;
 		let url = format!(
 			"{}/{}/requests/{}",
@@ -231,7 +240,10 @@ impl FalMediaProvider {
 		})
 		.await?;
 		if response.status.is_success() {
-			return Ok(Ok(shared::parse_json(PROVIDER, &response)?));
+			return Ok(Ok(FinishedRequest {
+				payload: shared::parse_json(PROVIDER, &response)?,
+				billable_units: billable_units(&response.headers),
+			}));
 		}
 		if matches!(response.status.as_u16(), 401 | 402 | 403 | 429) || response.status.is_server_error() {
 			shared::require_success(PROVIDER, &response)?;
@@ -489,11 +501,11 @@ impl ImageGenerationProvider for FalMediaProvider {
 		}
 		let mut warnings = handle.warnings.clone();
 		match self.fetch_result(handle).await? {
-			Ok(payload) => completed_operation(
+			Ok(finished) => completed_operation(
 				handle,
-				&payload,
+				&finished.payload,
 				parse_image_result(
-					&payload,
+					&finished,
 					&status_value,
 					handle.cost_estimate.as_ref(),
 					handle.expected_outputs,
@@ -656,11 +668,11 @@ impl VideoGenerationProvider for FalMediaProvider {
 		}
 		let mut warnings = handle.warnings.clone();
 		match self.fetch_result(handle).await? {
-			Ok(payload) => completed_operation(
+			Ok(finished) => completed_operation(
 				handle,
-				&payload,
+				&finished.payload,
 				parse_video_result(
-					&payload,
+					&finished,
 					&status_value,
 					handle.cost_estimate.as_ref(),
 					handle.expected_outputs,
@@ -784,10 +796,10 @@ impl SpeechSynthesisProvider for FalMediaProvider {
 		}
 		let mut warnings = handle.warnings.clone();
 		match self.fetch_result(handle).await? {
-			Ok(payload) => completed_operation(
+			Ok(finished) => completed_operation(
 				handle,
-				&payload,
-				parse_speech_result(&payload, &status_value, handle.cost_estimate.as_ref(), &mut warnings),
+				&finished.payload,
+				parse_speech_result(&finished, &status_value, handle.cost_estimate.as_ref(), &mut warnings),
 			),
 			Err(failure) => Ok(failed_operation(handle, failure)),
 		}
@@ -866,10 +878,10 @@ impl TranscriptionProvider for FalMediaProvider {
 		}
 		let mut warnings = handle.warnings.clone();
 		match self.fetch_result(handle).await? {
-			Ok(payload) => completed_operation(
+			Ok(finished) => completed_operation(
 				handle,
-				&payload,
-				parse_transcription_result(&payload, &status_value, handle.cost_estimate.as_ref(), &mut warnings),
+				&finished.payload,
+				parse_transcription_result(&finished, &status_value, handle.cost_estimate.as_ref(), &mut warnings),
 			),
 			Err(failure) => Ok(failed_operation(handle, failure)),
 		}
@@ -898,22 +910,7 @@ fn validate_fal_options(options: &FalMediaOptions) -> MediaResult<()> {
 			"fal field_map target names must not be empty".to_string(),
 		));
 	}
-	if let Some(estimate) = options.cost_estimate.as_ref() {
-		if !estimate.usd_per_unit.is_finite() || estimate.usd_per_unit < 0.0 {
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.usd_per_unit must be finite and non-negative".to_string(),
-			));
-		}
-		if estimate
-			.quantity
-			.is_some_and(|quantity| !quantity.is_finite() || quantity < 0.0)
-		{
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.quantity must be finite and non-negative".to_string(),
-			));
-		}
-	}
-	Ok(())
+	shared::validate_cost_estimate(options.cost_estimate.as_ref())
 }
 
 fn insert_semantic(
@@ -1588,18 +1585,25 @@ fn completed_operation<T>(handle: &JobHandle, payload: &Value, parsed: MediaResu
 }
 
 fn parse_image_result(
-	payload: &Value,
+	finished: &FinishedRequest,
 	status_value: &Value,
 	estimate: Option<&CostEstimate>,
 	expected_outputs: Option<u32>,
 	warnings: &mut Vec<ProviderWarning>,
 ) -> MediaResult<ImageGenerationResult> {
+	let payload = &finished.payload;
 	let artifacts = collect_artifacts(payload, MediaKind::Image)?;
 	if artifacts.is_empty() {
 		return Err(no_artifacts("image"));
 	}
 	warn_if_partial(expected_outputs, artifacts.len(), warnings);
-	let usage = queue_usage(status_value, estimate, Some(artifacts.len() as f64), warnings);
+	let usage = queue_usage(
+		status_value,
+		finished.billable_units,
+		estimate,
+		Some(artifacts.len() as f64),
+		warnings,
+	);
 	Ok(ImageGenerationResult {
 		artifacts,
 		usage: Some(usage),
@@ -1610,18 +1614,19 @@ fn parse_image_result(
 }
 
 fn parse_video_result(
-	payload: &Value,
+	finished: &FinishedRequest,
 	status_value: &Value,
 	estimate: Option<&CostEstimate>,
 	expected_outputs: Option<u32>,
 	warnings: &mut Vec<ProviderWarning>,
 ) -> MediaResult<VideoGenerationResult> {
+	let payload = &finished.payload;
 	let artifacts = collect_artifacts(payload, MediaKind::Video)?;
 	if artifacts.is_empty() {
 		return Err(no_artifacts("video"));
 	}
 	warn_if_partial(expected_outputs, artifacts.len(), warnings);
-	let usage = queue_usage(status_value, estimate, None, warnings);
+	let usage = queue_usage(status_value, finished.billable_units, estimate, None, warnings);
 	Ok(VideoGenerationResult {
 		artifacts,
 		usage: Some(usage),
@@ -1632,11 +1637,12 @@ fn parse_video_result(
 }
 
 fn parse_speech_result(
-	payload: &Value,
+	finished: &FinishedRequest,
 	status_value: &Value,
 	estimate: Option<&CostEstimate>,
 	warnings: &mut Vec<ProviderWarning>,
 ) -> MediaResult<SpeechSynthesisResult> {
+	let payload = &finished.payload;
 	let mut artifacts = collect_artifacts(payload, MediaKind::Audio)?;
 	if artifacts.is_empty() {
 		return Err(no_artifacts("audio"));
@@ -1649,9 +1655,16 @@ fn parse_speech_result(
 			provider_metadata: json!({"artifact_count": artifacts.len()}),
 		});
 	}
-	let usage = queue_usage(status_value, estimate, None, warnings);
+	let usage = queue_usage(status_value, finished.billable_units, estimate, None, warnings);
+	let mut artifact = artifacts.remove(0);
+	// MiniMax speech reports how long the audio is; music and sound effects do not.
+	artifact.duration_secs = payload
+		.get("duration_ms")
+		.and_then(Value::as_f64)
+		.filter(|millis| *millis > 0.0)
+		.map(|millis| millis / MILLIS_PER_SECOND);
 	Ok(SpeechSynthesisResult {
-		artifact: artifacts.remove(0),
+		artifact,
 		usage: Some(usage),
 		warnings: std::mem::take(warnings),
 		provider_metadata: json!({"raw_output": sanitize_media_value(payload)}),
@@ -1659,11 +1672,12 @@ fn parse_speech_result(
 }
 
 fn parse_transcription_result(
-	payload: &Value,
+	finished: &FinishedRequest,
 	status_value: &Value,
 	estimate: Option<&CostEstimate>,
 	warnings: &mut Vec<ProviderWarning>,
 ) -> MediaResult<TranscriptionResult> {
+	let payload = &finished.payload;
 	let text = payload
         .get("text")
         .and_then(Value::as_str)
@@ -1672,7 +1686,7 @@ fn parse_transcription_result(
             provider: PROVIDER.to_string(),
             message: "fal output does not contain transcription text; preserve the raw output from provider_metadata for model-specific handling".to_string(),
         })?;
-	let usage = queue_usage(status_value, estimate, None, warnings);
+	let usage = queue_usage(status_value, finished.billable_units, estimate, None, warnings);
 	Ok(TranscriptionResult {
 		text: text.to_string(),
 		language: payload.get("language").and_then(Value::as_str).map(str::to_string),
@@ -1767,14 +1781,38 @@ fn warn_if_partial(expected_outputs: Option<u32>, actual_outputs: usize, warning
 	}
 }
 
+/// The count fal sends with a result, or `None` when it sent none that can be read.
+fn billable_units(headers: &reqwest::header::HeaderMap) -> Option<f64> {
+	headers
+		.get(BILLABLE_UNITS_HEADER)?
+		.to_str()
+		.ok()?
+		.trim()
+		.parse::<f64>()
+		.ok()
+		.filter(|units| units.is_finite() && *units >= 0.0)
+}
+
+/// What a finished request used and cost. The units fal billed set the cost when
+/// their price is known. Without them it is the rate times the amount the request
+/// settled, the result shows, or the request allows at most, in that order.
 fn queue_usage(
 	status_value: &Value,
+	billable_units: Option<f64>,
 	estimate: Option<&CostEstimate>,
 	output_count: Option<f64>,
 	warnings: &mut Vec<ProviderWarning>,
 ) -> MediaUsage {
-	let metrics = status_value.get("metrics").cloned().unwrap_or(Value::Null);
-	let inference_time = metrics.get("inference_time").and_then(Value::as_f64);
+	let mut metadata = status_value.get("metrics").cloned().unwrap_or(Value::Null);
+	let inference_time = metadata.get("inference_time").and_then(Value::as_f64);
+	if let Some(units) = billable_units {
+		match metadata.as_object_mut() {
+			Some(metrics) => {
+				metrics.insert("billable_units".to_string(), json!(units));
+			}
+			None => metadata = json!({"billable_units": units}),
+		}
+	}
 	let mut line_items = Vec::new();
 	if let Some(seconds) = inference_time {
 		line_items.push(UsageLineItem {
@@ -1793,12 +1831,20 @@ fn queue_usage(
 		});
 	}
 	let estimated_cost = estimate.and_then(|rate| {
-		let quantity = rate.quantity.or(match rate.unit {
+		let billed_cost = rate
+			.usd_per_billed_unit
+			.zip(billable_units)
+			.map(|(usd, units)| usd * units);
+		let quantity = rate.billable_quantity(match rate.unit {
 			UsageUnit::ComputeSeconds => inference_time,
 			UsageUnit::Images => output_count,
+			UsageUnit::VideoSeconds | UsageUnit::AudioSeconds => {
+				billed_cost.and_then(|usd| billed_seconds(usd, rate.usd_per_unit))
+			}
 			_ => None,
 		});
-		quantity.map(|quantity| quantity * rate.usd_per_unit)
+		line_items.extend(shared::seconds_item(rate, quantity));
+		billed_cost.or(quantity.map(|quantity| quantity * rate.usd_per_unit))
 	});
 	if estimated_cost.is_none() {
 		warnings.push(ProviderWarning {
@@ -1813,8 +1859,16 @@ fn queue_usage(
 		provider_reported_cost: None,
 		estimated_cost,
 		currency: "USD".to_string(),
-		metadata: metrics,
+		metadata,
 	}
+}
+
+/// The length of a clip the model chose, read back from its cost. The models pick
+/// whole seconds, while a token-billed rate moves a little with the aspect ratio,
+/// so this takes the nearest second.
+fn billed_seconds(cost: f64, usd_per_second: f64) -> Option<f64> {
+	let seconds = (cost / usd_per_second).round();
+	(seconds.is_finite() && seconds > 0.0).then_some(seconds)
 }
 
 fn transcript_segments(value: Option<&Value>) -> Vec<TranscriptSegment> {
@@ -2013,6 +2067,10 @@ mod http_tests;
 mod lifecycle_tests;
 
 #[cfg(test)]
+#[path = "fal_billing_tests.rs"]
+mod billing_tests;
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 
@@ -2155,17 +2213,13 @@ mod tests {
 	#[test]
 	fn computes_only_labeled_estimated_cost_from_inference_time() {
 		let status_value = json!({"status":"COMPLETED","metrics":{"inference_time":2.5}});
-		let estimate = CostEstimate {
-			unit: UsageUnit::ComputeSeconds,
-			usd_per_unit: 0.001,
-			quantity: None,
-		};
-		let usage = queue_usage(&status_value, Some(&estimate), None, &mut Vec::new());
+		let estimate = CostEstimate::new(UsageUnit::ComputeSeconds, 0.001, None);
+		let usage = queue_usage(&status_value, None, Some(&estimate), None, &mut Vec::new());
 		assert_eq!(usage.provider_reported_cost, None);
 		assert_eq!(usage.estimated_cost, Some(0.0025));
 
 		let mut warnings = Vec::new();
-		let usage = queue_usage(&status_value, None, None, &mut warnings);
+		let usage = queue_usage(&status_value, None, None, None, &mut warnings);
 		assert_eq!(usage.estimated_cost, None);
 		assert!(warnings
 			.iter()
@@ -2174,10 +2228,13 @@ mod tests {
 
 	#[test]
 	fn missing_cost_surfaces_as_a_warning_on_the_result() {
-		let payload = json!({"images":[{"url":"https://v3.fal.media/files/a.png"}]});
+		let finished = FinishedRequest {
+			payload: json!({"images":[{"url":"https://v3.fal.media/files/a.png"}]}),
+			billable_units: None,
+		};
 		let status_value = json!({"status":"COMPLETED"});
 		let mut warnings = Vec::new();
-		let result = parse_image_result(&payload, &status_value, None, None, &mut warnings).unwrap();
+		let result = parse_image_result(&finished, &status_value, None, None, &mut warnings).unwrap();
 		assert!(result
 			.warnings
 			.iter()
@@ -2187,13 +2244,16 @@ mod tests {
 
 	#[test]
 	fn transcription_payload_normalizes_text_and_segments() {
-		let payload = json!({
-			"text":"hello world",
-			"segments":[{"start":0.0,"end":1.0,"text":"hello world"}]
-		});
+		let finished = FinishedRequest {
+			payload: json!({
+				"text":"hello world",
+				"segments":[{"start":0.0,"end":1.0,"text":"hello world"}]
+			}),
+			billable_units: None,
+		};
 		let status_value = json!({"status":"COMPLETED"});
 		let mut warnings = Vec::new();
-		let result = parse_transcription_result(&payload, &status_value, None, &mut warnings).unwrap();
+		let result = parse_transcription_result(&finished, &status_value, None, &mut warnings).unwrap();
 		assert_eq!(result.text, "hello world");
 		assert_eq!(result.segments.len(), 1);
 	}

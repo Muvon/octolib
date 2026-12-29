@@ -381,20 +381,12 @@ fn a_transcription_rate_prices_only_audio_seconds() {
 		"transcription_info": {"language": "en", "duration": 10.0},
 		"segments": []
 	});
-	let per_second = CostEstimate {
-		unit: UsageUnit::AudioSeconds,
-		usd_per_unit: 0.25,
-		quantity: None,
-	};
+	let per_second = CostEstimate::new(UsageUnit::AudioSeconds, 0.25, None);
 	let parsed =
 		parse_transcription(TranscriptionApi::WhisperTurbo, &result, Some(&per_second), Vec::new()).expect("parsed");
 	assert_eq!(parsed.usage.expect("usage").estimated_cost, Some(2.5));
 
-	let per_character = CostEstimate {
-		unit: UsageUnit::Characters,
-		usd_per_unit: 0.25,
-		quantity: None,
-	};
+	let per_character = CostEstimate::new(UsageUnit::Characters, 0.25, None);
 	let parsed = parse_transcription(
 		TranscriptionApi::WhisperTurbo,
 		&result,

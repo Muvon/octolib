@@ -206,7 +206,20 @@ fn assert_usd(actual: f64, expected: f64) {
 
 /// One unit of the estimate: a whole clip or text, or one image.
 fn job_cost(estimate: &CostEstimate) -> f64 {
-	estimate.usd_per_unit * estimate.quantity.unwrap_or(1.0)
+	estimate.usd_per_unit * estimate.billable_quantity(None).unwrap_or(1.0)
+}
+
+/// The two ways a rule states an amount: settled by the request, or at most.
+const fn set(amount: f64) -> (Option<f64>, Option<f64>) {
+	(Some(amount), None)
+}
+
+const fn up_to(most: f64) -> (Option<f64>, Option<f64>) {
+	(None, Some(most))
+}
+
+fn amount(estimate: &CostEstimate) -> (Option<f64>, Option<f64>) {
+	(estimate.quantity, estimate.max_quantity)
 }
 
 /// Every media lane octohub routes, copied from octomind-api's
@@ -315,28 +328,89 @@ fn every_routed_media_lane_has_a_positive_worst_case_price() {
 	}
 }
 
+/// fal tells how many units it billed; a routed lane without the price of one
+/// would ignore that and bill the rule's guess.
+#[test]
+fn every_routed_fal_lane_prices_the_units_fal_bills() {
+	for &(provider, model) in ROUTED_MEDIA_LANES {
+		let unit_price = price(provider, model, json!({})).usd_per_billed_unit;
+		if provider == "fal" {
+			assert!(
+				unit_price.is_some_and(|usd| usd.is_finite() && usd > 0.0),
+				"fal:{model} has no price per billed unit"
+			);
+		} else {
+			assert_eq!(unit_price, None, "{provider}:{model} reports no billed units");
+		}
+	}
+}
+
+/// A job submitted before these fields existed resumes at the rate it froze.
+#[test]
+fn a_rate_frozen_without_the_newer_fields_still_reads() {
+	let frozen: CostEstimate =
+		serde_json::from_value(json!({"unit": "video_seconds", "usd_per_unit": 0.5, "quantity": 5.0})).unwrap();
+	assert_eq!(frozen, CostEstimate::new(UsageUnit::VideoSeconds, 0.5, Some(5.0)));
+}
+
+#[test]
+fn an_amount_is_settled_then_measured_then_the_most_allowed() {
+	let estimate = |quantity, max_quantity| CostEstimate {
+		max_quantity,
+		..CostEstimate::new(UsageUnit::VideoSeconds, 1.0, quantity)
+	};
+	for (quantity, max_quantity, measured, expected) in [
+		(Some(5.0), None, Some(9.0), Some(5.0)),
+		(None, Some(15.0), Some(14.0), Some(14.0)),
+		(None, Some(15.0), Some(15.0), Some(15.0)),
+		(None, Some(15.0), Some(16.0), Some(15.0)),
+		(None, Some(15.0), None, Some(15.0)),
+		(None, None, Some(9.0), Some(9.0)),
+		(None, None, None, None),
+	] {
+		assert_eq!(
+			estimate(quantity, max_quantity).billable_quantity(measured),
+			expected,
+			"{quantity:?} {max_quantity:?} {measured:?}"
+		);
+	}
+}
+
 /// The 2026-10-27 incident: a 1080p Seedance clip sent through provider options
 /// is priced at 1080p, and a length the model picks is priced at the longest.
 #[test]
 fn seedance_prices_the_tier_and_duration_the_request_sets() {
 	const SEEDANCE: &str = "bytedance/seedance-2.0/text-to-video";
 	let default = price("fal", SEEDANCE, json!({"duration": "5"}));
-	assert_eq!((default.unit, default.quantity), (UsageUnit::VideoSeconds, Some(5.0)));
+	assert_eq!((default.unit, amount(&default)), (UsageUnit::VideoSeconds, set(5.0)));
 	assert_usd(default.usd_per_unit, 0.3034);
 	assert_usd(
 		price("fal", SEEDANCE, json!({"duration": "8", "resolution": "1080p"})).usd_per_unit,
 		0.682,
 	);
 	assert_eq!(
-		price("fal", SEEDANCE, json!({})).quantity,
-		Some(15.0),
+		amount(&price("fal", SEEDANCE, json!({}))),
+		up_to(15.0),
 		"fal's default is \"auto\""
 	);
-	assert_eq!(price("fal", SEEDANCE, json!({"duration": "auto"})).quantity, Some(15.0));
-	// 480p has no figure of its own; 720p's rate bounds it.
+	for unreadable in [json!("auto"), json!("0"), json!(-5), json!(""), json!(true)] {
+		let body = json!({"duration": unreadable});
+		assert_eq!(amount(&price("fal", SEEDANCE, body.clone())), up_to(15.0), "{body}");
+	}
+	// fal's calculator: $0.708932 for 5 seconds at 480p, $0.5671456 on Fast.
+	let short = json!({"duration": "5", "resolution": "480p"});
+	assert_usd(job_cost(&price("fal", SEEDANCE, short.clone())), 0.708_932);
 	assert_usd(
-		price("fal", SEEDANCE, json!({"duration": "5", "resolution": "480p"})).usd_per_unit,
-		0.3034,
+		job_cost(&price(
+			"fal",
+			"bytedance/seedance-2.0/fast/text-to-video",
+			short.clone(),
+		)),
+		0.567_145_6,
+	);
+	assert_usd(
+		job_cost(&price("fal", "bytedance/seedance-2.5/text-to-video", short)),
+		1.036_551_8,
 	);
 	// 4k is ByteDance's token meter: (h * w * duration * 24) / 1024 at $0.008 per 1,000.
 	let four_k = 3840.0 * 2160.0 * 24.0 / 1024.0 * 0.008 / 1000.0;
@@ -354,27 +428,44 @@ fn seedance_prices_the_tier_and_duration_the_request_sets() {
 		json!({"resolution": "1080p"}),
 	);
 	assert_usd(longest.usd_per_unit, 1.164);
-	assert_eq!(longest.quantity, Some(30.0));
+	assert_eq!(amount(&longest), up_to(30.0));
+	// 4K costs more than 1080p, which was the dearest tier the table knew.
+	assert_usd(
+		price(
+			"fal",
+			"bytedance/seedance-2.5/text-to-video",
+			json!({"resolution": "4k"}),
+		)
+		.usd_per_unit,
+		194.4 * 0.0094,
+	);
 	// Higgsfield defaults to 5 s at 720p on the same meter.
 	let higgsfield_default = price("higgsfield", SEEDANCE, json!({}));
-	assert_eq!(higgsfield_default.quantity, Some(5.0));
+	assert_eq!(amount(&higgsfield_default), set(5.0));
 	assert_usd(higgsfield_default.usd_per_unit, 0.3034);
 }
 
 #[test]
-fn video_rates_follow_audio_resolution_and_overrun() {
+fn video_rates_follow_audio_voice_and_resolution() {
 	let kling = "fal-ai/kling-video/v3/standard/text-to-video";
 	assert_usd(price("fal", kling, json!({})).usd_per_unit, 0.126);
 	assert_usd(
 		price("fal", kling, json!({"generate_audio": false})).usd_per_unit,
 		0.084,
 	);
+	// A cloned voice on any element costs more, unless the sound is off.
+	let voiced = |audio: bool| json!({"generate_audio": audio, "elements": [{}, {"voice_id": "v-1"}]});
+	assert_usd(price("fal", kling, voiced(true)).usd_per_unit, 0.154);
+	assert_usd(price("fal", kling, voiced(false)).usd_per_unit, 0.084);
+	for silent in [json!([]), json!([{}]), json!([{"voice_id": null}]), json!("elements")] {
+		assert_usd(price("fal", kling, json!({"elements": silent})).usd_per_unit, 0.126);
+	}
 	let shots = price(
 		"fal",
 		kling,
 		json!({"multi_prompt": [{"prompt": "a", "duration": "5"}]}),
 	);
-	assert_eq!(shots.quantity, Some(15.0));
+	assert_eq!(amount(&shots), up_to(15.0));
 	assert_eq!(
 		price(
 			"fal",
@@ -391,19 +482,18 @@ fn video_rates_follow_audio_resolution_and_overrun() {
 		json!({"duration": 5, "resolution": "1080P"}),
 	);
 	assert_usd(max.usd_per_unit, 0.16);
-	assert_usd(max.quantity.unwrap(), 5.7);
+	assert_eq!(amount(&max), set(5.0));
 	assert_usd(
 		job_cost(&price("higgsfield", "alibaba/wan-3.0/text-to-video", json!({}))),
 		1.0,
 	);
 	assert_eq!(
-		price(
+		amount(&price(
 			"higgsfield",
 			"alibaba/wan-3.0/text-to-video",
 			json!({"duration": "auto"})
-		)
-		.quantity,
-		Some(30.0)
+		)),
+		up_to(30.0)
 	);
 }
 
@@ -535,8 +625,8 @@ fn audio_bills_started_minutes_and_the_billed_text() {
 		Some(5.0)
 	);
 	assert_eq!(
-		price("fal", "fal-ai/minimax/speech-2.8-hd", json!({})).quantity,
-		Some(10_000.0)
+		amount(&price("fal", "fal-ai/minimax/speech-2.8-hd", json!({}))),
+		up_to(10_000.0)
 	);
 	for (body, seconds) in [
 		(json!({"duration": 1.0}), 1.0),
@@ -565,41 +655,42 @@ fn sibling_routes_do_not_borrow_a_rule() {
 /// The new lanes at their documented defaults, read 2026-12-26.
 #[test]
 fn december_2026_lanes_cost_what_their_pages_say() {
-	for (model, body, per_unit, quantity) in [
-		("google/nano-banana-3", json!({}), 0.040, None),
-		("google/nano-banana-3", json!({"resolution": "8K"}), 0.401, None),
+	const PER_IMAGE: (Option<f64>, Option<f64>) = (None, None);
+	for (model, body, per_unit, expected) in [
+		("google/nano-banana-3", json!({}), 0.040, PER_IMAGE),
+		("google/nano-banana-3", json!({"resolution": "8K"}), 0.401, PER_IMAGE),
 		(
 			"google/nano-banana-3",
 			json!({"background": "transparent"}),
 			0.080,
-			None,
+			PER_IMAGE,
 		),
-		("meta/muse-image-2", json!({}), 0.01, None),
-		("meta/muse-image-2/edit", json!({}), 0.01, None),
-		("blackforestlabs/flux-3.1/text-to-image", json!({}), 0.03, None),
+		("meta/muse-image-2", json!({}), 0.01, PER_IMAGE),
+		("meta/muse-image-2/edit", json!({}), 0.01, PER_IMAGE),
+		("blackforestlabs/flux-3.1/text-to-image", json!({}), 0.03, PER_IMAGE),
 		(
 			"blackforestlabs/flux-3.1/edit-image",
 			json!({"resolution": "4k"}),
 			0.28,
-			None,
+			PER_IMAGE,
 		),
-		("meta/muse-video-2/text-to-video", json!({}), 0.08, Some(5.0)),
+		("meta/muse-video-2/text-to-video", json!({}), 0.08, set(5.0)),
 		(
 			"blackforestlabs/flux-3.1/image-to-video",
 			json!({"duration": 5}),
 			0.12,
-			Some(5.0),
+			set(5.0),
 		),
 		(
 			"blackforestlabs/flux-3.1/text-to-video",
 			json!({"resolution": "2160p"}),
 			0.41,
-			Some(20.0),
+			up_to(20.0),
 		),
 	] {
 		let estimate = price("fal", model, body.clone());
 		assert_usd(estimate.usd_per_unit, per_unit);
-		assert_eq!(estimate.quantity, quantity, "{model} {body}");
+		assert_eq!(amount(&estimate), expected, "{model} {body}");
 	}
 }
 
@@ -630,9 +721,9 @@ fn a_null_duration_is_priced_at_the_longest_clip() {
 		("alibaba/happy-wan/text-to-video", 5.0),
 		("kling/v4.5-preview/text-to-video", 10.0),
 	] {
-		assert_eq!(price("fal", model, json!({})).quantity, Some(default_secs));
-		assert_eq!(price("fal", model, json!({"duration": null})).quantity, Some(45.0));
-		assert_eq!(price("fal", model, json!({"duration": 3})).quantity, Some(3.0));
+		assert_eq!(amount(&price("fal", model, json!({}))), set(default_secs));
+		assert_eq!(amount(&price("fal", model, json!({"duration": null}))), up_to(45.0));
+		assert_eq!(amount(&price("fal", model, json!({"duration": 3}))), set(3.0));
 	}
 }
 
@@ -659,7 +750,7 @@ fn seedance_2_6_bills_its_own_token_rates() {
 	const MODEL: &str = "bytedance/seedance-2.6/text-to-video";
 	const FLASH: &str = "bytedance/seedance-2.6/flash/text-to-video";
 	assert_usd(price("fal", MODEL, json!({})).usd_per_unit, 0.3034 / 0.014 * 0.0234);
-	assert_eq!(price("fal", MODEL, json!({})).quantity, Some(30.0));
+	assert_eq!(amount(&price("fal", MODEL, json!({}))), up_to(30.0));
 	assert_usd(
 		price("fal", MODEL, json!({"resolution": "4k"})).usd_per_unit,
 		194.4 * 0.0104,

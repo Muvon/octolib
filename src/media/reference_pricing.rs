@@ -41,6 +41,10 @@
 //! duration) has a per-request rule instead of a rate: it reads the exact body
 //! the adapter sends and, where that body leaves the cost open, takes the
 //! endpoint's worst case.
+//!
+//! fal also reports how many of its own billing units a finished job used. Its
+//! entries carry the list price of one such unit, and that count replaces the
+//! rule's figure: it covers what a request leaves open and what a rule misses.
 
 use super::types::{CostEstimate, UsageUnit};
 use crate::utils::naming::{normalize_model_name, sanitize_model_name};
@@ -61,6 +65,8 @@ struct MediaPricingEntry {
 	provider: &'static str,
 	pattern: &'static str,
 	price: Price,
+	/// See [`CostEstimate::usd_per_billed_unit`].
+	usd_per_billed_unit: Option<f64>,
 }
 
 #[derive(Clone, Copy)]
@@ -77,6 +83,7 @@ const fn entry(provider: &'static str, pattern: &'static str, unit: UsageUnit, u
 		provider,
 		pattern,
 		price: Price::Flat { unit, usd_per_unit },
+		usd_per_billed_unit: None,
 	}
 }
 
@@ -85,6 +92,21 @@ const fn rule(provider: &'static str, pattern: &'static str, price: fn(&Body) ->
 		provider,
 		pattern,
 		price: Price::Request(price),
+		usd_per_billed_unit: None,
+	}
+}
+
+/// A fal rule, with the list price of the unit fal bills this endpoint in.
+const fn fal_rule(
+	pattern: &'static str,
+	usd_per_billed_unit: f64,
+	price: fn(&Body) -> CostEstimate,
+) -> MediaPricingEntry {
+	MediaPricingEntry {
+		provider: "fal",
+		pattern,
+		price: Price::Request(price),
+		usd_per_billed_unit: Some(usd_per_billed_unit),
 	}
 }
 
@@ -125,139 +147,150 @@ const REFERENCE_MEDIA_MODELS: &[MediaPricingEntry] = &[
 	entry("elevenlabs", "multilingual", UsageUnit::Characters, 0.000_06),
 	// ── fal list prices, read 2026-10-27 at https://fal.ai/models/<endpoint> ──
 	// Per-request rules (see "Per-request list prices" below), ahead of fal's
-	// family rows so a priced endpoint never reaches them.
-	rule("fal", "fal-ai/nano-banana-2", nano_banana_2),
-	rule("fal", "fal-ai/nano-banana-pro", nano_banana_pro),
-	rule("fal", "google/nano-banana-2.1", nano_banana_2_1),
-	rule("fal", "google/nano-banana-3", nano_banana_3),
+	// family rows so a priced endpoint never reaches them. The number is the list
+	// price of one billing unit at https://api.fal.ai/v1/models/pricing (read
+	// 2026-12-28), which shows the discounted price while an offer runs: FLUX 3.1
+	// read 25% below list that day, Muse Video 2 and Happy Wan 50%. A unit is what
+	// fal says it is (an image at the base tier, a second, 1,000 tokens or
+	// characters, a started minute, a dollar), and fal scales the count, not the
+	// price, by tier: 0.75 units for a 0.5K Nano Banana 2 image.
+	fal_rule("fal-ai/nano-banana-2", 0.08, nano_banana_2),
+	fal_rule("fal-ai/nano-banana-pro", 0.15, nano_banana_pro),
+	fal_rule("google/nano-banana-2.1", 1.0, nano_banana_2_1),
+	fal_rule("google/nano-banana-3", 1.0, nano_banana_3),
 	// "$0.03 for the first output megapixel, plus $0.015 per additional input
 	// or output megapixel, with megapixels rounded up".
-	rule("fal", "fal-ai/flux-2-pro", |body| {
+	fal_rule("fal-ai/flux-2-pro", 0.03, |body| {
 		per_image(first_and_extra(body.fal_flux_2_megapixels(), 0.03, 0.015))
 	}),
 	// "$0.05 per megapixel on both input and output side, rounded up to the
 	// nearest megapixel".
-	rule("fal", "fal-ai/flux-2-flex", |body| {
+	fal_rule("fal-ai/flux-2-flex", 0.05, |body| {
 		per_image(0.05 * body.fal_flux_2_megapixels())
 	}),
 	// "The first processed megapixel will cost $0.07. Each additional
 	// megapixel will cost $0.03".
-	rule("fal", "fal-ai/flux-2-max", |body| {
+	fal_rule("fal-ai/flux-2-max", 0.07, |body| {
 		per_image(first_and_extra(body.fal_flux_2_megapixels(), 0.07, 0.03))
 	}),
 	// "$0.01 per megapixel" (read 2026-12-26).
-	rule("fal", "fal-ai/flux-2/klein/4b/edit", |body| {
+	fal_rule("fal-ai/flux-2/klein/4b/edit", 0.01, |body| {
 		per_image(0.01 * body.fal_flux_2_megapixels())
 	}),
 	// "$0.005 per megapixels".
-	rule("fal", "fal-ai/flux-2/klein/4b", |body| {
+	fal_rule("fal-ai/flux-2/klein/4b", 0.005, |body| {
 		per_image(0.005 * body.fal_flux_2_megapixels())
 	}),
 	// Generation and editing cost the same, per image by resolution alone.
-	rule("fal", "blackforestlabs/flux-3/text-to-image", fal_flux_3),
-	rule("fal", "blackforestlabs/flux-3/edit-image", fal_flux_3),
-	rule("fal", "blackforestlabs/flux-3.1/text-to-image", fal_flux_3_1),
-	rule("fal", "blackforestlabs/flux-3.1/edit-image", fal_flux_3_1),
+	fal_rule("blackforestlabs/flux-3/text-to-image", 0.048, fal_flux_3),
+	fal_rule("blackforestlabs/flux-3/edit-image", 0.048, fal_flux_3),
+	fal_rule("blackforestlabs/flux-3.1/text-to-image", 0.03, fal_flux_3_1),
+	fal_rule("blackforestlabs/flux-3.1/edit-image", 0.03, fal_flux_3_1),
 	// "Your request will cost $0.01 per generated image" (read 2026-12-26).
-	rule("fal", "meta/muse-image-2", |_| per_image(0.01)),
+	fal_rule("meta/muse-image-2", 0.01, |_| per_image(0.01)),
 	// Sunburst and Flare share one price table; both ids contain
 	// `openai/gpt-image-2`, so they come before it.
-	rule("fal", "openai/gpt-image-2.6/sunburst/text-to-image", gpt_image_2_6),
-	rule("fal", "openai/gpt-image-2.6/sunburst/edit", gpt_image_2_6_edit),
-	rule("fal", "openai/gpt-image-2.6/flare/text-to-image", gpt_image_2_6),
-	rule("fal", "openai/gpt-image-2.6/flare/edit", gpt_image_2_6_edit),
-	rule("fal", "openai/gpt-image-2/edit", gpt_image_2_edit),
-	rule("fal", "openai/gpt-image-2", gpt_image_2),
-	// The id fal first served it under; it still answers.
+	fal_rule("openai/gpt-image-2.6/sunburst/text-to-image", 1.0, gpt_image_2_6),
+	fal_rule("openai/gpt-image-2.6/sunburst/edit", 1.0, gpt_image_2_6_edit),
+	fal_rule("openai/gpt-image-2.6/flare/text-to-image", 1.0, gpt_image_2_6),
+	fal_rule("openai/gpt-image-2.6/flare/edit", 1.0, gpt_image_2_6_edit),
+	fal_rule("openai/gpt-image-2/edit", 1.0, gpt_image_2_edit),
+	fal_rule("openai/gpt-image-2", 1.0, gpt_image_2),
+	// The id fal first served it under; it still answers, but the pricing API
+	// lists no unit for it.
 	rule("fal", "fal-ai/gpt-image-2", gpt_image_2),
 	// "Each image costs $0.03 with TURBO, $0.06 with BALANCED, and $0.09 with
 	// QUALITY".
-	rule("fal", "fal-ai/ideogram/v3", |body| {
+	fal_rule("fal-ai/ideogram/v3", 0.03, |body| {
 		per_image(body.tier(
 			"rendering_speed",
 			"BALANCED",
 			&[("TURBO", 0.03), ("BALANCED", 0.06), ("QUALITY", 0.09)],
 		))
 	}),
-	rule("fal", "ideogram/v4.6/edit", |body| {
+	fal_rule("ideogram/v4.6/edit", 0.001, |body| {
 		ideogram_4_6(
 			body,
 			&[("very_low", 0.008), ("low", 0.03), ("medium", 0.06), ("high", 0.22)],
 			&[("low", 0.06), ("medium", 0.20), ("high", 0.60)],
 		)
 	}),
-	rule("fal", "ideogram/v4.6", |body| {
+	fal_rule("ideogram/v4.6", 0.001, |body| {
 		ideogram_4_6(
 			body,
 			&[("very_low", 0.008), ("low", 0.03), ("medium", 0.06), ("high", 0.10)],
 			&[("low", 0.06), ("medium", 0.12), ("high", 0.20)],
 		)
 	}),
-	rule("fal", "ideogram/v4", fal_ideogram_v4),
+	fal_rule("ideogram/v4", 0.01, fal_ideogram_v4),
 	// "Price: $0.035 per images".
-	rule("fal", "fal-ai/recraft/v4.1/text-to-image", |_| per_image(0.035)),
+	fal_rule("fal-ai/recraft/v4.1/text-to-image", 0.035, |_| per_image(0.035)),
 	// Every fal and Higgsfield video model below prices its image-to-video route
 	// exactly like its text-to-video one (each pair read 2026-10-31), so both
 	// routes share one price — except Higgsfield Kling 3.0, priced on its own.
-	rule("fal", "bytedance/seedance-2.0/text-to-video", fal_seedance_2),
-	rule("fal", "bytedance/seedance-2.0/image-to-video", fal_seedance_2),
-	rule("fal", "bytedance/seedance-2.0/fast/text-to-video", fal_seedance_2_fast),
-	rule("fal", "bytedance/seedance-2.0/fast/image-to-video", fal_seedance_2_fast),
-	rule("fal", "bytedance/seedance-2.0/mini/text-to-video", fal_seedance_2_mini),
-	rule("fal", "bytedance/seedance-2.0/mini/image-to-video", fal_seedance_2_mini),
-	rule("fal", "bytedance/seedance-2.5/text-to-video", fal_seedance_2_5),
-	rule("fal", "bytedance/seedance-2.5/image-to-video", fal_seedance_2_5),
-	rule("fal", "bytedance/seedance-2.6/text-to-video", fal_seedance_2_6),
-	rule("fal", "bytedance/seedance-2.6/image-to-video", fal_seedance_2_6),
-	rule(
-		"fal",
+	fal_rule("bytedance/seedance-2.0/text-to-video", 0.014, fal_seedance_2),
+	fal_rule("bytedance/seedance-2.0/image-to-video", 0.014, fal_seedance_2),
+	fal_rule("bytedance/seedance-2.0/fast/text-to-video", 0.0112, fal_seedance_2_fast),
+	fal_rule(
+		"bytedance/seedance-2.0/fast/image-to-video",
+		0.0112,
+		fal_seedance_2_fast,
+	),
+	fal_rule("bytedance/seedance-2.0/mini/text-to-video", 0.007, fal_seedance_2_mini),
+	fal_rule("bytedance/seedance-2.0/mini/image-to-video", 0.007, fal_seedance_2_mini),
+	fal_rule("bytedance/seedance-2.5/text-to-video", 0.0214, fal_seedance_2_5),
+	fal_rule("bytedance/seedance-2.5/image-to-video", 0.0214, fal_seedance_2_5),
+	fal_rule("bytedance/seedance-2.6/text-to-video", 0.0234, fal_seedance_2_6),
+	fal_rule("bytedance/seedance-2.6/image-to-video", 0.0234, fal_seedance_2_6),
+	fal_rule(
 		"bytedance/seedance-2.6/flash/text-to-video",
+		0.0094,
 		fal_seedance_2_6_flash,
 	),
-	rule(
-		"fal",
+	fal_rule(
 		"bytedance/seedance-2.6/flash/image-to-video",
+		0.0094,
 		fal_seedance_2_6_flash,
 	),
-	rule("fal", "blackforestlabs/flux-3.1/text-to-video", fal_flux_3_1_video),
-	rule("fal", "blackforestlabs/flux-3.1/image-to-video", fal_flux_3_1_video),
-	rule("fal", "meta/muse-video-2/text-to-video", fal_muse_video_2),
-	rule("fal", "meta/muse-video-2/image-to-video", fal_muse_video_2),
-	rule("fal", "alibaba/happy-wan/text-to-video", fal_happy_wan),
-	rule("fal", "alibaba/happy-wan/image-to-video", fal_happy_wan),
-	rule("fal", "kling/v4.5-preview/text-to-video", fal_kling_4_5),
-	rule("fal", "kling/v4.5-preview/image-to-video", fal_kling_4_5),
-	rule("fal", "fal-ai/kling-video/v2/master/text-to-video", fal_kling_2_master),
-	rule("fal", "fal-ai/kling-video/v2/master/image-to-video", fal_kling_2_master),
-	rule(
-		"fal",
+	fal_rule("blackforestlabs/flux-3.1/text-to-video", 0.12, fal_flux_3_1_video),
+	fal_rule("blackforestlabs/flux-3.1/image-to-video", 0.12, fal_flux_3_1_video),
+	fal_rule("meta/muse-video-2/text-to-video", 0.08, fal_muse_video_2),
+	fal_rule("meta/muse-video-2/image-to-video", 0.08, fal_muse_video_2),
+	fal_rule("alibaba/happy-wan/text-to-video", 0.05, fal_happy_wan),
+	fal_rule("alibaba/happy-wan/image-to-video", 0.05, fal_happy_wan),
+	fal_rule("kling/v4.5-preview/text-to-video", 0.246, fal_kling_4_5),
+	fal_rule("kling/v4.5-preview/image-to-video", 0.246, fal_kling_4_5),
+	fal_rule("fal-ai/kling-video/v2/master/text-to-video", 0.28, fal_kling_2_master),
+	fal_rule("fal-ai/kling-video/v2/master/image-to-video", 0.28, fal_kling_2_master),
+	fal_rule(
 		"fal-ai/kling-video/v3/standard/text-to-video",
+		0.14,
 		fal_kling_3_standard,
 	),
-	rule(
-		"fal",
+	fal_rule(
 		"fal-ai/kling-video/v3/standard/image-to-video",
+		0.14,
 		fal_kling_3_standard,
 	),
-	rule("fal", "minimax/h3/text-to-video", fal_h3),
-	rule("fal", "minimax/h3/image-to-video", fal_h3),
-	rule("fal", "minimax/h3-max/text-to-video", fal_h3_max),
-	rule("fal", "minimax/h3-max/image-to-video", fal_h3_max),
-	rule("fal", "fal-ai/elevenlabs/music", eleven_music),
+	fal_rule("minimax/h3/text-to-video", 0.05, fal_h3),
+	fal_rule("minimax/h3/image-to-video", 0.05, fal_h3),
+	fal_rule("minimax/h3-max/text-to-video", 0.05, fal_h3_max),
+	fal_rule("minimax/h3-max/image-to-video", 0.05, fal_h3_max),
+	fal_rule("fal-ai/elevenlabs/music", 0.6, eleven_music),
 	// "$0.1 per 1000 characters"; `text` holds up to 5,000.
-	rule("fal", "fal-ai/minimax/speech-02-hd", |body| {
+	fal_rule("fal-ai/minimax/speech-02-hd", 0.1, |body| {
 		body.characters("text", 5_000, 0.1 / 1000.0)
 	}),
 	// "$0.1 per 1000 character"; `prompt` holds up to 10,000.
-	rule("fal", "fal-ai/minimax/speech-2.8-hd", |body| {
+	fal_rule("fal-ai/minimax/speech-2.8-hd", 0.1, |body| {
 		body.characters("prompt", 10_000, 0.1 / 1000.0)
 	}),
 	// "$0.06 per 1000 character".
-	rule("fal", "fal-ai/minimax/speech-2.8-turbo", |body| {
+	fal_rule("fal-ai/minimax/speech-2.8-turbo", 0.06, |body| {
 		body.characters("prompt", 10_000, 0.06 / 1000.0)
 	}),
-	rule("fal", "fal-ai/mmaudio-v2/text-to-audio", mmaudio),
-	rule("fal", "fal-ai/mmaudio-v2", mmaudio),
+	fal_rule("fal-ai/mmaudio-v2/text-to-audio", 0.001, mmaudio),
+	fal_rule("fal-ai/mmaudio-v2", 0.001, mmaudio),
 	// ── fal (estimate — verify per endpoint at fal.ai/pricing) ──
 	// fal prices per endpoint, not per family. Video endpoints bill the
 	// requested duration; everything else falls back to GPU wall-clock, which
@@ -292,13 +325,13 @@ const REFERENCE_MEDIA_MODELS: &[MediaPricingEntry] = &[
 	// "standard rates are $0.084 per second", one flat rate: the catalog's price range
 	// is a single value and no sound surcharge is published (read 2026-10-27); 3-15 s.
 	rule("higgsfield", "kling-video/v3.0/std/text-to-video", |body| {
-		per_second(0.084, body.seconds("duration", 5.0, 15.0))
+		per_second(0.084, body.seconds("duration", Some(5.0), 15.0))
 	}),
 	// "standard rates are $0.084 per second for 1 second clips and $0.126 per
 	// second for 3 or 15 second clips"; it takes 3-15 s, so every clip is $0.126
 	// (read 2026-10-31).
 	rule("higgsfield", "kling-video/v3.0/std/image-to-video", |body| {
-		per_second(0.126, body.seconds("duration", 5.0, 15.0))
+		per_second(0.126, body.seconds("duration", Some(5.0), 15.0))
 	}),
 	rule("higgsfield", "alibaba/wan-3.0/text-to-video", higgsfield_wan_3),
 	rule("higgsfield", "alibaba/wan-3.0/image-to-video", higgsfield_wan_3),
@@ -386,15 +419,18 @@ fn find_entry(provider: &str, model: &str) -> Option<&'static MediaPricingEntry>
 impl MediaPricingEntry {
 	fn estimate(&self, body: Option<&Map<String, Value>>, known_quantity: Option<(UsageUnit, f64)>) -> CostEstimate {
 		match self.price {
-			Price::Flat { unit, usd_per_unit } => CostEstimate {
+			Price::Flat { unit, usd_per_unit } => CostEstimate::new(
 				unit,
 				usd_per_unit,
-				quantity: known_quantity
+				known_quantity
 					.filter(|(known_unit, _)| *known_unit == unit)
 					.map(|(_, quantity)| quantity)
 					.filter(|value| value.is_finite() && *value >= 0.0),
+			),
+			Price::Request(price) => CostEstimate {
+				usd_per_billed_unit: self.usd_per_billed_unit,
+				..price(&Body(body.unwrap_or(&Map::new())))
 			},
-			Price::Request(price) => price(&Body(body.unwrap_or(&Map::new()))),
 		}
 	}
 }
@@ -449,8 +485,10 @@ pub fn reference_cost_estimate(
 // body leaves the cost open (a length the model picks, a tier with no
 // published rate, a value the rule does not know) the rule takes the
 // endpoint's WORST case from its list pricing: the dearest tier, the longest
-// allowed duration, the largest size, every step rounded up. A job is
-// overcharged before it is ever undercharged, and never priced at zero.
+// allowed duration, the largest size, every step rounded up. A length or text
+// the request leaves open is a `max_quantity`, not a `quantity`, so what the
+// provider reports replaces it. A job is overcharged before it is ever
+// undercharged, and never priced at zero.
 // Every rate is a LIST price, never a promotion, quoted beside its rule.
 
 /// fal's `image_size` presets, from the "ImageSize" table in fal's docs
@@ -484,13 +522,6 @@ const FAL_MAX_IMAGE_SIZE: (u64, u64) = (14_142, 14_142);
 /// Banana pages, read 2026-10-27).
 const FAL_NANO_BANANA_WEB_SEARCH_USD: f64 = 0.015;
 
-/// "The output can run up to about 0.7 s longer than requested"
-/// (https://fal.ai/models/minimax/h3-max/text-to-video, read 2026-10-27). That
-/// page never says whether it bills requested or generated seconds, and its
-/// siblings disagree (reference-to-video: requested; extend-video: generated),
-/// so the overrun is billed as the worst case.
-const H3_MAX_OVERRUN_SECS: f64 = 0.7;
-
 /// Seedance 2.0 per second by resolution, the same ByteDance meter on fal and
 /// Higgsfield: "(height of output video * width of output video * duration *
 /// 24) / 1024" tokens at "$0.014 per 1,000 tokens for 480p, 720p and 1080p" and
@@ -498,12 +529,18 @@ const H3_MAX_OVERRUN_SECS: f64 = 0.7;
 /// read 2026-10-27; Higgsfield's playground quotes the same rates).
 /// - 720p and 1080p: fal's own per-second figures, "$0.3034/second" and
 ///   "$0.682/second".
-/// - 480p: no published figure; it meters fewer pixels than 720p at the same
-///   token rate, so 720p's rate bounds it.
+/// - 480p: no published figure; fal's price calculator counts 50,638 tokens for
+///   5 seconds at 16:9 (POST https://api.fal.ai/v1/models/pricing/estimate, read
+///   2026-12-28), and a 4-second clip was billed 40,594.
 /// - 4k: no published figure; 3840 × 2160 × 24 / 1024 = 194,400 tokens a
 ///   second at $0.008 per 1,000. Neither host documents 4k pixel sizes; 3840 ×
 ///   2160 is the native 16:9 4k size third parties report (read 2026-10-27).
-const SEEDANCE_2_PER_SECOND: &[(&str, f64)] = &[("480p", 0.3034), ("720p", 0.3034), ("1080p", 0.682), ("4k", 1.5552)];
+const SEEDANCE_2_PER_SECOND: &[(&str, f64)] = &[
+	("480p", SEEDANCE_480P_KILOTOKENS * 0.014),
+	("720p", 0.3034),
+	("1080p", 0.682),
+	("4k", 1.5552),
+];
 
 /// Longest clips the endpoints accept, from each one's `duration` schema: the
 /// worst case when the model picks the length (`"auto"`).
@@ -513,7 +550,9 @@ const SEEDANCE_2_6_MAX_SECS: f64 = 30.0;
 
 /// Thousands of ByteDance video tokens in one second, read back from the
 /// per-second figures above at their "$0.014 per 1,000 tokens": fal's outputs run
-/// slightly over 1280 × 720 and 1920 × 1080. 4K is 3840 × 2160 × 24 / 1024.
+/// slightly over 1280 × 720 and 1920 × 1080. 480p is the calculator's count, 4K
+/// is 3840 × 2160 × 24 / 1024.
+const SEEDANCE_480P_KILOTOKENS: f64 = 50.638 / 5.0;
 const SEEDANCE_720P_KILOTOKENS: f64 = 0.3034 / 0.014;
 const SEEDANCE_1080P_KILOTOKENS: f64 = 0.682 / 0.014;
 const SEEDANCE_4K_KILOTOKENS: f64 = 194.4;
@@ -791,69 +830,81 @@ fn ideogram_4_6(body: &Body, up_to_2k: &[(&str, f64)], above_2k: &[(&str, f64)])
 }
 
 /// "For every second of video you generated, you will be charged $0.084 (audio
-/// off) or $0.126 (audio on)"; `generate_audio` defaults on, 3-15 s. A
-/// `multi_prompt` sets its own shot durations, so it is priced at 15 s.
+/// off) or $0.126 (audio on), if voice control is used while generating audio you
+/// will be charged $0.154" (read 2026-12-28); `generate_audio` defaults on, 3-15 s.
+/// Voice control is a `voice_id` on one of the `elements`. A `multi_prompt` sets
+/// its own shot durations, so it is priced at 15 s.
 fn fal_kling_3_standard(body: &Body) -> CostEstimate {
 	const MAX_SECS: f64 = 15.0;
-	let per_second_usd = if body.flag_or("generate_audio", true) {
-		0.126
-	} else {
-		0.084
+	let voice_control = body
+		.get("elements")
+		.and_then(Value::as_array)
+		.is_some_and(|elements| elements.iter().any(|element| element["voice_id"].is_string()));
+	let per_second_usd = match (body.flag_or("generate_audio", true), voice_control) {
+		(false, _) => 0.084,
+		(true, false) => 0.126,
+		(true, true) => 0.154,
 	};
 	let seconds = if body.get("multi_prompt").is_some() {
-		MAX_SECS
+		Amount::UpTo(MAX_SECS)
 	} else {
-		body.seconds("duration", 5.0, MAX_SECS)
+		body.seconds("duration", Some(5.0), MAX_SECS)
 	};
 	per_second(per_second_usd, seconds)
 }
 
 /// The page shows promotional rates "35% off for a limited time. The discount
 /// ends October 31, after which 480p is $0.05/second, 768p is $0.08/second, and
-/// 1080p is $0.16/second" — the list rates used here; up to 15 s.
+/// 1080p is $0.16/second" — the list rates used here; up to 15 s. A clip "can
+/// run up to about 0.7 s longer than requested", which fal does not bill: a
+/// 5-second clip came back as 5.0 units (2026-12-28).
 fn fal_h3_max(body: &Body) -> CostEstimate {
-	let per_second_usd = body.tier("resolution", "768P", &[("480P", 0.05), ("768P", 0.08), ("1080P", 0.16)]);
-	per_second(
-		per_second_usd,
-		body.seconds("duration", 5.0, 15.0) + H3_MAX_OVERRUN_SECS,
+	body.video(
+		"768P",
+		&[("480P", 0.05), ("768P", 0.08), ("1080P", 0.16)],
+		Some(5.0),
+		15.0,
 	)
 }
 
 // Seedance's `duration` defaults to "auto": the model picks 4-15 s while it
-// runs and fal's result does not say which, so it is priced at 15 s.
+// runs, and only the tokens fal bills tell which.
 fn fal_seedance_2(body: &Body) -> CostEstimate {
-	body.video("720p", SEEDANCE_2_PER_SECOND, SEEDANCE_2_MAX_SECS, SEEDANCE_2_MAX_SECS)
+	body.video("720p", SEEDANCE_2_PER_SECOND, None, SEEDANCE_2_MAX_SECS)
 }
 
 /// "For every second of 720p video you generated, you will be charged
-/// $0.2419/second"; 480p (no figure) meters fewer pixels at the same
-/// "$0.0112 per 1,000 tokens", so 720p's rate bounds it.
+/// $0.2419/second"; 480p (no figure) is its token count at the same "$0.0112 per
+/// 1,000 tokens".
 fn fal_seedance_2_fast(body: &Body) -> CostEstimate {
 	body.video(
 		"720p",
-		&[("480p", 0.2419), ("720p", 0.2419)],
-		SEEDANCE_2_MAX_SECS,
+		&[("480p", SEEDANCE_480P_KILOTOKENS * 0.0112), ("720p", 0.2419)],
+		None,
 		SEEDANCE_2_MAX_SECS,
 	)
 }
 
 /// "roughly $0.0721/second for 480p and $0.1547/second for 720p".
 fn fal_seedance_2_mini(body: &Body) -> CostEstimate {
-	body.video(
-		"720p",
-		&[("480p", 0.0721), ("720p", 0.1547)],
-		SEEDANCE_2_MAX_SECS,
-		SEEDANCE_2_MAX_SECS,
-	)
+	body.video("720p", &[("480p", 0.0721), ("720p", 0.1547)], None, SEEDANCE_2_MAX_SECS)
 }
 
 /// "For 480p, your request will cost roughly $0.2205 per second of generated
-/// video, for 720p ... roughly $0.4730 ..., and for 1080p, roughly $1.164".
+/// video, for 720p ... roughly $0.4730 ..., and for 1080p, roughly $1.164". fal's
+/// calculator (read 2026-12-28) counts 48,437 tokens for 5 seconds at 480p, less
+/// than that figure, and prices a 4K tier the page leaves out at $0.0094 per 1,000.
 fn fal_seedance_2_5(body: &Body) -> CostEstimate {
+	const KILOTOKENS_480P: f64 = 48.437 / 5.0;
 	body.video(
 		"720p",
-		&[("480p", 0.2205), ("720p", 0.4730), ("1080p", 1.164)],
-		SEEDANCE_2_5_MAX_SECS,
+		&[
+			("480p", KILOTOKENS_480P * 0.0214),
+			("720p", 0.4730),
+			("1080p", 1.164),
+			("4k", SEEDANCE_4K_KILOTOKENS * 0.0094),
+		],
+		None,
 		SEEDANCE_2_5_MAX_SECS,
 	)
 }
@@ -870,7 +921,7 @@ fn fal_seedance_2_6(body: &Body) -> CostEstimate {
 			("1080p", SEEDANCE_1080P_KILOTOKENS * 0.0256),
 			("4k", SEEDANCE_4K_KILOTOKENS * 0.0104),
 		],
-		SEEDANCE_2_6_MAX_SECS,
+		None,
 		SEEDANCE_2_6_MAX_SECS,
 	)
 }
@@ -885,7 +936,7 @@ fn fal_seedance_2_6_flash(body: &Body) -> CostEstimate {
 			("720p", SEEDANCE_720P_KILOTOKENS * 0.0094),
 			("1080p", SEEDANCE_1080P_KILOTOKENS * 0.0084),
 		],
-		SEEDANCE_2_6_MAX_SECS,
+		None,
 		SEEDANCE_2_6_MAX_SECS,
 	)
 }
@@ -899,7 +950,7 @@ fn fal_flux_3_1_video(body: &Body) -> CostEstimate {
 	body.video(
 		"720p",
 		&[("720p", 0.12), ("1080p", 0.22), ("1440p", 0.28), ("2160p", 0.41)],
-		MAX_SECS,
+		None,
 		MAX_SECS,
 	)
 }
@@ -908,7 +959,7 @@ fn fal_flux_3_1_video(body: &Body) -> CostEstimate {
 /// (https://fal.ai/models/meta/muse-video-2/text-to-video, read 2026-12-26);
 /// 4-30 s, default 5.
 fn fal_muse_video_2(body: &Body) -> CostEstimate {
-	per_second(0.08, body.seconds("duration", 5.0, 30.0))
+	per_second(0.08, body.seconds("duration", Some(5.0), 30.0))
 }
 
 /// "$0.05 at 480p, $0.10 at 720p, and $0.20 at 1080p", the list rates under a
@@ -938,7 +989,7 @@ fn fal_kling_4_5(body: &Body) -> CostEstimate {
 /// "For 5s video your request will cost $1.40. For every aditional second
 /// you will be charged $0.28": a flat $0.28 a second, 5 or 10 s.
 fn fal_kling_2_master(body: &Body) -> CostEstimate {
-	per_second(0.28, body.seconds("duration", 5.0, 10.0))
+	per_second(0.28, body.seconds("duration", Some(5.0), 10.0))
 }
 
 /// "Video costs $0.05 per second at 480p, $0.06 per second at 768p, $0.13 per
@@ -947,7 +998,7 @@ fn fal_h3(body: &Body) -> CostEstimate {
 	body.video(
 		"2K",
 		&[("480P", 0.05), ("768P", 0.06), ("2K", 0.13), ("4K", 0.16)],
-		5.0,
+		Some(5.0),
 		15.0,
 	)
 }
@@ -956,24 +1007,28 @@ fn fal_h3(body: &Body) -> CostEstimate {
 /// output height × 24 fps / 1024)" at "480p/720p/1080p $0.014, 4K $0.008"
 /// per 1,000: the meter and rates of SEEDANCE_2_PER_SECOND. 4-15 s, default 5.
 fn higgsfield_seedance_2(body: &Body) -> CostEstimate {
-	body.video("720p", SEEDANCE_2_PER_SECOND, 5.0, SEEDANCE_2_MAX_SECS)
+	body.video("720p", SEEDANCE_2_PER_SECOND, Some(5.0), SEEDANCE_2_MAX_SECS)
 }
 
 /// "standard rates are $0.13 per second at 2K", its only resolution; 5-15 s.
 fn higgsfield_h3(body: &Body) -> CostEstimate {
-	body.video("2K", &[("2K", 0.13)], 5.0, 15.0)
+	body.video("2K", &[("2K", 0.13)], Some(5.0), 15.0)
 }
 
 /// "Priced per generated second by resolution: 480p $0.05, 720p $0.10, or
 /// 1080p $0.20"; 2-30 s.
 fn higgsfield_wan_3(body: &Body) -> CostEstimate {
-	body.video("1080p", &[("480p", 0.05), ("720p", 0.10), ("1080p", 0.20)], 5.0, 30.0)
+	body.video(
+		"1080p",
+		&[("480p", 0.05), ("720p", 0.10), ("1080p", 0.20)],
+		Some(5.0),
+		30.0,
+	)
 }
 
 /// "Your request will cost $0.6 per output audio minute. The audio will be
 /// rounded up to the closest minute." Without `music_length_ms` the model picks
-/// the length and fal's result does not report it, so it is priced at the
-/// schema's 600,000 ms maximum.
+/// the length, up to the schema's 600,000 ms maximum.
 fn eleven_music(body: &Body) -> CostEstimate {
 	const PER_MINUTE_USD: f64 = 0.60;
 	const MAX_MILLIS: f64 = 600_000.0;
@@ -981,40 +1036,60 @@ fn eleven_music(body: &Body) -> CostEstimate {
 		.get("music_length_ms")
 		.and_then(Value::as_f64)
 		.filter(|millis| millis.is_finite() && *millis > 0.0)
-		.unwrap_or(MAX_MILLIS);
-	let minutes = (millis / MILLIS_PER_MINUTE).ceil();
-	CostEstimate {
-		unit: UsageUnit::AudioSeconds,
-		usd_per_unit: PER_MINUTE_USD / SECONDS_PER_MINUTE,
-		quantity: Some(minutes * SECONDS_PER_MINUTE),
-	}
+		.map_or(Amount::UpTo(MAX_MILLIS), Amount::Set);
+	metered(
+		UsageUnit::AudioSeconds,
+		PER_MINUTE_USD / SECONDS_PER_MINUTE,
+		millis.map(|millis| (millis / MILLIS_PER_MINUTE).ceil() * SECONDS_PER_MINUTE),
+	)
 }
 
 /// "$0.001 per second" of the requested `duration` (default 8, at most 30), each
 /// started second counted whole. Sound for a video and sound from text cost the same.
 fn mmaudio(body: &Body) -> CostEstimate {
+	metered(
+		UsageUnit::AudioSeconds,
+		0.001,
+		body.seconds("duration", Some(8.0), 30.0).map(f64::ceil),
+	)
+}
+
+/// How much of its billing unit a request uses.
+#[derive(Clone, Copy)]
+enum Amount {
+	/// The request settles it.
+	Set(f64),
+	/// The model picks it, or the value cannot be read: at most this much.
+	UpTo(f64),
+}
+
+impl Amount {
+	fn map(self, convert: impl FnOnce(f64) -> f64) -> Self {
+		match self {
+			Self::Set(amount) => Self::Set(convert(amount)),
+			Self::UpTo(most) => Self::UpTo(convert(most)),
+		}
+	}
+}
+
+fn metered(unit: UsageUnit, usd_per_unit: f64, amount: Amount) -> CostEstimate {
+	let (quantity, max_quantity) = match amount {
+		Amount::Set(amount) => (Some(amount), None),
+		Amount::UpTo(most) => (None, Some(most)),
+	};
 	CostEstimate {
-		unit: UsageUnit::AudioSeconds,
-		usd_per_unit: 0.001,
-		quantity: Some(body.seconds("duration", 8.0, 30.0).ceil()),
+		max_quantity,
+		..CostEstimate::new(unit, usd_per_unit, quantity)
 	}
 }
 
 fn per_image(usd_per_image: f64) -> CostEstimate {
 	// The count is left open: the adapter takes it from the images produced.
-	CostEstimate {
-		unit: UsageUnit::Images,
-		usd_per_unit: usd_per_image,
-		quantity: None,
-	}
+	CostEstimate::new(UsageUnit::Images, usd_per_image, None)
 }
 
-fn per_second(usd_per_second: f64, seconds: f64) -> CostEstimate {
-	CostEstimate {
-		unit: UsageUnit::VideoSeconds,
-		usd_per_unit: usd_per_second,
-		quantity: Some(seconds),
-	}
+fn per_second(usd_per_second: f64, seconds: Amount) -> CostEstimate {
+	metered(UsageUnit::VideoSeconds, usd_per_second, seconds)
 }
 
 /// One rate for the first megapixel, another for each one after it.
@@ -1061,27 +1136,25 @@ impl<'a> Body<'a> {
 	}
 
 	/// A duration in seconds, given as a number or a numeric string (`"5"`):
-	/// `default` when unset, `max` when the model picks it (`"auto"`) or the
-	/// value cannot be read.
-	fn seconds(&self, field: &str, default: f64, max: f64) -> f64 {
+	/// `default` when unset (`None` where the endpoint then lets the model pick),
+	/// up to `max` when the model picks it (`"auto"`) or the value cannot be read.
+	fn seconds(&self, field: &str, default: Option<f64>, max: f64) -> Amount {
 		let seconds = match self.get(field) {
-			None => return default,
+			None => default,
 			Some(Value::Number(number)) => number.as_f64(),
 			Some(Value::String(text)) => text.trim_end_matches('s').parse().ok(),
 			Some(_) => None,
 		};
 		seconds
 			.filter(|seconds| seconds.is_finite() && *seconds > 0.0)
-			.unwrap_or(max)
+			.map_or(Amount::UpTo(max), Amount::Set)
 	}
 
 	/// `seconds` for an endpoint where an explicit `null` means "the model
 	/// decides", which is not the same as leaving the field out.
-	fn seconds_or_model_choice(&self, field: &str, default: f64, max: f64) -> f64 {
-		if self.0.get(field).is_some_and(Value::is_null) {
-			return max;
-		}
-		self.seconds(field, default, max)
+	fn seconds_or_model_choice(&self, field: &str, default: f64, max: f64) -> Amount {
+		let model_picks = self.0.get(field).is_some_and(Value::is_null);
+		self.seconds(field, (!model_picks).then_some(default), max)
 	}
 
 	/// Pictures the request sends to be edited.
@@ -1136,25 +1209,21 @@ impl<'a> Body<'a> {
 		&self,
 		default_resolution: &'static str,
 		rates: &[(&str, f64)],
-		default_secs: f64,
+		default_secs: Option<f64>,
 		max_secs: f64,
 	) -> CostEstimate {
 		let per_second_usd = self.tier("resolution", default_resolution, rates);
 		per_second(per_second_usd, self.seconds("duration", default_secs, max_secs))
 	}
 
-	/// A per-character rate over the text the provider bills: `field`, else the
-	/// field's maximum length.
+	/// A per-character rate over the text the provider bills: `field`, else up to
+	/// the field's maximum length.
 	fn characters(&self, field: &str, max_characters: usize, usd_per_character: f64) -> CostEstimate {
 		let count = match self.text_length(field) {
-			0 => max_characters,
-			count => count,
+			0 => Amount::UpTo(max_characters as f64),
+			count => Amount::Set(count as f64),
 		};
-		CostEstimate {
-			unit: UsageUnit::Characters,
-			usd_per_unit: usd_per_character,
-			quantity: Some(count as f64),
-		}
+		metered(UsageUnit::Characters, usd_per_character, count)
 	}
 
 	/// Characters in a text field; an absent one counts as empty.

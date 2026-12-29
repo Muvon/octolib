@@ -582,22 +582,7 @@ fn parse_options(options: &ProviderOptions) -> MediaResult<ElevenLabsMediaOption
 }
 
 fn validate_elevenlabs_options(options: &ElevenLabsMediaOptions) -> MediaResult<()> {
-	if let Some(estimate) = options.cost_estimate.as_ref() {
-		if !estimate.usd_per_unit.is_finite() || estimate.usd_per_unit < 0.0 {
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.usd_per_unit must be finite and non-negative".to_string(),
-			));
-		}
-		if estimate
-			.quantity
-			.is_some_and(|quantity| !quantity.is_finite() || quantity < 0.0)
-		{
-			return Err(MediaError::InvalidRequest(
-				"cost_estimate.quantity must be finite and non-negative".to_string(),
-			));
-		}
-	}
-	Ok(())
+	shared::validate_cost_estimate(options.cost_estimate.as_ref())
 }
 
 fn unsupported(
@@ -829,11 +814,7 @@ mod tests {
 		let mut warnings = Vec::new();
 		let usage = character_usage(
 			100.0,
-			Some(&CostEstimate {
-				unit: UsageUnit::Characters,
-				usd_per_unit: 0.0001,
-				quantity: None,
-			}),
+			Some(&CostEstimate::new(UsageUnit::Characters, 0.0001, None)),
 			&mut warnings,
 		);
 		assert_eq!(usage.provider_reported_cost, None);

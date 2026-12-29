@@ -630,11 +630,7 @@ async fn video_prices_returned_duration_with_the_stored_rate() {
 			.to_string(),
 	)]);
 	let mut handle = handle();
-	handle.cost_estimate = Some(CostEstimate {
-		unit: UsageUnit::VideoSeconds,
-		usd_per_unit: 0.5,
-		quantity: Some(99.0),
-	});
+	handle.cost_estimate = Some(CostEstimate::new(UsageUnit::VideoSeconds, 0.5, Some(99.0)));
 	let result = MinimaxMediaProvider::new()
 		.poll_video(&handle)
 		.await
@@ -1366,11 +1362,7 @@ async fn reference_input_video_and_extra_images_are_billed_from_reported_usage()
 	let mut handle = handle();
 	handle.model = "MiniMax-H3-Max".to_string();
 	handle.task = MediaTask::ReferenceToVideo;
-	handle.cost_estimate = Some(CostEstimate {
-		unit: UsageUnit::VideoSeconds,
-		usd_per_unit: 0.08,
-		quantity: Some(6.0),
-	});
+	handle.cost_estimate = Some(CostEstimate::new(UsageUnit::VideoSeconds, 0.08, Some(6.0)));
 	let provider = MinimaxMediaProvider::new();
 	let usage = provider
 		.poll_video(&handle)

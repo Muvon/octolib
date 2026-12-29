@@ -44,7 +44,7 @@ struct Scope {
 	_storage: Option<MockHttp>,
 }
 
-fn listing(model: &str, category: &str) -> (u16, String) {
+pub(super) fn listing(model: &str, category: &str) -> (u16, String) {
 	(
 		200,
 		json!({"models": [{"endpoint_id": model, "metadata": {"category": category}}]}).to_string(),
@@ -53,7 +53,7 @@ fn listing(model: &str, category: &str) -> (u16, String) {
 
 /// A fal OpenAPI document whose request schema carries `properties`, plus any
 /// component schemas those properties reference.
-fn openapi_document(model: &str, properties: Value, components: Value) -> String {
+pub(super) fn openapi_document(model: &str, properties: Value, components: Value) -> String {
 	let mut paths = serde_json::Map::new();
 	paths.insert(
 		format!("/{model}"),
@@ -336,11 +336,7 @@ fn fal_options_are_validated_before_a_request_is_built() {
 	));
 
 	let negative_rate = FalMediaOptions {
-		cost_estimate: Some(CostEstimate {
-			unit: UsageUnit::Images,
-			usd_per_unit: -1.0,
-			quantity: None,
-		}),
+		cost_estimate: Some(CostEstimate::new(UsageUnit::Images, -1.0, None)),
 		..Default::default()
 	};
 	let error = validate_fal_options(&negative_rate).expect_err("negative rate");
@@ -350,11 +346,7 @@ fn fal_options_are_validated_before_a_request_is_built() {
 	));
 
 	let negative_quantity = FalMediaOptions {
-		cost_estimate: Some(CostEstimate {
-			unit: UsageUnit::Images,
-			usd_per_unit: 1.0,
-			quantity: Some(f64::NAN),
-		}),
+		cost_estimate: Some(CostEstimate::new(UsageUnit::Images, 1.0, Some(f64::NAN))),
 		..Default::default()
 	};
 	let error = validate_fal_options(&negative_quantity).expect_err("nan quantity");
@@ -363,13 +355,33 @@ fn fal_options_are_validated_before_a_request_is_built() {
 		MediaError::InvalidRequest(message) if message == "cost_estimate.quantity must be finite and non-negative"
 	));
 
+	for (field, estimate) in [
+		(
+			"max_quantity",
+			CostEstimate {
+				max_quantity: Some(-1.0),
+				..CostEstimate::new(UsageUnit::VideoSeconds, 1.0, None)
+			},
+		),
+		(
+			"usd_per_billed_unit",
+			CostEstimate {
+				usd_per_billed_unit: Some(f64::INFINITY),
+				..CostEstimate::new(UsageUnit::VideoSeconds, 1.0, None)
+			},
+		),
+	] {
+		let options = FalMediaOptions {
+			cost_estimate: Some(estimate),
+			..Default::default()
+		};
+		let error = validate_fal_options(&options).expect_err(field);
+		assert!(matches!(error, MediaError::InvalidRequest(message) if message.contains(field)));
+	}
+
 	let valid = FalMediaOptions {
 		webhook: Some("https://hooks.example.test/fal".to_string()),
-		cost_estimate: Some(CostEstimate {
-			unit: UsageUnit::Images,
-			usd_per_unit: 0.0,
-			quantity: Some(0.0),
-		}),
+		cost_estimate: Some(CostEstimate::new(UsageUnit::Images, 0.0, Some(0.0))),
 		..Default::default()
 	};
 	assert!(validate_fal_options(&valid).is_ok());
@@ -403,14 +415,11 @@ fn a_duration_is_shaped_like_the_endpoint_schema_declares_it() {
 #[test]
 fn an_images_rate_is_multiplied_by_the_normalized_output_count() {
 	let mut warnings = Vec::new();
-	let estimate = CostEstimate {
-		unit: UsageUnit::Images,
-		usd_per_unit: 0.25,
-		quantity: None,
-	};
+	let estimate = CostEstimate::new(UsageUnit::Images, 0.25, None);
 
 	let usage = queue_usage(
 		&json!({"metrics": {"inference_time": 3.0}}),
+		None,
 		Some(&estimate),
 		Some(2.0),
 		&mut warnings,
@@ -429,14 +438,11 @@ fn an_images_rate_is_multiplied_by_the_normalized_output_count() {
 #[test]
 fn a_compute_seconds_rate_is_multiplied_by_the_reported_inference_time() {
 	let mut warnings = Vec::new();
-	let estimate = CostEstimate {
-		unit: UsageUnit::ComputeSeconds,
-		usd_per_unit: 0.01,
-		quantity: None,
-	};
+	let estimate = CostEstimate::new(UsageUnit::ComputeSeconds, 0.01, None);
 
 	let usage = queue_usage(
 		&json!({"metrics": {"inference_time": 10.0}}),
+		None,
 		Some(&estimate),
 		None,
 		&mut warnings,
@@ -450,7 +456,7 @@ fn a_compute_seconds_rate_is_multiplied_by_the_reported_inference_time() {
 fn a_usage_without_a_rate_says_the_cost_is_unavailable() {
 	let mut warnings = Vec::new();
 
-	let usage = queue_usage(&json!({}), None, None, &mut warnings);
+	let usage = queue_usage(&json!({}), None, None, None, &mut warnings);
 
 	assert_eq!(usage.estimated_cost, None);
 	assert!(usage.line_items.is_empty());

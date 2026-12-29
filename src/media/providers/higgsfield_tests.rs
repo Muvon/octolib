@@ -141,11 +141,7 @@ fn completed_operation_reports_progress_and_native_status() {
 
 #[test]
 fn estimated_cost_uses_the_frozen_rate_or_warns() {
-	let rate = CostEstimate {
-		unit: UsageUnit::Images,
-		usd_per_unit: 0.03,
-		quantity: None,
-	};
+	let rate = CostEstimate::new(UsageUnit::Images, 0.03, None);
 	let mut warnings = Vec::new();
 	let usage = request_usage(Some(&rate), Some(4.0), &mut warnings);
 	assert!((usage.estimated_cost.unwrap() - 0.12).abs() < 1e-9);
@@ -155,6 +151,29 @@ fn estimated_cost_uses_the_frozen_rate_or_warns() {
 	let usage = request_usage(None, None, &mut warnings);
 	assert!(usage.estimated_cost.is_none());
 	assert_eq!(warnings[0].code, WarningCode::CostUnavailable);
+}
+
+/// Higgsfield returns no length, so the usage carries the one the request settled,
+/// or the longest the endpoint allows when it cannot be read.
+#[test]
+fn a_clip_reports_the_seconds_it_is_priced_for() {
+	let seconds = |model: &str, body: Value| {
+		let rate = crate::media::reference_pricing::reference_cost_estimate(PROVIDER, model, body.as_object(), None)
+			.expect("priced");
+		let usage = request_usage(Some(&rate), None, &mut Vec::new());
+		let item = usage
+			.line_items
+			.into_iter()
+			.find(|item| item.unit == UsageUnit::VideoSeconds)
+			.expect("seconds");
+		assert!((usage.estimated_cost.unwrap() - item.quantity * rate.usd_per_unit).abs() < 1e-9);
+		item.quantity
+	};
+	const SEEDANCE: &str = "bytedance/seedance-2.0/text-to-video";
+	assert_eq!(seconds(SEEDANCE, json!({"duration": 8})), 8.0);
+	assert_eq!(seconds(SEEDANCE, json!({})), 5.0);
+	assert_eq!(seconds(SEEDANCE, json!({"duration": "auto"})), 15.0);
+	assert_eq!(seconds("alibaba/wan-3.0/text-to-video", json!({"duration": 30})), 30.0);
 }
 
 #[test]

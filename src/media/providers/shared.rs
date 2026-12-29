@@ -15,7 +15,7 @@
 use crate::media::errors::{MediaError, MediaResult};
 use crate::media::types::{
 	CostEstimate, FailureCategory, GenerationFailure, JobHandle, MediaSource, MediaTask, ProviderOptions,
-	RequestOptions, UsageUnit, VideoGenerationMode,
+	RequestOptions, UsageLineItem, UsageUnit, VideoGenerationMode,
 };
 use base64::Engine;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -57,6 +57,39 @@ pub(crate) fn resolved_cost_estimate(
 	known_quantity: Option<(UsageUnit, f64)>,
 ) -> Option<CostEstimate> {
 	supplied.or_else(|| crate::media::reference_pricing::reference_cost_estimate(provider, model, body, known_quantity))
+}
+
+/// Refuse a caller's rate that would turn into a negative or endless cost.
+pub(crate) fn validate_cost_estimate(estimate: Option<&CostEstimate>) -> MediaResult<()> {
+	let Some(estimate) = estimate else {
+		return Ok(());
+	};
+	for (field, value) in [
+		("usd_per_unit", Some(estimate.usd_per_unit)),
+		("quantity", estimate.quantity),
+		("max_quantity", estimate.max_quantity),
+		("usd_per_billed_unit", estimate.usd_per_billed_unit),
+	] {
+		if value.is_some_and(|value| !value.is_finite() || value < 0.0) {
+			return Err(MediaError::InvalidRequest(format!(
+				"cost_estimate.{field} must be finite and non-negative"
+			)));
+		}
+	}
+	Ok(())
+}
+
+/// The seconds of video or sound a job is priced for, as a usage line. The result
+/// of these endpoints does not say how long the clip is, so this is where a caller
+/// reads it.
+pub(crate) fn seconds_item(estimate: &CostEstimate, quantity: Option<f64>) -> Option<UsageLineItem> {
+	let quantity = quantity.filter(|_| matches!(estimate.unit, UsageUnit::VideoSeconds | UsageUnit::AudioSeconds))?;
+	Some(UsageLineItem {
+		unit: estimate.unit,
+		quantity,
+		cost: None,
+		description: Some("seconds priced".to_string()),
+	})
 }
 
 /// What a job the provider reports finished yielded: its parsed result, or a

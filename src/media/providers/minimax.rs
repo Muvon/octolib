@@ -1094,11 +1094,7 @@ struct VideoRates {
 
 impl VideoRates {
 	fn estimate(self) -> CostEstimate {
-		CostEstimate {
-			unit: UsageUnit::VideoSeconds,
-			usd_per_unit: self.output,
-			quantity: None,
-		}
+		CostEstimate::new(UsageUnit::VideoSeconds, self.output, None)
 	}
 }
 

@@ -172,8 +172,9 @@ const fn levels(levels: &'static [Effort], none: bool) -> EffortLevels {
 /// match wins, so specific substrings precede their family. Host `opencode`
 /// covers both the Zen and Go routers.
 ///
-/// - Model Studio (GLM page, Sep 2026): an unsupported value returns
-///   `invalid_parameter_error`. glm-5.3 accepts only `low|high|max`; glm-5.2
+/// - Model Studio (GLM page, Sep 2026; glm-5.4 Dec 2026): an unsupported value
+///   returns `invalid_parameter_error`. glm-5.4 and glm-5.3 accept only
+///   `low|high|max`; glm-5.2
 ///   (and -fast-preview) the full ladder; glm-5.1 through `xhigh`. Older GLM
 ///   models are not listed, so they keep the generic ladder. Thinking is
 ///   switched off with `enable_thinking`, not a `none` level. DeepSeek V4
@@ -218,6 +219,7 @@ const HOSTED_EFFORT_LEVELS: &[(&str, &str, EffortLevels)] = &[
 	// AWS Ergo model card: all five levels, but none is rejected.
 	("amazon", "amazon.ergo-1.0", levels(FULL, false)),
 	("alibaba", "deepseek-v4", levels(FULL, true)),
+	("alibaba", "glm-5.4", levels(LOW_HIGH_MAX, false)),
 	("alibaba", "glm-5.3", levels(LOW_HIGH_MAX, false)),
 	("alibaba", "glm-5.2", levels(FULL, true)),
 	("alibaba", "glm-5.1", levels(UP_TO_XHIGH, true)),

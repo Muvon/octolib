@@ -530,11 +530,15 @@ pub(crate) fn parse_structured_output_from_text(content: &str) -> Option<serde_j
 /// (z-ai-glm-5-3 reference, Oct 2026); models.dev lists the same levels with
 /// no off toggle on OpenCode Zen/Go and Fireworks (Oct 2026).
 ///
+/// Model Studio (deep-thinking page, Dec 2026): glm-5.4 "always runs in
+/// thinking mode" and answers `enable_thinking=false` with a 400.
+///
 /// Model Studio (deep-thinking and Kimi pages, Oct 2026): kimi-k3 and
 /// qwen3.8-2.4t-a95b are thinking-only. Fireworks' qwen3p8-2p4t-a95b lists
 /// `low|medium|xhigh` with no off toggle (models.dev, Oct 2026).
 const ALWAYS_THINKS: &[(&str, &str)] = &[
 	("amazon", "amazon.ergo-1.0"),
+	("alibaba", "glm-5.4"),
 	("alibaba", "glm-5.3"),
 	("alibaba", "kimi-k3"),
 	("alibaba", "qwen3.8-2.4t-a95b"),

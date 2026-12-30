@@ -387,6 +387,18 @@ fn test_alibaba_glm_reasoning_effort_follows_model_studio_ladder() {
 		"max"
 	);
 
+	// glm-5.4 takes the same three levels.
+	for (effort, expected) in [
+		(ReasoningEffort::None, "low"),
+		(ReasoningEffort::Low, "low"),
+		(ReasoningEffort::Medium, "low"),
+		(ReasoningEffort::High, "high"),
+		(ReasoningEffort::XHigh, "high"),
+		(ReasoningEffort::Max, "max"),
+	] {
+		assert_eq!(reasoning_effort_value("alibaba", "glm-5.4", effort), expected);
+	}
+
 	// glm-5.2 accepts the full ladder through max.
 	assert_eq!(
 		reasoning_effort_value("alibaba", "glm-5.2", ReasoningEffort::Medium),
@@ -574,7 +586,7 @@ fn test_reasoning_effort_value_none_maps_to_the_none_level() {
 	);
 }
 
-/// Model Studio's GLM-5.3 rejects both `enable_thinking=false` and
+/// Model Studio's GLM-5.3 and GLM-5.4 reject both `enable_thinking=false` and
 /// `reasoning_effort="none"` with a 400, which turned octomind's reasoning-off
 /// retry into a fatal error. No reasoning runs it at its lowest level; models
 /// with a switch still get `enable_thinking=false`.
@@ -587,6 +599,7 @@ fn test_alibaba_no_reasoning_uses_the_switch_or_the_lowest_level() {
 		apply_reasoning_effort(&mut request_body, "alibaba", model, Some(ReasoningEffort::None));
 		request_body
 	};
+	assert_eq!(body("glm-5.4"), serde_json::json!({ "reasoning_effort": "low" }));
 	assert_eq!(body("glm-5.3"), serde_json::json!({ "reasoning_effort": "low" }));
 	assert_eq!(body("glm-5.2"), serde_json::json!({ "enable_thinking": false }));
 	assert_eq!(body("qwen3.7-plus"), serde_json::json!({ "enable_thinking": false }));

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.64.3] - 2026-12-30
+
+### 🔧 Improvements & Optimizations
+
+- **embedding**: batch onnx embeddings by tokenized length `a152cd0e`
+
 ## [0.64.2] - 2026-12-30
 
 Added Alibaba GLM-5.4 with effort levels and a thinking rule.

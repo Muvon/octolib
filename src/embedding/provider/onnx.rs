@@ -57,6 +57,8 @@ use fastembed::{
 #[cfg(feature = "onnx")]
 use hf_hub::{api::tokio::ApiBuilder, Repo, RepoType};
 #[cfg(feature = "onnx")]
+use std::ops::Range;
+#[cfg(feature = "onnx")]
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "onnx")]
 use tokenizers::Tokenizer;
@@ -88,13 +90,61 @@ const MAX_SEQ_LEN: usize = 512;
 #[cfg(feature = "onnx")]
 const BATCH_SIZE: usize = 32;
 
-/// Indices of `texts`, shortest first. Byte length stands in for token count:
-/// it orders texts closely enough to keep each batch's padding small.
+/// Most attention cells, rows × tokens², in one ORT run: as many as one text
+/// that fills the window needs alone. The attention scores take one float per
+/// cell and head, and ORT's memory arena never gives back what its largest run
+/// took. Long texts gain nothing measurable from sharing a run: with
+/// `muvon/octomind-embed` (Apple M5, ORT 1.24) 768 texts of 32 to 512 tokens
+/// took 7.3 to 7.6 s in runs of 32 and left the process at 2.6 GB; under this
+/// limit they took 7.4 to 7.9 s and left it at 0.5 GB. Turning the arena off or
+/// shrinking it after each run left no less.
 #[cfg(feature = "onnx")]
-fn length_order(texts: &[String]) -> Vec<usize> {
-	let mut order: Vec<usize> = (0..texts.len()).collect();
-	order.sort_by_key(|&i| texts[i].len());
+const MAX_RUN_CELLS: usize = MAX_SEQ_LEN * MAX_SEQ_LEN;
+
+/// Clears the padding and truncation a repo declares in `tokenizer.json`: they
+/// would hide how long a text is, and the session sets its own.
+#[cfg(feature = "onnx")]
+fn count_whole_texts(tokenizer: &mut Tokenizer) {
+	tokenizer
+		.with_padding(None)
+		.with_truncation(None)
+		.expect("clearing truncation parameters cannot fail");
+}
+
+/// Tokens of `text` the session reads.
+#[cfg(feature = "onnx")]
+fn token_count(tokenizer: &Tokenizer, text: &str) -> Result<usize> {
+	let encoding = tokenizer
+		.encode_fast(text, true)
+		.map_err(|e| anyhow::anyhow!("Failed to tokenize text for the ONNX model: {}", e))?;
+	Ok(encoding.len().min(MAX_SEQ_LEN))
+}
+
+/// Indices of the texts with these token counts, shortest first.
+#[cfg(feature = "onnx")]
+fn length_order(lengths: &[usize]) -> Vec<usize> {
+	let mut order: Vec<usize> = (0..lengths.len()).collect();
+	order.sort_by_key(|&i| lengths[i]);
 	order
+}
+
+/// Splits texts into ORT runs, given their token counts in ascending order. A
+/// run holds at most `BATCH_SIZE` rows and `MAX_RUN_CELLS` cells.
+#[cfg(feature = "onnx")]
+fn runs(lengths: &[usize]) -> Vec<Range<usize>> {
+	let mut runs = Vec::new();
+	let mut start = 0;
+	for (index, &longest) in lengths.iter().enumerate() {
+		let rows = index - start + 1;
+		if index > start && (rows > BATCH_SIZE || rows * longest * longest > MAX_RUN_CELLS) {
+			runs.push(start..index);
+			start = index;
+		}
+	}
+	if start < lengths.len() {
+		runs.push(start..lengths.len());
+	}
+	runs
 }
 
 /// Puts vectors computed in `order` back at the positions of their texts.
@@ -220,8 +270,9 @@ impl OnnxProviderImpl {
 			.get("tokenizer.json")
 			.await
 			.with_context(|| format!("Failed to download tokenizer.json for: {}", repo_id))?;
-		let tokenizer = Tokenizer::from_file(&tokenizer_path)
+		let mut tokenizer = Tokenizer::from_file(&tokenizer_path)
 			.map_err(|e| anyhow::anyhow!("Failed to load tokenizer for {}: {}", repo_id, e))?;
+		count_whole_texts(&mut tokenizer);
 
 		// Pooling is the single most dangerous default here: getting it wrong
 		// produces plausible-looking but semantically wrong vectors, with no
@@ -347,23 +398,13 @@ impl OnnxProviderImpl {
 #[async_trait::async_trait]
 impl EmbeddingProvider for OnnxProviderImpl {
 	async fn generate_embedding(&self, text: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
-		// In-process, local, always unpriced → cost None; tokens estimated (tiktoken).
-		let input_tokens = super::super::count_tokens(text) as u64;
-		let (mut vectors, _) = self
+		let (mut vectors, usage) = self
 			.generate_embeddings_batch(vec![text.to_string()], InputType::None)
 			.await?;
-		let vector = if vectors.is_empty() {
+		if vectors.is_empty() {
 			anyhow::bail!("ONNX session returned no embeddings")
-		} else {
-			vectors.remove(0)
-		};
-		Ok((
-			vector,
-			EmbeddingUsage {
-				input_tokens,
-				cost: None,
-			},
-		))
+		}
+		Ok((vectors.remove(0), usage))
 	}
 
 	async fn generate_embeddings_batch(
@@ -373,19 +414,30 @@ impl EmbeddingProvider for OnnxProviderImpl {
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
 		// Prefixes are applied manually — ONNX graphs carry no input_type API.
 		let processed: Vec<String> = texts.into_iter().map(|text| input_type.apply_prefix(&text)).collect();
-		let input_tokens: u64 = processed.iter().map(|t| super::super::count_tokens(t) as u64).sum();
 
-		let order = length_order(&processed);
-		let sorted: Vec<String> = order.iter().map(|&i| processed[i].clone()).collect();
 		let model = self.model.clone();
-		let vectors = tokio::task::spawn_blocking(move || -> Result<Vec<Vec<f32>>> {
+		let tokenizer = self.tokenizer.clone();
+		let (vectors, input_tokens) = tokio::task::spawn_blocking(move || -> Result<(Vec<Vec<f32>>, u64)> {
+			let lengths = processed
+				.iter()
+				.map(|text| token_count(&tokenizer, text))
+				.collect::<Result<Vec<_>>>()?;
+			let order = length_order(&lengths);
+			let sorted: Vec<&str> = order.iter().map(|&i| processed[i].as_str()).collect();
+			let sorted_lengths: Vec<usize> = order.iter().map(|&i| lengths[i]).collect();
 			let mut model = model
 				.lock()
 				.map_err(|e| anyhow::anyhow!("ONNX model mutex poisoned: {}", e))?;
-			Ok(restore_order(model.embed(sorted, Some(BATCH_SIZE))?, &order))
+			let mut vectors = Vec::with_capacity(sorted.len());
+			for run in runs(&sorted_lengths) {
+				let rows = run.len();
+				vectors.extend(model.embed(&sorted[run], Some(rows))?);
+			}
+			Ok((restore_order(vectors, &order), lengths.iter().sum::<usize>() as u64))
 		})
 		.await??;
 
+		// In-process, local, always unpriced → cost None.
 		Ok((
 			vectors,
 			EmbeddingUsage {

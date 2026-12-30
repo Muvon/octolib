@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.64.2] - 2026-12-30
+
+Added Alibaba GLM-5.4 with effort levels and a thinking rule.
+
+### ✨ New Features & Enhancements
+
+- **llm**: add alibaba glm-5.4 effort levels and thinking rule `0e37fdac`
+
 ## [0.64.1] - 2026-12-29
 
 Media cost estimates now use billable quantities, and Fal image requests select the correct geometry parameter.

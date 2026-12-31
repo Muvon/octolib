@@ -90,9 +90,9 @@ async fn main() -> anyhow::Result<()> {
 		}
 	}
 
-	// Example 2: Chat completion with Gemini 2.5 Pro
-	println!("\n📝 Example 2: Gemini 2.5 Pro");
-	let (provider, model) = ProviderFactory::get_provider_for_model("google-vertex:gemini-2.5-pro")?;
+	// Example 2: Chat completion with Gemini 3.6 Flash
+	println!("\n📝 Example 2: Gemini 3.6 Flash");
+	let (provider, model) = ProviderFactory::get_provider_for_model("google-vertex:gemini-3.6-flash")?;
 	println!("Provider: {}", provider.name());
 	println!("Model: {}", model);
 

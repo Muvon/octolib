@@ -59,10 +59,10 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("zai-org/GLM-5.3-Flash", 0.15, 0.50, 0.15, 0.03),
 	("zai-org/GLM-5.3", 1.26, 3.96, 1.26, 0.234),
 	("zai-org/GLM-5.2", 1.40, 4.40, 1.40, 0.26),
-	// The 1214 snapshot bills below the moving alias: pricing page (2026-12-16);
-	// its Spot route is listed only in /v1/models (2026-12-16). Both longer ids
-	// precede the alias, since lookups are substring matches.
-	("deepseek-ai/DeepSeek-V4.1-Flash-1214-spot", 0.06, 0.24, 0.06, 0.0012),
+	// The 1214 snapshot bills below the moving alias (serverless models page,
+	// <https://docs.together.ai/docs/serverless-models>, 2026-12-31). The longer
+	// ids precede the alias, since lookups are substring matches.
+	("deepseek-ai/DeepSeek-V4.1-Flash-1214-spot", 0.075, 0.30, 0.075, 0.0015),
 	// Fast route: serverless models page and /v1/models (2026-12-23).
 	("deepseek-ai/DeepSeek-V4.1-Flash-1214-fast", 0.48, 1.92, 0.48, 0.0096),
 	("deepseek-ai/DeepSeek-V4.1-Flash-1214", 0.24, 0.96, 0.24, 0.0048),
@@ -78,13 +78,11 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("thinkingmachines/Inkling-2-Small", 0.30, 1.00, 0.30, 0.03),
 	("thinkingmachines/Inkling", 1.00, 4.05, 1.00, 0.17),
 	("meta-models/Muse-Glimmer-30B", 0.35, 1.50, 0.35, 0.04),
-	// Muse Spark Open 816B-A42B (Oct 2026): reference-baseline prices, need
-	// confirmation once a Together rate card is published.
+	// Muse Spark Open 816B-A42B: serverless models page (2026-12-31).
 	("meta-models/Muse-Spark-Open-816B-A42B", 1.25, 4.25, 1.25, 0.15),
 	// Beam 1.0 501B-A23B: together.ai/pricing (2026-12-05)
 	("reflection/Beam-1.0-501B-A23B", 0.40, 1.20, 0.40, 0.04),
-	// Nemotron 3.5 Super VL (Oct 2026): reference-baseline prices, need
-	// confirmation once a Together rate card is published.
+	// Nemotron 3.5 Super VL: serverless models page (2026-12-31).
 	("nvidia/NVIDIA-Nemotron-3.5-Super-VL", 0.15, 0.50, 0.15, 0.02),
 	// Free serverless model (verified Oct 2, 2026).
 	("Prism-ML/Ternary-Bonsai-27B", 0.00, 0.00, 0.00, 0.00),
@@ -119,11 +117,12 @@ fn together_model_context(model: &str) -> Option<usize> {
 		Some(1_048_575)
 	} else if normalized.contains("meta-models/muse-spark-open-816b-a42b")
 		|| normalized.contains("reflection/beam-1.0-501b-a23b")
+	{
+		Some(1_048_576)
+	} else if normalized.contains("qwen/qwen3.5-9b")
+		|| normalized.contains("prism-ml/ternary-bonsai-27b")
 		|| normalized.contains("nvidia/nvidia-nemotron-3.5-super-vl")
 	{
-		// Reference-baseline context, needs confirmation.
-		Some(1_048_576)
-	} else if normalized.contains("qwen/qwen3.5-9b") || normalized.contains("prism-ml/ternary-bonsai-27b") {
 		Some(262_144)
 	} else if normalized.contains("qwen/qwen3.8-flash")
 		|| normalized.contains("qwen/qwen3.7-plus")
@@ -132,7 +131,10 @@ fn together_model_context(model: &str) -> Option<usize> {
 		|| normalized.contains("deepseek-ai/deepseek-v4.1-flash")
 	{
 		Some(1_000_000)
-	} else if normalized.contains("openai/gpt-oss-120b") || normalized.contains("meta-models/muse-glimmer-30b") {
+	} else if normalized.contains("openai/gpt-oss-120b")
+		|| normalized.contains("meta-models/muse-glimmer-30b")
+		|| normalized.contains("ricursive-ai/ripple-65b-preview")
+	{
 		Some(131_072)
 	} else {
 		None

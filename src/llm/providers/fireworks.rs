@@ -119,8 +119,13 @@ const PRICING: &[PricingTuple] = &[
 	("kimi-k3p1-pro-us-spot", 1.25, 6.25, 1.25, 0.125),
 	("kimi-k3p1-pro-us", 2.50, 12.50, 2.50, 0.25),
 	("kimi-k3p1-pro-ultrafast", 5.00, 25.00, 5.00, 0.50),
+	("kimi-k3p1-pro-flex", 1.00, 5.00, 1.00, 0.10),
 	("kimi-k3p1-pro-spot", 1.00, 5.00, 1.00, 0.10),
 	("kimi-k3p1-pro", 2.00, 10.00, 2.00, 0.20),
+	// Kimi K3.2 Flash (pricing page, Dec 31, 2026): must precede kimi-k3 too.
+	("kimi-k3p2-flash-flex", 0.15, 0.60, 0.15, 0.003),
+	("kimi-k3p2-flash-spot", 0.15, 0.60, 0.15, 0.003),
+	("kimi-k3p2-flash", 0.30, 1.20, 0.30, 0.006),
 	("kimi-k3-fast", 4.50, 22.50, 4.50, 0.45),
 	("kimi-k3-us-spot", 2.25, 11.25, 2.25, 0.225),
 	("kimi-k3-us", 4.50, 22.50, 4.50, 0.45),
@@ -130,6 +135,7 @@ const PRICING: &[PricingTuple] = &[
 	("minimax-m3p1-flash-spot", 0.075, 0.30, 0.075, 0.0075),
 	("minimax-m3p1-flash", 0.15, 0.60, 0.15, 0.015),
 	("minimax-m3", 0.30, 1.20, 0.30, 0.06),
+	("glm-5p4-spot", 0.70, 2.20, 0.70, 0.13),
 	("glm-5p4", 1.40, 4.40, 1.40, 0.26),
 	("glm-5p3-flash-us-spot", 0.1125, 0.375, 0.1125, 0.0225),
 	("glm-5p3-flash-us", 0.225, 0.75, 0.225, 0.045),
@@ -152,8 +158,14 @@ const PRICING: &[PricingTuple] = &[
 	("nemotron-lightning-3p5-30b-a3b", 0.05, 0.20, 0.05, 0.01),
 	("nemotron-3-ultra-nvfp4-spot", 0.30, 1.20, 0.30, 0.06),
 	("nemotron-3-ultra-nvfp4", 0.60, 2.40, 0.60, 0.12),
+	// Pricing page, Dec 31, 2026. The `models/` part keeps the row off the
+	// `nvidia-nemotron-3p5-super-vl-*` ids, which are on-demand only and have no
+	// token rate.
+	("models/nemotron-3p5-super-vl", 0.20, 0.50, 0.20, 0.04),
+	("muse-spark-open-ultrafast", 3.125, 10.625, 3.125, 0.375),
 	("muse-spark-open-spot", 0.625, 2.125, 0.625, 0.075),
 	("muse-spark-open", 1.25, 4.25, 1.25, 0.15),
+	("ultramarine-1p5-flash", 0.30, 1.00, 0.30, 0.03),
 	// Ultramarine 1 Flash US route (Nov 2026).
 	("ultramarine-1-flash-us", 0.15, 0.50, 0.15, 0.03),
 	("ultramarine-1-flash", 0.15, 0.50, 0.15, 0.03),
@@ -173,6 +185,24 @@ const PRICING: &[PricingTuple] = &[
 	("inkling-2-mini-spot", 0.075, 0.25, 0.075, 0.0075),
 	("qwen4-max-spot", 0.75, 2.25, 0.75, 0.0375),
 ];
+
+/// Fireworks writes the dot of a version as `p` (`glm-5p4`); the reference table
+/// needs the dot to tell GLM-5.4 from GLM-5.
+fn dotted_version(model: &str) -> String {
+	let bytes = model.as_bytes();
+	model
+		.char_indices()
+		.map(|(i, c)| {
+			let between_digits =
+				i > 0 && bytes[i - 1].is_ascii_digit() && bytes.get(i + 1).is_some_and(u8::is_ascii_digit);
+			if c == 'p' && between_digits {
+				'.'
+			} else {
+				c
+			}
+		})
+		.collect()
+}
 
 fn fireworks_model_pricing(model: &str) -> Option<crate::llm::types::ModelPricing> {
 	let (input, output, cache_write, cache_read) = get_model_pricing(model, PRICING)?;
@@ -206,6 +236,17 @@ impl AiProvider for FireworksProvider {
 		true
 	}
 
+	/// The reference row, which matches "Supporting image input" on the model pages
+	/// (fireworks.ai/models, 29 read Dec 31, 2026) for every model but MiniMax
+	/// M3: Fireworks serves that one without images.
+	fn supports_vision(&self, model: &str) -> bool {
+		let model = dotted_version(&normalize_model_name(model));
+		let is_minimax_m3 = model.contains("minimax-m3") && !model.contains("minimax-m3.");
+		!is_minimax_m3
+			&& crate::llm::reference_models::get_reference_capabilities(&model)
+				.is_some_and(|capabilities| capabilities.vision)
+	}
+
 	fn supports_structured_output(&self, _model: &str) -> bool {
 		// Fireworks supports `response_format` (json_object / json_schema /
 		// grammar) on the chat completions endpoint for all served models.
@@ -231,6 +272,9 @@ impl AiProvider for FireworksProvider {
 			|| normalized.contains("inkling")
 			|| normalized.contains("muse-spark-open")
 			|| normalized.contains("minimax-m3p1-flash")
+			|| normalized.contains("ultramarine-1")
+			|| normalized.contains("nemotron-3p5-super-vl")
+			|| normalized.contains("qwen4-max")
 		{
 			1_040_000
 		} else if normalized.contains("hy4p1-flash") {

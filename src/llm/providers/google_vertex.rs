@@ -108,9 +108,10 @@ pub(super) const PRICING: &[PricingTuple] = &[
 	("gemini-3.8-flash", 1.50, 7.50, 1.50, 0.15),
 	("gemini-3.7-flash", 1.50, 7.50, 1.50, 0.15),
 	("gemini-3.6-flash", 1.50, 7.50, 1.50, 0.15),
-	// Gemini 3.5 series (gemini-flash-latest points here)
+	// Gemini 3.5 Flash and 2.5 Pro have no row: AI Studio already answers them with
+	// 3.6 Flash and 3.8 Flash, and Vertex discontinued 2.5 Pro on Oct 20, 2026
+	// (deprecation pages, checked Dec 31, 2026).
 	("gemini-3.5-flash-lite", 0.30, 2.50, 0.30, 0.03),
-	("gemini-3.5-flash", 1.50, 9.00, 1.50, 0.15),
 	// Gemini Omni Flash (gemini-omni-1.2-flash, gemini-omni-1.1-flash,
 	// gemini-omni-flash-preview): text output rate; video output bills $12.00 on
 	// 1.2 and $17.50 on 1.1. No context caching rate published.
@@ -143,7 +144,6 @@ pub(super) const PRICING: &[PricingTuple] = &[
 	// Gemini 2.5 series
 	("gemini-2.5-flash-lite", 0.10, 0.40, 0.10, 0.01),
 	("gemini-2.5-flash", 0.30, 2.50, 0.30, 0.03),
-	("gemini-2.5-pro", 1.25, 10.00, 1.25, 0.125),
 ];
 
 // Preview/family prefixes price multiple IDs but cannot be offered as model IDs.

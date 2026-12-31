@@ -26,8 +26,6 @@ fn supports_current_models_aliases_and_redirects() {
 		"grok-4.5",
 		"grok-4.5-latest",
 		"grok-build-latest",
-		"grok-build-0.1",
-		"grok-code-fast-1",
 		"grok-4.3",
 		"grok-latest",
 		"grok-4.20-0309-reasoning",
@@ -70,6 +68,9 @@ fn supports_current_models_aliases_and_redirects() {
 	assert!(!provider.supports_model("grok-4.20-typo"));
 	assert!(!provider.supports_model("grok-4"));
 	assert!(!provider.supports_model("grok-unknown"));
+	// Off the API since Nov 19, 2026 (xAI release notes).
+	assert!(!provider.supports_model("grok-build-0.1"));
+	assert!(!provider.supports_model("grok-code-fast-1"));
 }
 
 #[test]
@@ -77,7 +78,6 @@ fn capabilities_and_pricing_follow_model_family() {
 	let provider = XaiProvider::new();
 	assert_eq!(provider.get_max_input_tokens("grok-4.7"), 500_000);
 	assert_eq!(provider.get_max_input_tokens("grok-4.5"), 500_000);
-	assert_eq!(provider.get_max_input_tokens("grok-build-0.1"), 256_000);
 	assert_eq!(provider.get_max_input_tokens("grok-4.20-0309-reasoning"), 1_000_000);
 	assert!(provider.supports_vision("grok-4.3"));
 	assert!(provider.enforces_response_schema("grok-4.20-multi-agent-0309"));
@@ -144,7 +144,6 @@ fn reasoning_effort_is_only_sent_where_documented() {
 		reasoning_effort("grok-4.20-0309-reasoning", Some(ReasoningEffort::High)),
 		None
 	);
-	assert_eq!(reasoning_effort("grok-build-0.1", Some(ReasoningEffort::High)), None);
 }
 
 #[test]
@@ -156,7 +155,6 @@ fn xhigh_is_sent_only_to_models_documenting_it() {
 	);
 	// xAI has no "max" level; Max maps to the highest documented one.
 	assert_eq!(reasoning_effort("grok-4.7", Some(ReasoningEffort::Max)), Some("xhigh"));
-	assert_eq!(reasoning_effort("grok-build-0.1", Some(ReasoningEffort::XHigh)), None);
 	assert_eq!(
 		reasoning_effort("grok-4.20-0309-reasoning", Some(ReasoningEffort::Max)),
 		None
@@ -195,7 +193,6 @@ fn none_effort_floors_to_low_where_reasoning_cannot_be_disabled() {
 		);
 		assert_eq!(reasoning_effort(model, None), None, "{model}");
 	}
-	assert_eq!(reasoning_effort("grok-build-0.1", Some(ReasoningEffort::None)), None);
 }
 
 #[test]

@@ -1392,6 +1392,7 @@ async fn sampling_fields_are_absent_from_the_request() {
 fn a_cache_marker_goes_on_the_last_part_of_cached_messages_only() {
 	let mut system = Message::system("rules");
 	system.cached = true;
+	system.cache_ttl = Some("1h".to_owned());
 	let plain = Message::user("no breakpoint");
 	let mut tool = Message::tool("result", "call_1", "lookup");
 	tool.cached = true;
@@ -1410,7 +1411,11 @@ fn a_cache_marker_goes_on_the_last_part_of_cached_messages_only() {
 		serde_json::json!([{ "type": "text", "text": "rules", "cache_control": hour }])
 	);
 	assert_eq!(marked[1]["content"], "no breakpoint");
-	assert_eq!(marked[2]["content"][0]["cache_control"], hour);
+	// A cached message that asks for no TTL keeps the endpoint's default.
+	assert_eq!(
+		marked[2]["content"][0]["cache_control"],
+		serde_json::json!({ "type": "ephemeral" })
+	);
 
 	let unmarked = serde_json::to_value(convert_messages(&messages, "alibaba", "qwen4-max", None)).unwrap();
 	assert_eq!(unmarked[0]["content"], "rules");

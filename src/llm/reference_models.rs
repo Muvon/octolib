@@ -398,6 +398,17 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		capabilities: caps(true, true, true, 1_048_576),
 		pricing: pricing(0.10, 0.50, 0.10, 0.004),
 	},
+	// Paper Instruments' models, sold on Fireworks (model pages, Dec 31, 2026).
+	ReferenceModelEntry {
+		pattern: "ultramarine-1.5-flash",
+		capabilities: caps(true, false, true, 1_040_000),
+		pricing: pricing(0.30, 1.00, 0.30, 0.03),
+	},
+	ReferenceModelEntry {
+		pattern: "ultramarine-1-flash",
+		capabilities: caps(true, false, true, 1_040_000),
+		pricing: pricing(0.15, 0.50, 0.15, 0.03),
+	},
 	ReferenceModelEntry {
 		// Open weights hosted by inference providers, not Meta Model API.
 		pattern: "muse-spark-open",
@@ -1467,7 +1478,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.1-codex-mini",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(true, false, true, 400_000),
 		pricing: pricing(0.25, 2.00, 0.25, 0.025),
 	},
 	ReferenceModelEntry {
@@ -1561,7 +1572,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.1-codex-max",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(true, false, true, 400_000),
 		pricing: pricing(1.25, 10.00, 1.25, 0.125),
 	},
 	ReferenceModelEntry {
@@ -2176,9 +2187,11 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pricing: pricing(1.25, 2.50, 1.25, 0.20),
 	},
 	ReferenceModelEntry {
+		// OpenRouter's `~x-ai/grok-latest` follows Grok 4.7 (catalog, Dec 31, 2026).
+		// It is not xAI's own `grok-latest`, which `xai.rs` prices as Grok 4.3.
 		pattern: "grok-latest",
-		capabilities: caps(true, false, true, 1_000_000),
-		pricing: pricing(1.25, 2.50, 1.25, 0.20),
+		capabilities: caps(true, false, true, 500_000),
+		pricing: pricing(2.00, 6.00, 2.00, 0.50),
 	},
 	ReferenceModelEntry {
 		pattern: "grok-4.1-fast",
@@ -2222,12 +2235,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.2-codex",
-		capabilities: caps(false, false, true, 272_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(1.75, 14.00, 1.75, 0.175),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.1-codex",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(true, false, true, 400_000),
 		pricing: pricing(1.25, 10.00, 1.25, 0.125),
 	},
 	ReferenceModelEntry {
@@ -2334,6 +2347,23 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 		pattern: "macaron-v1.1-coding-venti",
 		capabilities: caps(true, false, true, 1_048_576),
 		pricing: pricing(1.19, 3.74, 1.19, 0.22),
+	},
+	ReferenceModelEntry {
+		// The -pro, -max and -ultra variants (Model Studio model pages, Singapore,
+		// Dec 31, 2026) must precede macaron-v1.1-venti.
+		pattern: "macaron-v1.1-venti-pro",
+		capabilities: caps(true, false, true, 1_048_576),
+		pricing: pricing(2.00, 10.00, 2.00, 0.10),
+	},
+	ReferenceModelEntry {
+		pattern: "macaron-v1.1-venti-max",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(4.00, 20.00, 4.00, 0.20),
+	},
+	ReferenceModelEntry {
+		pattern: "macaron-v1.1-venti-ultra",
+		capabilities: caps(true, true, true, 1_048_576),
+		pricing: pricing(4.00, 20.00, 4.00, 0.20),
 	},
 	ReferenceModelEntry {
 		pattern: "macaron-v1.1-venti",
@@ -2459,12 +2489,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-4.1-mini",
-		capabilities: caps(false, false, true, 1_047_576),
+		capabilities: caps(true, false, true, 1_047_576),
 		pricing: pricing(0.40, 1.60, 0.40, 0.10),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-4.1-nano",
-		capabilities: caps(false, false, true, 1_047_576),
+		capabilities: caps(true, false, true, 1_047_576),
 		pricing: pricing(0.10, 0.40, 0.10, 0.025),
 	},
 	ReferenceModelEntry {
@@ -2585,12 +2615,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.4-pro",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(true, false, true, 1_050_000),
 		pricing: pricing(30.00, 180.00, 30.00, 30.00),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.2-pro",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(true, false, true, 400_000),
 		pricing: pricing(21.00, 168.00, 21.00, 21.00),
 	},
 	ReferenceModelEntry {
@@ -2660,12 +2690,12 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5-mini",
-		capabilities: caps(false, false, true, 272_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(0.25, 2.00, 0.25, 0.025),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5-nano",
-		capabilities: caps(false, false, true, 272_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(0.05, 0.40, 0.05, 0.005),
 	},
 	ReferenceModelEntry {
@@ -2974,17 +3004,17 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.2",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(true, false, true, 400_000),
 		pricing: pricing(1.75, 14.00, 1.75, 0.175),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5.1",
-		capabilities: caps(false, false, true, 400_000),
+		capabilities: caps(true, false, true, 400_000),
 		pricing: pricing(1.25, 10.00, 1.25, 0.125),
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-4.1",
-		capabilities: caps(false, false, true, 1_047_576),
+		capabilities: caps(true, false, true, 1_047_576),
 		pricing: pricing(2.00, 8.00, 2.00, 0.50),
 	},
 	ReferenceModelEntry {
@@ -3069,7 +3099,7 @@ const REFERENCE_MODELS: &[ReferenceModelEntry] = &[
 	},
 	ReferenceModelEntry {
 		pattern: "gpt-5",
-		capabilities: caps(false, false, true, 272_000),
+		capabilities: caps(true, false, true, 272_000),
 		pricing: pricing(1.25, 10.00, 1.25, 0.125),
 	},
 	ReferenceModelEntry {

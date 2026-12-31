@@ -242,7 +242,7 @@ OpenRouter passes on the reasoning of the model behind it:
 
 **Usage:**
 ```rust
-let (provider, model) = ProviderFactory::get_provider_for_model("openrouter:google/gemini-2.5-pro")?;
+let (provider, model) = ProviderFactory::get_provider_for_model("openrouter:google/gemini-3.1-pro-preview")?;
 let response = provider.chat_completion(params).await?;
 ```
 

@@ -110,6 +110,23 @@ fn cache_markers_render_their_ttl() {
 	assert_eq!(maybe_cache_control_with_ttl(false, Some("1h")), None);
 }
 
+#[test]
+fn only_a_block_that_asks_for_an_hour_gets_the_hour_marker() {
+	let hour = CacheMarker::EphemeralHour;
+	for (ttl, expected) in [
+		(Some("1h"), CacheMarker::EphemeralHour),
+		(Some("60m"), CacheMarker::EphemeralHour),
+		(Some("59m"), CacheMarker::Ephemeral),
+		(Some("5m"), CacheMarker::Ephemeral),
+		(Some(""), CacheMarker::Ephemeral),
+		(Some("soon"), CacheMarker::Ephemeral),
+		(None, CacheMarker::Ephemeral),
+	] {
+		assert_eq!(hour.for_block(ttl), expected, "{ttl:?}");
+		assert_eq!(CacheMarker::Ephemeral.for_block(ttl), CacheMarker::Ephemeral, "{ttl:?}");
+	}
+}
+
 /// GLM-5.3 has no off level on any verified host, nor do Model Studio's
 /// thinking-only kimi-k3 and qwen3.8-2.4t-a95b; every other model and host
 /// keeps the requested effort.

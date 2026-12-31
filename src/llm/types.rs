@@ -70,7 +70,12 @@ pub struct Message {
 	#[serde(default = "default_cache_marker")]
 	pub cached: bool, // Marks if this message is a cache breakpoint
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub cache_ttl: Option<String>, // Cache TTL override (e.g. "1h") — only Anthropic supports this
+	/// How long this breakpoint's cache should live, e.g. "1h". `None` = the
+	/// provider's default. Anthropic, OpenRouter's Claude models and Alibaba's Qwen4
+	/// and Kimi K3 take "5m" or "1h". OpenAI from GPT-5.6 on has 30 minutes or 12
+	/// hours, so an hour or more becomes 12 hours. OctoHub passes it on. Long writes
+	/// cost more; other providers ignore the field.
+	pub cache_ttl: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub tool_call_id: Option<String>, // For tool messages: the ID of the tool call
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -955,8 +960,10 @@ pub struct ChatCompletionParams {
 	pub response_format: Option<StructuredOutputRequest>,
 	/// Previous response ID for multi-turn conversations (OpenAI Responses API)
 	pub previous_id: Option<String>,
-	/// Enable long-lived cache (provider-specific: pre-GPT-5.6 OpenAI "24h"
-	/// retention, Anthropic 1h TTL). GPT-5.6 has only a fixed 30m minimum TTL.
+	/// Ask for the longer cache where it is one setting for the whole request and
+	/// costs nothing extra: 24h retention on OpenAI before GPT-5.6, a 1h
+	/// `keep_alive` on Ollama. Where a cached block sets its own lifetime,
+	/// `Message.cache_ttl` decides instead.
 	pub use_long_cache: bool,
 	/// Cache pre-warm request: refresh the provider's prompt-cache TTL without
 	/// generating output. Anthropic gets `max_tokens: 0` (non-streaming); OpenRouter

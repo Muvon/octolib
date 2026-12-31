@@ -32,8 +32,10 @@ pub(crate) struct OpenAiCompatConfig {
 	/// Send `parallel_tool_calls: true` with tool requests. False for hosts
 	/// whose routing rejects the parameter.
 	pub supports_parallel_tool_calls: bool,
-	/// The marker a cached message carries on its last content part. `None`
-	/// sends no marker, for hosts that cache implicitly or document none.
+	/// The longest marker the host takes. A cached message carries it on its
+	/// last content part when it asks for that TTL, and the default one
+	/// otherwise. `None` sends no marker, for hosts that cache implicitly or
+	/// document none.
 	pub cache_marker: Option<CacheMarker>,
 }
 
@@ -978,7 +980,7 @@ fn convert_messages(
 				converted.content = converted
 					.content
 					.take()
-					.map(|content| mark_cache_breakpoint(content, marker));
+					.map(|content| mark_cache_breakpoint(content, marker.for_block(message.cache_ttl.as_deref())));
 			}
 		}
 	}

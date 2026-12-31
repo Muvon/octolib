@@ -14,7 +14,7 @@
 
 //! OpenRouter provider implementation
 
-use super::shared;
+use super::shared::{self, CacheMarker};
 use crate::errors::ToolCallError;
 use crate::llm::retry;
 use crate::llm::settings::Settings;
@@ -123,16 +123,16 @@ where
 }
 
 /// Every `:batch`, `:free` and `:tee` id in OpenRouter's catalog, priced from the
-/// catalog itself: <https://openrouter.ai/api/v1/models>, read Dec 23, 2026 - 94
-/// `:batch`, 14 `:free` and 21 `:tee` ids. Three ids the catalog has since dropped
+/// catalog itself: <https://openrouter.ai/api/v1/models>, read Dec 31, 2026 - 93
+/// `:batch`, 14 `:free` and 27 `:tee` ids. Six ids the catalog has since dropped
 /// keep their last rate. Rows are copied, never derived: batch is not a uniform
 /// discount - the catalog lists `moonshotai/kimi-k3.1-pro` at $0.253 per 1M input
 /// and `moonshotai/kimi-k3.1-pro:batch` at $0.372, so a batch rate cannot be
 /// derived from the base route. A `null` cache rate falls back to the prompt rate;
 /// `:free` ids are 0 on all four rates.
 const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
-	("amazon/ergo-1.0:batch", 0.485, 1.466, 0.485, 0.015),
-	("amazon/ergo-1.0:tee", 0.85, 2.65, 0.85, 0.028475),
+	("amazon/ergo-1.0:batch", 0.5, 1.498, 0.5, 0.015),
+	("amazon/ergo-1.0:tee", 1.6, 5.05, 1.6, 0.0544),
 	("anthropic/claude-fable-5.1:batch", 5.0, 25.0, 6.25, 0.125),
 	("anthropic/claude-fable-5.2:batch", 4.0, 20.0, 5.0, 0.1),
 	("anthropic/claude-fable-5:batch", 5.0, 25.0, 6.25, 0.5),
@@ -152,10 +152,17 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("anthropic/claude-sonnet-5:batch", 1.0, 5.0, 1.25, 0.1),
 	("deepseek/deepseek-v4-flash-0731:batch", 0.048, 0.144, 0.048, 0.012),
 	("deepseek/deepseek-v4.1-flash-1017:batch", 0.035, 0.149, 0.035, 0.0029),
-	("deepseek/deepseek-v4.1-flash-1017:tee", 0.21, 1.1, 0.21, 0.0021),
-	("deepseek/deepseek-v4.1-flash-1214:batch", 0.026, 0.151, 0.026, 0.001),
+	("deepseek/deepseek-v4.1-flash-1017:tee", 0.3, 1.2, 0.3, 0.006),
+	("deepseek/deepseek-v4.1-flash-1214:batch", 0.05, 0.15, 0.05, 0.0),
 	("deepseek/deepseek-v4.1-flash-1214:tee", 0.21, 1.1, 0.21, 0.0021),
 	("deepseek/deepseek-v4.1-flash:batch", 0.05, 0.15, 0.05, 0.004),
+	("deepseek/deepseek-v3.2:tee", 1.42, 4.7, 1.42, 0.2982),
+	("meta/muse-glimmer-1.5:tee", 0.3, 1.2, 0.3, 0.039),
+	("mistralai/mistral-nemo:tee", 0.03, 0.03, 0.03, 0.015),
+	("openai/gpt-oss-120b:tee", 0.12, 0.5, 0.12, 0.042),
+	("qwen/qwen3-30b-a3b-instruct-2507:tee", 0.1, 0.32, 0.1, 0.05),
+	("qwen/qwen3-coder-next:tee", 0.11, 0.8, 0.11, 0.0495),
+	("qwen/qwen3-vl-30b-a3b-instruct:tee", 0.17, 0.65, 0.17, 0.085),
 	("google/gemini-3-flash-preview:batch", 0.25, 1.5, 0.25, 0.25),
 	("google/gemini-3.1-flash-lite-image:batch", 0.125, 0.75, 0.0, 0.0125),
 	("google/gemini-3.1-flash-lite:batch", 0.125, 0.75, 0.125, 0.0125),
@@ -193,7 +200,7 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("google/gemma-4-26b-a4b-it:free", 0.0, 0.0, 0.0, 0.0),
 	("google/gemma-4-26b-a4b-it:tee", 0.032, 0.117, 0.032, 0.00864),
 	("google/gemma-4-31b-it:free", 0.0, 0.0, 0.0, 0.0),
-	("google/gemma-4-31b-it:tee", 0.096, 0.296, 0.096, 0.05664),
+	("google/gemma-4-31b-it:tee", 0.095, 0.29, 0.095, 0.05605),
 	("liquid/lfm-3-1.7b:free", 0.0, 0.0, 0.0, 0.0),
 	("meta/muse-ember-1.1:free", 0.0, 0.0, 0.0, 0.0),
 	("meta/muse-glimmer-30b:batch", 0.24, 0.96, 0.24, 0.032),
@@ -204,7 +211,7 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("mistralai/mistral-medium-3-5:batch", 0.75, 3.75, 0.75, 0.75),
 	("mistralai/mistral-small-2603:batch", 0.075, 0.3, 0.075, 0.0075),
 	("moonshotai/kimi-k3.1-pro:batch", 0.372, 5.583, 0.372, 0.1),
-	("moonshotai/kimi-k3.1-pro:tee", 4.0, 20.0, 4.0, 0.4),
+	("moonshotai/kimi-k3.1-pro:tee", 2.7, 13.5, 2.7, 0.27),
 	("moonshotai/kimi-k3:batch", 2.28, 11.4, 2.28, 0.228),
 	("moonshotai/kimi-k3:tee", 2.3, 12.0, 2.3, 0.17411),
 	("morph/morph-v3-fast:batch", 0.4, 0.6, 0.4, 0.4),
@@ -247,13 +254,13 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("openai/gpt-6.2-sol-pro:batch", 1.0, 5.0, 1.25, 0.05),
 	("openai/gpt-6.2-sol:batch", 1.0, 5.0, 1.25, 0.05),
 	("openai/gpt-6.3-astra:batch", 4.0, 20.0, 5.0, 0.2),
-	("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0296),
-	("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
+	("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0148),
+	("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.012),
 	("particle-ai/particle-1:free", 0.0, 0.0, 0.0, 0.0),
 	("qwen/qwen3.5-27b:tee", 0.225, 1.88, 0.225, 0.05625),
 	("qwen/qwen3.6-27b:tee", 0.31, 3.04, 0.31, 0.1178),
 	("qwen/qwen3.7-plus:batch", 0.23, 0.92, 0.23, 0.23),
-	("qwen/qwen3.8-27b:batch", 0.16, 2.0, 0.16, 0.04),
+	("qwen/qwen3.8-27b:batch", 0.12, 1.5, 0.12, 0.03),
 	("prime-intellect/intellect-4:free", 0.0, 0.0, 0.0, 0.0),
 	("qwen/qwen3.8-27b:tee", 0.04, 1.25, 0.04, 0.01632),
 	("qwen/qwen3.8-max-0902:batch", 1.15, 3.45, 1.15, 1.15),
@@ -265,11 +272,11 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("thinkingmachines/inkling-2-mini:tee", 0.06, 0.24, 0.06, 0.02838),
 	("thinkingmachines/inkling-2-small:tee", 0.3, 1.0, 0.3, 0.03),
 	("thinkingmachines/inkling-small:batch", 0.36, 0.96, 0.36, 0.08),
-	("tencent/hy4.1-flash:tee", 0.15, 0.6, 0.15, 0.015),
+	("tencent/hy4.1-flash:tee", 0.6, 2.4, 0.6, 0.06),
 	("x-ai/grok-4.3:batch", 1.0, 2.0, 1.0, 0.16),
 	("x-ai/grok-4.6:batch", 1.6, 4.8, 1.6, 0.4),
 	("x-ai/grok-4.7:batch", 1.6, 4.8, 1.6, 0.4),
-	("z-ai/glm-5.1:tee", 1.25, 4.0, 1.25, 0.2),
+	("z-ai/glm-5.1:tee", 1.95, 6.2, 1.95, 0.312),
 	("z-ai/glm-5.3-flash:batch", 0.023, 0.068, 0.023, 0.009),
 	("z-ai/glm-5.3-flash:tee", 0.08, 0.5, 0.08, 0.012),
 	("z-ai/glm-5.3:batch", 0.28, 1.249, 0.28, 0.061),
@@ -277,7 +284,7 @@ const SUFFIXED_PRICING: &[(&str, f64, f64, f64, f64)] = &[
 	("z-ai/glm-5.3:tee", 1.8, 5.75, 1.8, 0.45),
 	("~deepseek/deepseek-flash-latest:tee", 0.21, 1.1, 0.21, 0.0021),
 	("~moonshotai/kimi-latest:tee", 2.3, 12.0, 2.3, 0.17411),
-	("~moonshotai/kimi-pro-latest:tee", 4.0, 20.0, 4.0, 0.4),
+	("~moonshotai/kimi-pro-latest:tee", 2.7, 13.5, 2.7, 0.27),
 	("~recursive/flint-latest:free", 0.0, 0.0, 0.0, 0.0),
 	("~z-ai/glm-flash-latest:tee", 0.08, 0.5, 0.08, 0.012),
 	("~z-ai/glm-latest:free", 0.0, 0.0, 0.0, 0.0),
@@ -318,6 +325,11 @@ async fn fetch_catalog(
 		.map_err(|error| shared::redact_error(error.into(), per_call_api_key))
 		.context("Failed to parse OpenRouter model catalog")?;
 	Ok(catalog.data)
+}
+
+fn is_claude(model: &str) -> bool {
+	let normalized = normalize_model_name(model);
+	normalized.starts_with("anthropic") || normalized.starts_with("claude")
 }
 
 fn catalog_model<'a>(catalog: &'a [CatalogModel], model: &str) -> Option<&'a CatalogModel> {
@@ -454,9 +466,7 @@ impl AiProvider for OpenRouterProvider {
 	}
 
 	fn supports_caching(&self, model: &str) -> bool {
-		// OpenRouter supports caching for Anthropic models (case-insensitive)
-		let normalized = normalize_model_name(model);
-		normalized.starts_with("anthropic") || normalized.starts_with("claude")
+		is_claude(model)
 	}
 
 	fn keepalive_policy(&self, model: &str, use_long_cache: bool) -> Option<KeepalivePolicy> {
@@ -469,9 +479,7 @@ impl AiProvider for OpenRouterProvider {
 		// upstream for Claude routes, so the same refresh-on-read TTL semantics
 		// apply (5m default / 1h with extended-cache-ttl beta). Other upstreams'
 		// cache lifetimes are not observable through OR's API.
-		let normalized = normalize_model_name(model);
-		(normalized.starts_with("anthropic") || normalized.starts_with("claude"))
-			.then(|| crate::llm::config::CacheTTL::from_long_cache_flag(use_long_cache).to_duration())
+		is_claude(model).then(|| crate::llm::config::CacheTTL::from_long_cache_flag(use_long_cache).to_duration())
 	}
 
 	fn supports_vision(&self, model: &str) -> bool {
@@ -741,7 +749,14 @@ impl AiProvider for OpenRouterProvider {
 
 fn build_request_body(params: &ChatCompletionParams, catalog: Option<&[CatalogModel]>) -> Result<serde_json::Value> {
 	// Convert messages to OpenRouter format (same as OpenAI)
-	let messages = convert_messages(&params.messages)?;
+	// The docs give the one-hour TTL for Claude only
+	// (<https://openrouter.ai/docs/guides/best-practices/prompt-caching>, 2026-12-31).
+	let cache_marker = if is_claude(&params.model) {
+		CacheMarker::EphemeralHour
+	} else {
+		CacheMarker::Ephemeral
+	};
+	let messages = convert_messages(&params.messages, cache_marker)?;
 
 	// Create the request body
 	let mut request_body = serde_json::json!({
@@ -942,13 +957,18 @@ struct OpenRouterCompletionTokensDetails {
 	reasoning_tokens: u64,
 }
 
-// Convert messages to OpenRouter format (same as OpenAI)
-fn convert_messages(messages: &[Message]) -> Result<Vec<OpenRouterMessage>, ToolCallError> {
+// Convert messages to OpenRouter format (same as OpenAI). `longest_marker` is the
+// longest cache marker the model takes; a cached message gets it when it asks for that TTL.
+fn convert_messages(
+	messages: &[Message],
+	longest_marker: CacheMarker,
+) -> Result<Vec<OpenRouterMessage>, ToolCallError> {
 	let messages = shared::chat_completion_messages(messages);
 	let messages = messages.as_ref();
 	let mut result = Vec::new();
 
 	for message in messages {
+		let cache_control = longest_marker.for_block(message.cache_ttl.as_deref()).value();
 		match message.role.as_str() {
 			"tool" => {
 				// Tool messages in OpenRouter format - MUST include tool_call_id and name
@@ -960,7 +980,7 @@ fn convert_messages(messages: &[Message]) -> Result<Vec<OpenRouterMessage>, Tool
 						"type": "text",
 						"text": message.content
 					});
-					text_content["cache_control"] = shared::ephemeral_cache_control();
+					text_content["cache_control"] = cache_control;
 					serde_json::json!([text_content])
 				} else {
 					serde_json::json!(message.content)
@@ -987,7 +1007,7 @@ fn convert_messages(messages: &[Message]) -> Result<Vec<OpenRouterMessage>, Tool
 					});
 
 					if message.cached {
-						text_content["cache_control"] = shared::ephemeral_cache_control();
+						text_content["cache_control"] = cache_control;
 					}
 
 					content_parts.push(text_content);
@@ -1052,7 +1072,7 @@ fn convert_messages(messages: &[Message]) -> Result<Vec<OpenRouterMessage>, Tool
 
 					// Add cache_control if needed
 					if message.cached {
-						text_content["cache_control"] = shared::ephemeral_cache_control();
+						text_content["cache_control"] = cache_control;
 					}
 
 					text_content

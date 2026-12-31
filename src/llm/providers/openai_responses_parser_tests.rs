@@ -45,6 +45,46 @@ fn message_outputs_join_with_newlines_and_set_content() {
 	assert!(parsed.finish_reason.is_none());
 }
 
+/// gpt-6.2-sol writes a 30-minute cache at $2.50 per 1M tokens and a 12-hour one at
+/// $5.00. The body has the shape gpt-6-luna returned on 2026-12-31.
+#[test]
+fn twelve_hour_cache_writes_cost_more_than_thirty_minute_ones() {
+	for (split, expected) in [
+		(json!({"ttl_30m_tokens": 100_000, "ttl_12h_tokens": 0}), 0.25),
+		(json!({"ttl_30m_tokens": 40_000, "ttl_12h_tokens": 60_000}), 0.40),
+		(json!({"ttl_30m_tokens": 0, "ttl_12h_tokens": 100_000}), 0.50),
+		(serde_json::Value::Null, 0.25),
+	] {
+		let response = json!({
+			"output": [],
+			"usage": {
+				"input_tokens": 100_000,
+				"input_tokens_details": {
+					"cached_tokens": 0,
+					"cache_write_tokens": 100_000,
+					"cache_write_tokens_details": split
+				},
+				"output_tokens": 0,
+				"total_tokens": 100_000
+			}
+		});
+
+		let parsed = parse_responses_api_response(
+			json!({"model": "gpt-6.2-sol"}),
+			response,
+			"openai",
+			0,
+			HashMap::new(),
+			None,
+		)
+		.unwrap();
+
+		let usage = parsed.exchange.usage.unwrap();
+		assert_eq!(usage.cache_write_tokens, 100_000);
+		assert!((usage.cost.unwrap() - expected).abs() < 1e-9, "{:?}", usage.cost);
+	}
+}
+
 #[test]
 fn non_text_content_items_are_ignored() {
 	let response = json!({

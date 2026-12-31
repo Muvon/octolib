@@ -46,8 +46,15 @@
 //! K2.x bill no separate cache write. K3 bills cache write at $3.00 (5-minute
 //! TTL, the default) and $6.00 (1-hour TTL); K3.1 Pro bills it at $2.00 and
 //! $4.00, K3.1 Pro Highspeed at $4.00 and $8.00, and K3.2 Flash at $0.30 and
-//! $0.60. The API exposes no TTL knob and no cache-write token count, so
-//! writes are billed at the input rate here.
+//! $0.60. The 5-minute rate is the input rate.
+//!
+//! octolib keeps the 5-minute TTL. The API takes one TTL for the whole request
+//! (`cache_control` on Messages, `prompt_cache_options` on Chat Completions),
+//! ignores markers on single messages, and keeps the two tiers as separate
+//! caches (<https://platform.kimi.ai/docs/guide/context-caching>, read
+//! 2026-12-31). So an hour for the system prompt alone, which is what callers
+//! ask for with `Message.cache_ttl`, is not possible: every write would cost
+//! double, and a conversation that switched tiers would lose its cache.
 //!
 //! Kimi K3 specifics (<https://platform.kimi.ai/docs/api/chat>):
 //! - K3 always reasons; effort is set via top-level `reasoning_effort`
@@ -354,6 +361,8 @@ struct MoonshotUsage {
 struct MoonshotPromptTokensDetails {
 	#[serde(default)]
 	cached_tokens: u64,
+	#[serde(default)]
+	cache_write_tokens: u64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Default)]
@@ -724,8 +733,7 @@ impl AiProvider for MoonshotProvider {
 	/// ~8k-token prompts: kimi-k3.1-pro and kimi-k3 hit on every sample at 1m and 3m and
 	/// missed both at 5m; 4m was not sampled. kimi-k3.2-flash hit on 2 of 2 samples at
 	/// each of 1m, 3m and 4m (~10k-token prompts, Messages on the Kimi Code plan
-	/// endpoint, 2026-12-23). The 1h option needs
-	/// `prompt_cache_options.ttl`, which octolib does not send.
+	/// endpoint, 2026-12-23). The module docs say why the 1h option is not used.
 	fn cache_lifetime(&self, model: &str, _use_long_cache: bool) -> Option<std::time::Duration> {
 		self.supports_caching(model).then_some(MEASURED_CACHE_LIFETIME)
 	}
@@ -959,12 +967,18 @@ impl AiProvider for MoonshotProvider {
 
 			let (output_tokens, reasoning_tokens) = TokenUsage::split_output(usage.completion_tokens, reasoning_tokens);
 
-			let input_tokens_clean = usage.prompt_tokens.saturating_sub(cache_read_tokens);
+			let cache_write_tokens = usage
+				.prompt_tokens_details
+				.as_ref()
+				.map(|d| d.cache_write_tokens)
+				.unwrap_or(0);
+			// Cache writes stay in here for the cost: they bill at the input rate.
+			let uncached_tokens = usage.prompt_tokens.saturating_sub(cache_read_tokens);
 
 			let cost = if cache_read_tokens > 0 {
 				calculate_cost_with_cache(
 					&params.model,
-					input_tokens_clean,
+					uncached_tokens,
 					cache_read_tokens,
 					usage.completion_tokens,
 				)
@@ -973,9 +987,9 @@ impl AiProvider for MoonshotProvider {
 			};
 
 			Some(TokenUsage {
-				input_tokens: input_tokens_clean,
+				input_tokens: uncached_tokens.saturating_sub(cache_write_tokens),
 				cache_read_tokens,
-				cache_write_tokens: 0,
+				cache_write_tokens,
 				output_tokens,
 				reasoning_tokens,
 				total_tokens: usage.total_tokens,

@@ -235,6 +235,35 @@ fn output_format_schema_moves_unsupported_bounds_into_descriptions() {
 	assert!(sent["properties"]["many"].get("minItems").is_none());
 }
 
+/// Claude 5.6 answers a keyword outside JSON Schema with a 400.
+#[test]
+fn output_format_schema_moves_nonstandard_keywords_into_descriptions() {
+	let schema = serde_json::json!({
+		"type": "object",
+		"x-order": 1,
+		"required": ["nullable"],
+		"properties": {
+			// A property named like a nonstandard keyword stays.
+			"nullable": {"type": "string", "nullable": true, "description": "Name."},
+			"kind": {"$ref": "#/$defs/kind"}
+		},
+		"$defs": {"kind": {"type": "string", "enum": ["a", "b"], "title": "Kind", "example": "a"}}
+	});
+	let sent = output_format_schema(&schema);
+
+	assert_eq!(sent["description"], "{x-order: 1}");
+	assert!(sent.get("x-order").is_none());
+	assert_eq!(
+		sent["properties"]["nullable"],
+		serde_json::json!({"type": "string", "description": "Name.\n\n{nullable: true}"})
+	);
+	assert_eq!(sent["properties"]["kind"], serde_json::json!({"$ref": "#/$defs/kind"}));
+	assert_eq!(
+		sent["$defs"]["kind"],
+		serde_json::json!({"type": "string", "enum": ["a", "b"], "title": "Kind", "description": "{example: \"a\"}"})
+	);
+}
+
 #[test]
 fn test_get_model_pricing() {
 	let provider = AnthropicProvider::new();

@@ -64,6 +64,9 @@ const TARGETS: &[(&str, usize)] = &[
 	("alibaba:qwen3.8-flash", DEFAULT_PROMPT_TOKENS),
 	("alibaba:qwen3.8-max", DEFAULT_PROMPT_TOKENS),
 	("alibaba:qwen4-max", DEFAULT_PROMPT_TOKENS),
+	("alibaba:qwen4-35b-a3b", DEFAULT_PROMPT_TOKENS),
+	("alibaba:kimi-k3.1-pro", DEFAULT_PROMPT_TOKENS),
+	("alibaba:kimi-k3", DEFAULT_PROMPT_TOKENS),
 	("alibaba:qwen3.7-plus", DEFAULT_PROMPT_TOKENS),
 	("google-studio:gemini-helium", DEFAULT_PROMPT_TOKENS),
 	("google-studio:gemini-4-neon", DEFAULT_PROMPT_TOKENS),
@@ -159,7 +162,9 @@ impl Outcome {
 /// Sends the prompt and returns how many prompt tokens were read from the cache.
 async fn cached_tokens(spec: &str, prompt: &str, long_cache: bool) -> anyhow::Result<u64> {
 	let (provider, model) = ProviderFactory::get_provider_for_model(spec)?;
-	let messages = vec![Message::system(prompt).with_cache_marker(), Message::user("Say ok.")];
+	let mut system = Message::system(prompt).with_cache_marker();
+	system.cache_ttl = long_cache.then(|| "1h".to_string());
+	let messages = vec![system, Message::user("Say ok.")];
 	let params = ChatCompletionParams::new(&messages, &model, MAX_OUTPUT_TOKENS)
 		.with_reasoning_effort(ReasoningEffort::Low)
 		.with_long_cache(long_cache)

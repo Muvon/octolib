@@ -47,14 +47,6 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("grok-4.20-multi-agent-0309", 1.25, 2.50, 1.25, 0.20),
 	("grok-4.20-0309-non-reasoning", 1.25, 2.50, 1.25, 0.20),
 	("grok-4.20-0309-reasoning", 1.25, 2.50, 1.25, 0.20),
-	// Unverified: absent from the official model list and its Text API pricing
-	// table at https://docs.grok.com/developers/models (docs.x.ai now redirects
-	// there; the old grok-build-0.1 page has no successor), checked Dec 9, 2026.
-	// The launch post (https://grok.com/news/grok-build-0-1, May 29, 2026) prices
-	// it at $1.00 in and $2.00 out per 1M, which these rates match; the $0.20
-	// cached-input rate has no current official source. Kept for callers already
-	// using the id.
-	("grok-build-0.1", 1.00, 2.00, 1.00, 0.20),
 	("grok-4.7", 2.00, 6.00, 2.00, 0.50),
 	("grok-4.6", 2.00, 6.00, 2.00, 0.50),
 	("grok-4.5", 2.00, 6.00, 2.00, 0.30),
@@ -66,7 +58,6 @@ enum ModelFamily {
 	Grok47,
 	Grok46,
 	Grok45,
-	Build,
 	Grok43,
 	Grok420,
 }
@@ -77,7 +68,6 @@ fn model_family(model: &str) -> Option<ModelFamily> {
 		"grok-4.7" | "grok-4.7-latest" => Some(ModelFamily::Grok47),
 		"grok-4.6" | "grok-4.6-latest" => Some(ModelFamily::Grok46),
 		"grok-4.5" | "grok-4.5-latest" | "grok-build-latest" => Some(ModelFamily::Grok45),
-		"grok-build-0.1" | "grok-code-fast" | "grok-code-fast-1" | "grok-code-fast-1-0825" => Some(ModelFamily::Build),
 		"grok-4.3"
 		| "grok-4.3-latest"
 		| "grok-latest"
@@ -128,7 +118,6 @@ fn canonical_model(model: &str) -> Option<&'static str> {
 		ModelFamily::Grok47 => Some("grok-4.7"),
 		ModelFamily::Grok46 => Some("grok-4.6"),
 		ModelFamily::Grok45 => Some("grok-4.5"),
-		ModelFamily::Build => Some("grok-build-0.1"),
 		ModelFamily::Grok43 => Some("grok-4.3"),
 		ModelFamily::Grok420 if model.to_ascii_lowercase().contains("multi-agent") => {
 			Some("grok-4.20-multi-agent-0309")
@@ -698,7 +687,6 @@ impl AiProvider for XaiProvider {
 	fn get_max_input_tokens(&self, model: &str) -> usize {
 		match model_family(model) {
 			Some(ModelFamily::Grok47 | ModelFamily::Grok46 | ModelFamily::Grok45) => 500_000,
-			Some(ModelFamily::Build) => 256_000,
 			Some(ModelFamily::Grok43 | ModelFamily::Grok420) => 1_000_000,
 			None => 0,
 		}

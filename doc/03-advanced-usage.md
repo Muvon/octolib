@@ -196,6 +196,15 @@ let function_def = FunctionDefinition {
 };
 ```
 
+A cached message can ask for a longer lifetime too. Use it for text that stays the same for a long time, such as the system prompt, because a long write costs more than a normal one:
+
+```rust
+let mut system = Message::system("Stable instructions").with_cache_marker();
+system.cache_ttl = Some("1h".to_string());
+```
+
+Anthropic, Claude models on OpenRouter, and Qwen4 and Kimi K3 on Alibaba keep it for 1 hour. OpenAI keeps it for 12 hours from GPT-5.6 on, because it offers only 30 minutes or 12 hours. OctoHub passes the setting on to the provider it calls. Other providers ignore it.
+
 ## Provider Selection
 
 ### Dynamic Provider Handling

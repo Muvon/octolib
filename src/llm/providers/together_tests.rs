@@ -149,7 +149,7 @@ fn deepseek_v4_1_flash_1214_routes_use_together_rates() {
 	// Pricing page and /v1/models, 2026-12-16
 	for (model, input, output, cache_read) in [
 		("deepseek-ai/DeepSeek-V4.1-Flash-1214", 0.24, 0.96, 0.0048),
-		("deepseek-ai/DeepSeek-V4.1-Flash-1214-spot", 0.06, 0.24, 0.0012),
+		("deepseek-ai/DeepSeek-V4.1-Flash-1214-spot", 0.075, 0.30, 0.0015),
 		("deepseek-ai/DeepSeek-V4.1-Flash-1214-fast", 0.48, 1.92, 0.0096),
 	] {
 		let pricing = provider.get_model_pricing(model).unwrap();
@@ -199,9 +199,8 @@ fn tev1_4b_experimental_uses_together_rates() {
 #[test]
 fn october_changelog_models_use_together_rates() {
 	let provider = TogetherProvider::new();
-	// https://docs.together.ai/docs/changelog (Oct 15–16, 2026). Rates and
-	// contexts are reference baselines, need confirmation once Together
-	// publishes rate cards.
+	// https://docs.together.ai/docs/serverless-models (Dec 31, 2026); Beam's rate is
+	// from https://www.together.ai/pricing (Dec 5, 2026).
 	let m31 = provider.get_model_pricing("MiniMaxAI/MiniMax-M3.1-Flash").unwrap();
 	assert_eq!(m31.input_price_per_1m, 0.15);
 	assert_eq!(m31.cache_read_price_per_1m, 0.015);
@@ -234,7 +233,11 @@ fn october_changelog_models_use_together_rates() {
 	assert_eq!(nemotron.output_price_per_1m, 0.50);
 	assert_eq!(
 		provider.get_max_input_tokens("nvidia/NVIDIA-Nemotron-3.5-Super-VL"),
-		1_048_576
+		262_144
+	);
+	assert_eq!(
+		provider.get_max_input_tokens("ricursive-ai/Ripple-65B-Preview"),
+		131_072
 	);
 }
 

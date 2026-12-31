@@ -81,7 +81,7 @@ async fn request_omits_sampling_fields() {
 #[test]
 fn a_minimum_reflection_refuses_moves_into_the_description() {
 	let sent = |mut field: serde_json::Value| {
-		crate::llm::utils::move_bounds_to_description(&mut field, unsupported_bounds);
+		crate::llm::utils::move_keywords_to_description(&mut field, unsupported_bounds);
 		field
 	};
 	for accepted in [

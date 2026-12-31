@@ -1241,6 +1241,44 @@ async fn text_parts_are_joined_and_calls_of_another_type_are_dropped() {
 	);
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn chat_counts_cache_writes_apart_and_bills_them_as_input() {
+	// 100 prompt tokens, 30 of them read from the cache and the rest split between
+	// a cache write and plain input. The cost is the same for every split.
+	for (written, plain) in [(0, 70), (50, 20), (70, 0)] {
+		let body = serde_json::json!({
+			"id": "ms-1", "object": "chat.completion", "created": 1, "model": "kimi-k3",
+			"choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+			"usage": {
+				"prompt_tokens": 100, "completion_tokens": 40, "total_tokens": 140, "cached_tokens": 30,
+				"prompt_tokens_details": {"cached_tokens": 30, "cache_write_tokens": written}
+			}
+		});
+		let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
+		let _env = EnvGuard::new()
+			.set("MOONSHOT_API_URL", mock.url.clone())
+			.remove("MOONSHOT_API_MODE");
+
+		let params =
+			ChatCompletionParams::new(&[Message::user("hello")], "kimi-k3", 10).with_api_key("mock-key".to_owned());
+		let response = MoonshotProvider::new()
+			.chat_completion(params)
+			.await
+			.expect("mock completion");
+
+		let usage = response.exchange.usage.expect("usage present");
+		assert_eq!(usage.input_tokens, plain);
+		assert_eq!(usage.cache_write_tokens, written);
+		assert_eq!(usage.cache_read_tokens, 30);
+		assert!(
+			(usage.cost.expect("priced") - 0.000_819).abs() < 1e-9,
+			"{written}: {:?}",
+			usage.cost
+		);
+	}
+}
+
 #[test]
 #[serial_test::serial]
 fn the_api_key_comes_from_the_environment_and_its_absence_is_named() {

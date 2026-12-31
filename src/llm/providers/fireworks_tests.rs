@@ -370,6 +370,19 @@ fn mode_and_us_routes_use_their_own_rates() {
 			0.06,
 		),
 		("accounts/fireworks/routers/muse-spark-open-spot", 0.625, 2.125, 0.075),
+		(
+			"accounts/fireworks/routers/muse-spark-open-ultrafast",
+			3.125,
+			10.625,
+			0.375,
+		),
+		("accounts/fireworks/models/kimi-k3p2-flash", 0.30, 1.20, 0.006),
+		("accounts/fireworks/routers/kimi-k3p2-flash-spot", 0.15, 0.60, 0.003),
+		("accounts/fireworks/routers/kimi-k3p2-flash-flex", 0.15, 0.60, 0.003),
+		("accounts/fireworks/routers/kimi-k3p1-pro-flex", 1.00, 5.00, 0.10),
+		("accounts/fireworks/routers/glm-5p4-spot", 0.70, 2.20, 0.13),
+		("accounts/fireworks/models/ultramarine-1p5-flash", 0.30, 1.00, 0.03),
+		("accounts/fireworks/models/nemotron-3p5-super-vl", 0.20, 0.50, 0.04),
 		("accounts/fireworks/routers/ember-1-spot", 1.50, 7.50, 0.15),
 		("accounts/fireworks/routers/hy4-flash-spot", 0.035, 0.1405, 0.0015),
 		("accounts/fireworks/routers/inkling-2-mini-spot", 0.075, 0.25, 0.0075),
@@ -393,6 +406,8 @@ fn base_rows_keep_their_rates_under_the_new_routes() {
 		("accounts/fireworks/models/deepseek-v4p1-flash", 0.30, 1.20, 0.006),
 		("accounts/fireworks/models/glm-5p3-flash", 0.15, 0.50, 0.03),
 		("accounts/fireworks/models/glm-5p3", 1.40, 4.40, 0.26),
+		("accounts/fireworks/models/glm-5p4", 1.40, 4.40, 0.26),
+		("accounts/fireworks/models/muse-spark-open", 1.25, 4.25, 0.15),
 	] {
 		let pricing = fireworks_model_pricing(model).unwrap();
 		assert_eq!(pricing.input_price_per_1m, input, "{model}");
@@ -428,6 +443,46 @@ fn late_december_routes_and_aliases_use_their_own_rates() {
 		assert_eq!(pricing.output_price_per_1m, output, "{route}");
 		assert_eq!(pricing.cache_write_price_per_1m, input, "{route}");
 		assert_eq!(pricing.cache_read_price_per_1m, cached_input, "{route}");
+	}
+}
+
+/// "Supporting image input" on each model page, 2026-12-31.
+#[test]
+fn image_support_follows_the_model_pages() {
+	let provider = FireworksProvider::new();
+	for (model, reads_images) in [
+		("kimi-k2p6", true),
+		("kimi-k2p7-code", true),
+		("kimi-k3p1-pro", true),
+		("glm-5p4", true),
+		("glm-5p3-flash", true),
+		("glm-5p3", false),
+		("glm-5p1", false),
+		("qwen3p8-27b", true),
+		("qwen3p8-2p4t-a95b", false),
+		("minimax-m3p1-flash", true),
+		("minimax-m3", false),
+		("nemotron-3p5-super-vl", true),
+		("ultramarine-1p5-flash", true),
+		("ultramarine-1-flash-us", true),
+		("gpt-oss-120b", false),
+		("not-a-model", false),
+	] {
+		let id = format!("accounts/fireworks/models/{model}");
+		assert_eq!(provider.supports_vision(&id), reads_images, "{model}");
+	}
+}
+
+#[test]
+fn only_a_p_between_digits_is_a_version_dot() {
+	for (model, dotted) in [
+		("qwen3p8-2p4t-a95b", "qwen3.8-2.4t-a95b"),
+		("gpt-oss-120b", "gpt-oss-120b"),
+		("p5", "p5"),
+		("5p", "5p"),
+		("", ""),
+	] {
+		assert_eq!(dotted_version(model), dotted);
 	}
 }
 

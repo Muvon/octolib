@@ -376,7 +376,6 @@ fn reference_pricing_matches_first_party_provider_tables() {
 		"gemini-3.8-flash",
 		"gemini-3.7-flash",
 		"gemini-3.6-flash",
-		"gemini-3.5-flash",
 		"gemini-3.5-flash-lite",
 		"gemini-3.1-pro",
 		"gemini-3.1-flash-lite",
@@ -846,6 +845,41 @@ fn november_2026_additions_resolve_with_documented_capabilities_and_pricing() {
 			"mindlab/macaron-v1.1-venti",
 			caps(false, false, true, 1_048_576),
 			pricing(1.19, 3.74, 1.19, 0.22),
+		),
+		(
+			"mindlab/macaron-v1.1-venti-pro",
+			caps(true, false, true, 1_048_576),
+			pricing(2.00, 10.00, 2.00, 0.10),
+		),
+		(
+			"mindlab/macaron-v1.1-venti-max",
+			caps(true, true, true, 1_048_576),
+			pricing(4.00, 20.00, 4.00, 0.20),
+		),
+		(
+			"mindlab/macaron-v1.1-venti-ultra",
+			caps(true, true, true, 1_048_576),
+			pricing(4.00, 20.00, 4.00, 0.20),
+		),
+		(
+			"paperinstruments/ultramarine-1.5-flash",
+			caps(true, false, true, 1_040_000),
+			pricing(0.30, 1.00, 0.30, 0.03),
+		),
+		(
+			"paperinstruments/ultramarine-1-flash",
+			caps(true, false, true, 1_040_000),
+			pricing(0.15, 0.50, 0.15, 0.03),
+		),
+		(
+			"x-ai/grok-latest",
+			caps(true, false, true, 500_000),
+			pricing(2.00, 6.00, 2.00, 0.50),
+		),
+		(
+			"openai/gpt-5.4-pro",
+			caps(true, false, true, 1_050_000),
+			pricing(30.00, 180.00, 30.00, 30.00),
 		),
 		(
 			"mindlab/macaron-v1-tall",

@@ -34,39 +34,83 @@ fn cache_lifetime_is_the_explicit_ttl_or_the_measured_implicit_cache() {
 	assert_eq!(provider.cache_lifetime("qwen3.7-plus-2026-05-26", false), minutes(5));
 	assert_eq!(provider.cache_lifetime("qwen4-max", false), minutes(5));
 	assert_eq!(provider.cache_lifetime("qwen4-max", true), minutes(60));
+	for model in ["qwen4-35b-a3b", "kimi-k3.1-pro", "kimi-k3"] {
+		assert_eq!(provider.cache_lifetime(model, false), minutes(5), "{model}");
+		assert_eq!(provider.cache_lifetime(model, true), minutes(60), "{model}");
+	}
+	assert_eq!(provider.cache_lifetime("mindlab/macaron-v1.1-venti", true), minutes(5));
 	// Implicit cache.
 	assert_eq!(provider.cache_lifetime("glm-5.3", true), minutes(10));
 	assert_eq!(provider.cache_lifetime("deepseek-v4.1-flash", false), minutes(30));
-	assert_eq!(provider.cache_lifetime("kimi-k3", false), minutes(15));
+	assert_eq!(provider.cache_lifetime("kimi-k3.1-pro-prime", true), minutes(15));
+	assert_eq!(provider.cache_lifetime("qwen3-vl-plus", false), minutes(15));
 	assert_eq!(provider.cache_lifetime("qwen-plus-character", false), minutes(15));
 }
 
 #[test]
 fn explicit_cache_covers_listed_families_and_their_snapshots() {
-	assert!(uses_explicit_cache("qwen3.8-max"));
-	assert!(uses_explicit_cache("qwen3.8-max-0902"));
-	assert!(uses_explicit_cache("Qwen4-Max"));
-	assert!(!uses_explicit_cache("qwen-plus-character"));
-	assert!(!uses_explicit_cache("qwen3.8-omni-flash"));
-	assert!(!uses_explicit_cache("glm-5.3"));
+	for model in [
+		"qwen3.8-max",
+		"qwen3.8-max-0902",
+		"Qwen4-Max",
+		"qwen4-35b-a3b",
+		"kimi-k3.1-pro",
+		"kimi-k3",
+		"mindlab/macaron-v1.1-venti-max",
+	] {
+		assert!(explicit_cache_shares(model).is_some(), "{model}");
+	}
+	for model in [
+		"qwen-plus-character",
+		"qwen3.8-omni-flash",
+		"qwen3-vl-plus",
+		"kimi-k3.1-pro-prime",
+		"glm-5.3",
+	] {
+		assert!(explicit_cache_shares(model).is_none(), "{model}");
+	}
 }
 
+/// USD per 1M tokens on each model's page, Singapore section (2026-12-31).
 #[test]
-fn explicit_cache_bills_its_own_write_and_hit_shares() {
-	// qwen3.8-flash input is $0.15 per 1M: a write bills 125%, a hit 10%.
-	let five_minutes = calculate_local_usage_cost(
-		"qwen3.8-flash",
-		0,
-		1_000_000,
-		1_000_000,
-		0,
-		Some(CacheMarker::Ephemeral),
-	)
-	.unwrap();
-	assert!((five_minutes - (0.1875 + 0.015)).abs() < 1e-9);
-	// qwen4-max input is $1.50 per 1M: a one-hour write bills 200%.
-	let hour = calculate_local_usage_cost("qwen4-max", 0, 1_000_000, 0, 0, Some(CacheMarker::EphemeralHour)).unwrap();
-	assert!((hour - 3.0).abs() < 1e-9);
+fn explicit_cache_bills_the_published_write_and_hit_rates() {
+	const MILLION: u64 = 1_000_000;
+	for (model, write, hit) in [
+		("qwen4-35b-a3b", 0.075, 0.003),
+		("qwen3.8-max", 2.50, 0.17),
+		("qwen3.8-2.4t-a95b", 2.50, 0.17),
+		("qwen3.8-27b", 0.625, 0.05),
+		("qwen3.8-flash", 0.20, 0.016),
+		("qwen3.7-max", 3.125, 0.25),
+		("qwen3.6-flash", 0.3125, 0.025),
+		("qwen3-coder-flash", 0.375, 0.03),
+		("kimi-k3.1-pro", 2.00, 0.20),
+		("kimi-k3", 3.00, 0.30),
+		("mindlab/macaron-v1-tall", 0.08, 0.08),
+		("mindlab/macaron-v1.1-venti", 0.22, 0.22),
+		("mindlab/macaron-v1.1-coding-venti", 0.22, 0.22),
+		("mindlab/macaron-v1.1-venti-pro", 0.10, 0.10),
+		("mindlab/macaron-v1.1-venti-max", 4.00, 0.20),
+		("mindlab/macaron-v1.1-venti-ultra", 4.00, 0.20),
+	] {
+		let written = calculate_local_usage_cost(model, 0, MILLION, 0, 0, Some(0)).unwrap();
+		assert!((written - write).abs() < 1e-9, "{model} write {written}");
+		let read = calculate_local_usage_cost(model, 0, 0, MILLION, 0, Some(0)).unwrap();
+		assert!((read - hit).abs() < 1e-9, "{model} hit {read}");
+	}
+	// A one-hour write bills twice the input rate, next to 5-minute writes in the
+	// same request.
+	for (model, hour, mixed) in [
+		("qwen4-max", 3.00, 2.4375),
+		("qwen4-35b-a3b", 0.12, 0.0975),
+		("kimi-k3.1-pro", 4.00, 3.00),
+		("kimi-k3", 6.00, 4.50),
+	] {
+		let written = calculate_local_usage_cost(model, 0, MILLION, 0, 0, Some(MILLION)).unwrap();
+		assert!((written - hour).abs() < 1e-9, "{model} hour {written}");
+		let written = calculate_local_usage_cost(model, 0, MILLION, 0, 0, Some(MILLION / 2)).unwrap();
+		assert!((written - mixed).abs() < 1e-9, "{model} mixed {written}");
+	}
 	// Without a marker the table's implicit rates stand.
 	let implicit = calculate_local_usage_cost("qwen3.8-flash", 0, 1_000_000, 1_000_000, 0, None).unwrap();
 	assert!((implicit - (0.15 + 0.016)).abs() < 1e-9);
@@ -149,6 +193,9 @@ fn test_macaron_models_use_their_list_prices() {
 	for (model, input, output, cache_read) in [
 		("mindlab/macaron-v1.1-coding-venti", 1.19, 3.74, 0.22),
 		("mindlab/macaron-v1.1-venti", 1.19, 3.74, 0.22),
+		("mindlab/macaron-v1.1-venti-pro", 2.00, 10.00, 0.10),
+		("mindlab/macaron-v1.1-venti-max", 4.00, 20.00, 0.20),
+		("mindlab/macaron-v1.1-venti-ultra", 4.00, 20.00, 0.20),
 		("mindlab/macaron-v1-tall", 0.45, 2.60, 0.08),
 	] {
 		let p = provider.get_model_pricing(model).unwrap();
@@ -158,8 +205,9 @@ fn test_macaron_models_use_their_list_prices() {
 	}
 	assert_eq!(provider.get_max_input_tokens("mindlab/macaron-v1.1-venti"), 1_048_576);
 	assert_eq!(provider.get_max_input_tokens("mindlab/macaron-v1-tall"), 262_144);
-	// Only the coding variant takes images.
 	assert!(provider.supports_vision("mindlab/macaron-v1.1-coding-venti"));
+	assert!(provider.supports_vision("mindlab/macaron-v1.1-venti-pro"));
+	assert!(provider.supports_vision("mindlab/macaron-v1.1-venti-max"));
 	assert!(!provider.supports_vision("mindlab/macaron-v1.1-venti"));
 }
 
@@ -408,10 +456,11 @@ fn test_pricing_added_models() {
 	assert_eq!(p.output_price_per_1m, 10.00);
 	assert_eq!(p.cache_read_price_per_1m, 0.20);
 
+	// Cache hits: $0.30 on the model page, Singapore section (2026-12-31).
 	let p = provider.get_model_pricing("kimi-k3").unwrap();
 	assert_eq!(p.input_price_per_1m, 3.00);
 	assert_eq!(p.output_price_per_1m, 15.00);
-	assert_eq!(p.cache_read_price_per_1m, 0.60);
+	assert_eq!(p.cache_read_price_per_1m, 0.30);
 
 	let p = provider.get_model_pricing("kimi-k2.7-code").unwrap();
 	assert_eq!(p.input_price_per_1m, 0.95);
@@ -894,7 +943,7 @@ async fn openai_mode_keeps_chat_completions_and_its_pricing() {
 /// Plan reported them on 2026-11-28.
 const MESSAGES_EXPLICIT_BODY: &str = r#"{"id":"msg_2","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":0,"cache_creation_input_tokens":1000000,"cache_read_input_tokens":1000000,"output_tokens":0}}"#;
 /// The same on Chat Completions, where `prompt_tokens` includes both.
-const CHAT_EXPLICIT_BODY: &str = r#"{"id":"chatcmpl-2","object":"chat.completion","created":1,"model":"qwen4-max","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2000000,"completion_tokens":0,"total_tokens":2000000,"prompt_tokens_details":{"cached_tokens":1000000,"cache_creation_input_tokens":1000000,"cache_type":"ephemeral"}}}"#;
+const CHAT_EXPLICIT_BODY: &str = r#"{"id":"chatcmpl-2","object":"chat.completion","created":1,"model":"qwen4-max","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2000000,"completion_tokens":0,"total_tokens":2000000,"prompt_tokens_details":{"cached_tokens":1000000,"cache_creation_input_tokens":1000000,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1000000},"cache_type":"ephemeral"}}}"#;
 
 fn cached_user(text: &str) -> crate::llm::types::Message {
 	let mut message = crate::llm::types::Message::user(text);
@@ -930,12 +979,51 @@ async fn messages_bill_an_explicit_cache_at_its_own_shares() {
 		(1_000_000, 1_000_000)
 	);
 	let cost = usage.cost.expect("cost");
-	assert!((cost - (0.1875 + 0.015)).abs() < 1e-9, "cost {cost}");
+	assert!((cost - (0.20 + 0.016)).abs() < 1e-9, "cost {cost}");
+}
+
+/// Each block asks for its own TTL, and the endpoint reports the writes per TTL.
+#[tokio::test]
+#[serial_test::serial]
+async fn messages_bill_hour_and_five_minute_writes_apart() {
+	let body = r#"{"id":"msg_3","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":0,"cache_creation_input_tokens":2000000,"cache_creation":{"ephemeral_5m_input_tokens":1000000,"ephemeral_1h_input_tokens":1000000},"cache_read_input_tokens":0,"output_tokens":0}}"#;
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
+	let _env = EnvGuard::new()
+		.set(
+			"ALIBABA_API_URL",
+			format!("{}/apps/anthropic/v1/messages", mock.base_url()),
+		)
+		.set("ALIBABA_API_MODE", "");
+
+	let mut system = crate::llm::types::Message::system("rules");
+	system.cached = true;
+	system.cache_ttl = Some("1h".to_owned());
+	// The flag alone must not lengthen the tail's cache: its write would cost more.
+	let params = ChatCompletionParams::new(&[system, cached_user("hi")], "kimi-k3.1-pro", 100)
+		.with_api_key("k".to_owned())
+		.with_long_cache(true);
+	let response = AlibabaProvider::new()
+		.chat_completion(params)
+		.await
+		.expect("completion");
+
+	let sent: serde_json::Value = serde_json::from_str(&mock.requests()[0].body).expect("request json");
+	assert_eq!(
+		sent["system"][0]["cache_control"],
+		serde_json::json!({ "type": "ephemeral", "ttl": "1h" })
+	);
+	assert_eq!(
+		sent["messages"][0]["content"][0]["cache_control"],
+		serde_json::json!({ "type": "ephemeral" })
+	);
+	// $2.00 for the 5-minute write, $4.00 for the hour.
+	let cost = response.exchange.usage.expect("usage").cost.expect("cost");
+	assert!((cost - 6.0).abs() < 1e-9, "cost {cost}");
 }
 
 #[tokio::test]
 #[serial_test::serial]
-async fn chat_sends_the_hour_marker_for_the_qwen4_long_cache() {
+async fn chat_sends_the_hour_marker_to_a_block_that_asks_for_it() {
 	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, CHAT_EXPLICIT_BODY.to_string())]);
 	let _env = EnvGuard::new()
 		.set(
@@ -944,9 +1032,9 @@ async fn chat_sends_the_hour_marker_for_the_qwen4_long_cache() {
 		)
 		.set("ALIBABA_API_MODE", "");
 
-	let params = ChatCompletionParams::new(&[cached_user("hi")], "qwen4-max", 100)
-		.with_api_key("k".to_owned())
-		.with_long_cache(true);
+	let mut message = cached_user("hi");
+	message.cache_ttl = Some("1h".to_owned());
+	let params = ChatCompletionParams::new(&[message], "qwen4-max", 100).with_api_key("k".to_owned());
 	let response = AlibabaProvider::new()
 		.chat_completion(params)
 		.await
@@ -962,9 +1050,9 @@ async fn chat_sends_the_hour_marker_for_the_qwen4_long_cache() {
 		(usage.input_tokens, usage.cache_write_tokens, usage.cache_read_tokens),
 		(0, 1_000_000, 1_000_000)
 	);
-	// qwen4-max input is $1.50 per 1M: a one-hour write at 200%, a hit at 10%.
+	// qwen4-max input is $1.50 per 1M: a one-hour write at 200%, a hit at 5%.
 	let cost = usage.cost.expect("cost");
-	assert!((cost - (3.0 + 0.15)).abs() < 1e-9, "cost {cost}");
+	assert!((cost - (3.0 + 0.075)).abs() < 1e-9, "cost {cost}");
 }
 
 #[tokio::test]

@@ -181,6 +181,18 @@ fn configured_mode(settings: &Settings) -> ApiMode {
 	.unwrap_or(ApiMode::OpenAi)
 }
 
+/// `messages_cost` for a request on the explicit cache.
+fn explicit_messages_cost(model: &str, usage: &MessagesUsage) -> Option<f64> {
+	calculate_local_usage_cost(
+		model,
+		usage.input_tokens,
+		usage.cache_write_tokens(),
+		usage.cache_read_tokens,
+		usage.output_tokens,
+		Some(usage.cache_write_1h_tokens),
+	)
+}
+
 /// Cost of one Messages response, in USD: the same table and long-context tier
 /// as the Chat route, with `output_tokens` covering thinking.
 fn messages_cost(model: &str, usage: &MessagesUsage) -> Option<f64> {
@@ -256,7 +268,7 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 	cache_marker: None,
 };
 
-/// The marker every cached block carries, on both routes. A marker switches a
+/// The longest marker a cached block can carry, on both routes. A marker switches a
 /// request from the implicit to the explicit cache ("Explicit cache and implicit
 /// cache are mutually exclusive",
 /// <https://www.alibabacloud.com/help/en/model-studio/context-cache>): hits bill
@@ -265,9 +277,15 @@ const ANTHROPIC_COMPAT: AnthropicCompatConfig = AnthropicCompatConfig {
 /// and qwen3.7-plus wrote an explicit cache on Messages, and qwen4-max and
 /// qwen3.8-flash on Chat Completions; glm-5.3 and deepseek-v4.1-flash ignored
 /// the marker on both and kept the implicit cache. The one-hour TTL goes only
-/// where the caller asks for the long cache and the model takes it.
-fn cache_marker(model: &str, use_long_cache: bool) -> CacheMarker {
-	if use_long_cache && takes_hour_cache(model) {
+/// on the blocks that ask for it, and only where the model takes it.
+///
+/// The last marker decides for everything one request writes. Live on 2026-12-31
+/// (qwen4-max and kimi-k3.1-pro on both routes, qwen4-35b-a3b on Chat), a one-hour
+/// system turn before a 5-minute user turn was written, and billed, as 5 minutes.
+/// Written by a request of its own, the one-hour turn was still read after 10 idle
+/// minutes, behind new 5-minute turns (also kimi-k3, both routes).
+fn cache_marker(model: &str) -> CacheMarker {
+	if takes_hour_cache(model) {
 		CacheMarker::EphemeralHour
 	} else {
 		CacheMarker::Ephemeral
@@ -275,65 +293,77 @@ fn cache_marker(model: &str, use_long_cache: bool) -> CacheMarker {
 }
 
 /// Model families with the explicit cache in the international deployment, as
-/// the context-cache page lists them (read 2026-11-28); a dated snapshot such as
-/// `qwen3.7-plus-2026-05-26` belongs to its family. GLM, DeepSeek and Kimi are
-/// not listed. Macaron is listed but left out: its one published cache rate
-/// covers both caches, so the table already prices it.
-const EXPLICIT_CACHE_MODELS: &[&str] = &[
-	"qwen4-max",
-	"qwen3.8-max",
-	"qwen3.7-max",
-	"qwen3.8-2.4t-a95b",
-	"qwen3.8-27b",
-	"qwen3.8-flash",
-	"qwen3.7-plus",
-	"qwen3.7-flash",
-	"qwen3.6-plus",
-	"qwen3.6-flash",
-	"qwen3.5-plus",
-	"qwen3.5-flash",
-	"qwen3-coder-flash",
-	"qwen3-vl-plus",
-	"qwen-plus",
-	"qwen-flash",
+/// the context-cache page lists them (read 2026-12-31), and what its 5-minute
+/// writes and its hits cost as a share of the input rate: (family, write, hit).
+/// Shares, not prices, because some models bill longer prompts at higher tiers.
+/// A dated snapshot such as `qwen3.7-plus-2026-05-26` belongs to its family.
+/// GLM and DeepSeek are not listed.
+///
+/// Writes are typically 125% and hits 10%. The other shares come from the
+/// prices on each model's own page, Singapore section. qwen4-max is the one
+/// model whose page shows no cache prices: the 125% is the Qwen4 series' rate on
+/// <https://www.alibabacloud.com/help/en/model-studio/explicit-cache-qwen4>, and
+/// the 5% is its implicit hit rate, which qwen4-35b-a3b also bills for both.
+const EXPLICIT_CACHE_MODELS: &[(&str, f64, f64)] = &[
+	("qwen4-max", 1.25, 0.05),
+	("qwen4-35b-a3b", 1.25, 0.05),
+	("qwen3.8-max", 1.25, 0.17 / 2.00),
+	("qwen3.7-max", 1.25, 0.10),
+	("qwen3.8-2.4t-a95b", 1.25, 0.17 / 2.00),
+	("qwen3.8-27b", 1.25, 0.10),
+	("qwen3.8-flash", 0.20 / 0.15, 0.016 / 0.15),
+	("qwen3.7-plus", 1.25, 0.10),
+	("qwen3.7-flash", 1.25, 0.10),
+	("qwen3.6-plus", 1.25, 0.10),
+	("qwen3.6-flash", 1.25, 0.10),
+	("qwen3.5-plus", 1.25, 0.10),
+	("qwen3.5-flash", 1.25, 0.10),
+	("qwen3-coder-flash", 1.25, 0.10),
+	("qwen-plus", 1.25, 0.10),
+	("qwen-flash", 1.25, 0.10),
+	("kimi-k3.1-pro", 1.00, 0.10),
+	("kimi-k3", 1.00, 0.10),
+	("mindlab/macaron-v1.1-venti-pro", 0.10 / 2.00, 0.10 / 2.00),
+	("mindlab/macaron-v1.1-venti-max", 1.00, 0.20 / 4.00),
+	("mindlab/macaron-v1.1-venti-ultra", 1.00, 0.20 / 4.00),
+	("mindlab/macaron-v1.1-coding-venti", 0.22 / 1.19, 0.22 / 1.19),
+	("mindlab/macaron-v1.1-venti", 0.22 / 1.19, 0.22 / 1.19),
+	("mindlab/macaron-v1-tall", 0.08 / 0.45, 0.08 / 0.45),
 ];
-
-fn uses_explicit_cache(model: &str) -> bool {
-	let model = normalize_model_name(model);
-	EXPLICIT_CACHE_MODELS.iter().any(|family| {
-		model.strip_prefix(family).is_some_and(|rest| {
-			rest.is_empty()
-				|| rest
-					.strip_prefix('-')
-					.is_some_and(|snapshot| snapshot.starts_with(|c: char| c.is_ascii_digit()))
-		})
-	})
-}
-
-/// "Only Qwen4 series models are supported" for the one-hour TTL
+/// "Approximately 200% of the input token price" for Qwen4, 200% for Kimi K3
 /// (<https://www.alibabacloud.com/help/en/model-studio/explicit-cache-qwen4>).
-/// Live on 2026-11-28, qwen4-max filled `ephemeral_1h_input_tokens` on both
-/// routes; qwen3.8-flash took the same marker as a 5-minute write.
-fn takes_hour_cache(model: &str) -> bool {
-	normalize_model_name(model).starts_with("qwen4")
-}
-
-/// The marker whose explicit cache prices this request: the model has the
-/// explicit cache, and a message is a breakpoint for it.
-fn explicit_cache(params: &ChatCompletionParams) -> Option<CacheMarker> {
-	(uses_explicit_cache(&params.model) && params.messages.iter().any(|message| message.cached))
-		.then(|| cache_marker(&params.model, params.use_long_cache))
-}
-
-// Explicit-cache rates as a share of the input rate: writes "Typically 125%" and
-// hits "Typically 10%" (<https://www.alibabacloud.com/help/en/model-studio/context-cache>),
-// a one-hour write "Approximately 200%"
-// (<https://www.alibabacloud.com/help/en/model-studio/explicit-cache-qwen4>). The page
-// says qwen4-max, qwen3.8-max and qwen3.8-flash differ and shows their prices only in
-// the console, so the typical shares stand in for them.
-const EXPLICIT_CACHE_WRITE_SHARE: f64 = 1.25;
 const EXPLICIT_CACHE_HOUR_WRITE_SHARE: f64 = 2.0;
-const EXPLICIT_CACHE_HIT_SHARE: f64 = 0.10;
+
+/// The 5-minute write and hit shares of a model with the explicit cache.
+fn explicit_cache_shares(model: &str) -> Option<(f64, f64)> {
+	let model = normalize_model_name(model);
+	EXPLICIT_CACHE_MODELS
+		.iter()
+		.find(|(family, ..)| {
+			model.strip_prefix(family).is_some_and(|rest| {
+				rest.is_empty()
+					|| rest
+						.strip_prefix('-')
+						.is_some_and(|snapshot| snapshot.starts_with(|c: char| c.is_ascii_digit()))
+			})
+		})
+		.map(|(_, write, hit)| (*write, *hit))
+}
+
+/// The one-hour TTL: "Supported models: Qwen4 series, kimi-k3.1-pro, and kimi-k3"
+/// (<https://www.alibabacloud.com/help/en/model-studio/explicit-cache-qwen4>, read
+/// 2026-12-31). Live on 2026-11-28, qwen4-max filled `ephemeral_1h_input_tokens`
+/// on both routes; qwen3.8-flash took the same marker as a 5-minute write.
+fn takes_hour_cache(model: &str) -> bool {
+	let normalized = normalize_model_name(model);
+	explicit_cache_shares(model).is_some() && (normalized.starts_with("qwen4") || normalized.starts_with("kimi-k3"))
+}
+
+/// Whether the explicit cache prices this request: the model has it, and a
+/// message is a breakpoint for it.
+fn uses_explicit_cache(params: &ChatCompletionParams) -> bool {
+	explicit_cache_shares(&params.model).is_some() && params.messages.iter().any(|message| message.cached)
+}
 
 /// `output_config.effort` values the Model Studio Messages contract lists for
 /// each model family
@@ -454,9 +484,8 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("qwen3-235b-a22b", 0.70, 2.80, 0.70, 0.70),
 	("qwen3-32b", 0.16, 0.64, 0.16, 0.16),
 	("qwen3-8b", 0.18, 0.70, 0.18, 0.18),
-	// International list price, 0<Token<=1M (model-pricing page, 2026-12-05); the
-	// page says context cache is discounted but lists no rate, so hits bill at the input rate.
-	("qwen4-35b-a3b", 0.06, 0.36, 0.06, 0.06),
+	// Model page, Singapore, 2026-12-31.
+	("qwen4-35b-a3b", 0.06, 0.36, 0.06, 0.003),
 	// Third-party models resold by Model Studio at Alibaba's own rates.
 	// V4.1 Flash and the dated V4 snapshots bill busy/idle; the moving V4
 	// aliases have flat rates. V4.1 Flash cache hits bill a fixed $0.006 at
@@ -480,17 +509,18 @@ pub(crate) const PRICING: &[PricingTuple] = &[
 	("glm-5.2-fast-preview", 2.80, 8.80, 2.80, 0.56),
 	("glm-5.2", 1.40, 4.40, 1.40, 0.28),
 	("glm-5.1", 1.40, 4.40, 1.40, 0.26),
-	// Published cached-input rate, not the 20% default; must precede kimi-k3.
+	// Kimi K3 hits bill the published 10%, not the 20% default (model pages,
+	// Singapore, 2026-12-31). kimi-k3.1-pro must precede kimi-k3.
 	// Prime bills 2x kimi-k3.1-pro and must precede it (model-pricing page, 2026-12-23).
 	("kimi-k3.1-pro-prime", 4.00, 20.00, 4.00, 0.20),
 	("kimi-k3.1-pro", 2.00, 10.00, 2.00, 0.20),
-	("kimi-k3", 3.00, 15.00, 3.00, 0.60),
+	("kimi-k3", 3.00, 15.00, 3.00, 0.30),
 	("kimi-k2.7-code", 0.95, 4.00, 0.95, 0.19),
-	// Macaron models from `mindlab` (model pages, Nov 2026): pay-as-you-go in
-	// Singapore only. One published cache rate covers implicit and explicit hits.
-	// venti-pro $2 / $10 (model-pricing page, 2026-12-05); no cache rate listed, so
-	// hits bill at the input rate. Must precede macaron-v1.1-venti.
-	("macaron-v1.1-venti-pro", 2.00, 10.00, 2.00, 2.00),
+	// Macaron models from `mindlab` (model pages, 2026-12-31): pay-as-you-go in
+	// Singapore only. The -pro, -max and -ultra rows must precede macaron-v1.1-venti.
+	("macaron-v1.1-venti-pro", 2.00, 10.00, 2.00, 0.10),
+	("macaron-v1.1-venti-max", 4.00, 20.00, 4.00, 0.20),
+	("macaron-v1.1-venti-ultra", 4.00, 20.00, 4.00, 0.20),
 	("macaron-v1.1-coding-venti", 1.19, 3.74, 1.19, 0.22),
 	("macaron-v1.1-venti", 1.19, 3.74, 1.19, 0.22),
 	("macaron-v1-tall", 0.45, 2.60, 0.45, 0.08),
@@ -542,15 +572,16 @@ const MEASURED_CACHE_LIFETIMES: &[(&str, std::time::Duration)] = &[
 // Assumed for models not measured yet.
 const UNMEASURED_CACHE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
-/// `explicit` is the marker of an explicit-cache request; it replaces the
-/// table's implicit cache rates.
+/// `explicit_hour_writes` is set for a request on the explicit cache, whose rates
+/// then replace the table's implicit ones. It says how many of
+/// `cache_write_tokens` went in with the one-hour TTL.
 fn calculate_local_usage_cost(
 	model: &str,
 	input_tokens: u64,
 	cache_write_tokens: u64,
 	cache_read_tokens: u64,
 	output_tokens: u64,
-	explicit: Option<CacheMarker>,
+	explicit_hour_writes: Option<u64>,
 ) -> Option<f64> {
 	let (mut input, mut output, mut cache_write, mut cache_read) =
 		crate::llm::utils::get_model_pricing(model, PRICING)?;
@@ -565,17 +596,15 @@ fn calculate_local_usage_cost(
 		cache_write = 1.20;
 		cache_read = 0.24;
 	}
-	if let Some(marker) = explicit {
-		cache_write = input
-			* match marker {
-				CacheMarker::Ephemeral => EXPLICIT_CACHE_WRITE_SHARE,
-				CacheMarker::EphemeralHour => EXPLICIT_CACHE_HOUR_WRITE_SHARE,
-			};
-		cache_read = input * EXPLICIT_CACHE_HIT_SHARE;
+	let hour_write_tokens = explicit_hour_writes.unwrap_or(0);
+	if let Some((write_share, hit_share)) = explicit_hour_writes.and_then(|_| explicit_cache_shares(model)) {
+		cache_write = input * write_share;
+		cache_read = input * hit_share;
 	}
 
 	let list_cost = (input_tokens as f64 / 1_000_000.0) * input
-		+ (cache_write_tokens as f64 / 1_000_000.0) * cache_write
+		+ (cache_write_tokens.saturating_sub(hour_write_tokens) as f64 / 1_000_000.0) * cache_write
+		+ (hour_write_tokens as f64 / 1_000_000.0) * input * EXPLICIT_CACHE_HOUR_WRITE_SHARE
 		+ (cache_read_tokens as f64 / 1_000_000.0) * cache_read
 		+ (output_tokens as f64 / 1_000_000.0) * output;
 	Some(list_cost * rate_share_at(model, std::time::SystemTime::now()))
@@ -611,9 +640,8 @@ impl AiProvider for AlibabaProvider {
 	/// and missed 2 of 2 after 65. Other models keep the implicit cache; see
 	/// `MEASURED_CACHE_LIFETIMES`.
 	fn cache_lifetime(&self, model: &str, use_long_cache: bool) -> Option<std::time::Duration> {
-		if uses_explicit_cache(model) {
-			let hour = cache_marker(model, use_long_cache) == CacheMarker::EphemeralHour;
-			return Some(CacheTTL::from_long_cache_flag(hour).to_duration());
+		if explicit_cache_shares(model).is_some() {
+			return Some(CacheTTL::from_long_cache_flag(use_long_cache && takes_hour_cache(model)).to_duration());
 		}
 		let measured = MEASURED_CACHE_LIFETIMES
 			.iter()
@@ -672,27 +700,20 @@ impl AiProvider for AlibabaProvider {
 			self.settings.var(ALIBABA_API_URL_ENV).ok().as_deref(),
 			self.settings.var(ALIBABA_WORKSPACE_ID_ENV).ok().as_deref(),
 		)?;
-		let marker = cache_marker(&params.model, params.use_long_cache);
-		let explicit = explicit_cache(&params);
+		let marker = cache_marker(&params.model);
+		let explicit = uses_explicit_cache(&params);
 		let model = params.model.clone();
 		if mode == ApiMode::Anthropic {
 			let config = AnthropicCompatConfig {
 				cache_marker: Some(marker),
+				cost: if explicit {
+					explicit_messages_cost
+				} else {
+					messages_cost
+				},
 				..ANTHROPIC_COMPAT
 			};
-			let mut response = anthropic_compat::chat_completion(config, api_key, api_url, params).await?;
-			// The config's cost hook prices the implicit cache.
-			if let (Some(explicit), Some(usage)) = (explicit, response.exchange.usage.as_mut()) {
-				usage.cost = calculate_local_usage_cost(
-					&model,
-					usage.input_tokens,
-					usage.cache_write_tokens,
-					usage.cache_read_tokens,
-					usage.billable_output_tokens(),
-					Some(explicit),
-				);
-			}
-			return Ok(response);
+			return anthropic_compat::chat_completion(config, api_key, api_url, params).await;
 		}
 		let mut response = openai_compat_chat_completion(
 			OpenAiCompatConfig {
@@ -713,6 +734,11 @@ impl AiProvider for AlibabaProvider {
 		)
 		.await?;
 
+		let explicit_hour_writes = explicit.then(|| {
+			response.exchange.response["usage"]["prompt_tokens_details"]["cache_creation"]["ephemeral_1h_input_tokens"]
+				.as_u64()
+				.unwrap_or(0)
+		});
 		if let Some(ref mut usage) = response.exchange.usage {
 			if usage.cost.is_none() {
 				let input_tokens = usage.input_tokens;
@@ -725,7 +751,7 @@ impl AiProvider for AlibabaProvider {
 					cache_write_tokens,
 					cache_read_tokens,
 					output_tokens,
-					explicit,
+					explicit_hour_writes,
 				)
 				.or_else(|| {
 					self.get_model_pricing(&model).map(|pricing| {

@@ -178,7 +178,8 @@ pub trait AiProvider: Send + Sync {
 	/// A lower bound, not a deadline — the entry may outlive it. `None` when no
 	/// lifetime is known; callers then make no timing assumption.
 	///
-	/// `use_long_cache` selects the longer TTL on providers that offer one.
+	/// Pass `use_long_cache` as true only when the newest cache marker of the request
+	/// asks for an hour (`Message.cache_ttl`): the end of the prefix expires with it.
 	///
 	/// # Per-provider sources (checked 2026-11-07)
 	///
@@ -186,10 +187,10 @@ pub trait AiProvider: Send + Sync {
 	///   read: 5m, or 1h with `use_long_cache`.
 	/// - **OctoHub** — the TTL of the `cache_control` markers it passes to the lane.
 	/// - **Ollama** — the `keep_alive` octolib sends: 5m or 1h.
-	/// - **Moonshot** — measured 4m: docs say 5m, but most Kimi models missed at 5m.
-	/// - **Alibaba** — measured per model: 30m on deepseek-v4.1-flash and qwen3.8-max,
-	///   10m on glm-5.3 and qwen3.8-flash, `None` on qwen3.7-plus (about 60s); an assumed
-	///   15m elsewhere.
+	/// - **Moonshot** — measured 3m: docs say 5m, but most Kimi models missed at 5m.
+	/// - **Alibaba** — documented 5m on models with the explicit cache, or 1h with
+	///   `use_long_cache` on Qwen4 and Kimi K3; measured 30m on deepseek-v4.1-flash and
+	///   10m on glm-5.3; an assumed 15m elsewhere.
 	/// - **Google AI Studio** — measured 5m on gemini-3.8-flash and
 	///   gemini-3.6-flash; `None` on other Gemini models.
 	/// - **Isoquant** — measured 60m on deepseek-v4.1-flash-1017-fast; `None` on
@@ -197,7 +198,8 @@ pub trait AiProvider: Send + Sync {
 	/// - **Reflection** — measured 10m on Beam.
 	/// - **Tinker** — measured: 60m idle still hit on gpt-oss, Inkling and
 	///   Inkling-2-Small; the true limit is unknown.
-	/// - **OpenAI GPT-5.6 and later** — documented "Minimum lifetime 30 minutes".
+	/// - **OpenAI GPT-5.6 and later** — documented "Minimum lifetime 30 minutes". A
+	///   12-hour breakpoint keeps this value, because a read does not restart its clock.
 	/// - **Z.ai, Xiaomi** — measured: 60m idle still hit; the true limit is unknown.
 	/// - **Everyone else** — `None`: docs state only "typically" figures or upper
 	///   bounds (OpenAI before 5.6, Groq, DeepSeek, Together, Fireworks, Vertex),

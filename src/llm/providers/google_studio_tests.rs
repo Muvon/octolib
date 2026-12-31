@@ -88,10 +88,9 @@ fn argon_remains_callable_when_only_carbon_is_listed() {
 fn test_default_capabilities() {
 	let provider = GoogleStudioProvider::new();
 	assert_eq!(provider.name(), "google-studio");
-	assert!(provider.supports_caching("gemini-3.5-flash"));
+	assert!(provider.supports_caching("gemini-3.6-flash"));
 	assert!(provider.supports_caching("gemini-4-argon"));
 	assert!(provider.supports_caching("gemini-helium"));
-	assert!(provider.supports_caching("gemini-2.5-pro"));
 	assert!(!provider.supports_caching("gemini-1.5-pro"));
 	assert!(provider.supports_vision("gemini-3.1-pro"));
 	assert!(provider.supports_structured_output("any-model"));
@@ -161,14 +160,14 @@ fn test_cost_calculation() {
 #[test]
 fn test_pro_long_context_tier() {
 	// At or below 200K input, Pro bills the standard tier:
-	// 0.2M * $1.25 + 0.1M * $10.00 = $1.25
-	let short = calculate_usage_cost("gemini-2.5-pro", 200_000, 0, 0, 100_000).unwrap();
-	assert!((short - 1.25).abs() < 1e-9);
+	// 0.2M * $2.00 + 0.1M * $12.00 = $1.60
+	let short = calculate_usage_cost("gemini-3.1-pro", 200_000, 0, 0, 100_000).unwrap();
+	assert!((short - 1.60).abs() < 1e-9);
 
 	// Above 200K total input: 2x input/cache, 1.5x output.
-	// 0.200001M * $2.50 + 0.1M * $15.00 = $2.0000025
-	let long = calculate_usage_cost("gemini-2.5-pro", 200_001, 0, 0, 100_000).unwrap();
-	assert!((long - 2.0000025).abs() < 1e-9);
+	// 0.200001M * $4.00 + 0.1M * $18.00 = $2.600004
+	let long = calculate_usage_cost("gemini-3.1-pro", 200_001, 0, 0, 100_000).unwrap();
+	assert!((long - 2.600004).abs() < 1e-9);
 
 	// Cache writes and reads count toward the threshold and get the 2x rate.
 	// 0.15M * $4.00 + 0.05M * $4.00 + 0.05M * $0.40 + 0.01M * $18.00 = $1.00

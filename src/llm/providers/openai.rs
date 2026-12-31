@@ -232,6 +232,26 @@ fn calculate_cost_with_cache(
 	)
 }
 
+/// Lifetime of a breakpoint that asks for the long cache. GPT-5.6 and later take
+/// "30m", the request-wide default set in `apply_explicit_cache_options`, or
+/// "12h" (<https://developers.openai.com/api/docs/guides/prompt-caching>), so 12
+/// hours is the shortest that covers an hour. Live on gpt-6-luna on 2026-12-31, a
+/// 12-hour system turn before a 30-minute user turn was written and reported as
+/// 2,991 and 2,995 tokens.
+const LONG_CACHE_TTL: &str = "12h";
+
+/// What 12-hour cache writes cost on top of the 30-minute write rate in
+/// `PRICING`: the 12-hour rate is twice that one for every model and tier
+/// (<https://developers.openai.com/api/docs/pricing>, 2026-12-31). A row whose
+/// write rate is its input rate has no published write charge, so nothing is added.
+fn long_cache_write_surcharge(model: &str, total_input_tokens: u64, long_write_tokens: u64) -> f64 {
+	get_usage_pricing(model, total_input_tokens)
+		.filter(|(input, _, cache_write, _)| cache_write > input)
+		.map_or(0.0, |(_, _, cache_write, _)| {
+			(long_write_tokens as f64 / 1_000_000.0) * cache_write
+		})
+}
+
 /// Convert messages to Responses API input format
 ///
 /// The OpenAI Responses API maintains conversation history server-side via `previous_id`.
@@ -248,6 +268,13 @@ pub(super) fn messages_to_input(
 	tools: Option<&[FunctionDefinition]>,
 	replay_provider: Option<&str>,
 ) -> Result<Vec<serde_json::Value>> {
+	let cache_breakpoint = |msg: &Message| {
+		let mut breakpoint = serde_json::json!({ "mode": "explicit" });
+		if shared::is_long_ttl(msg.cache_ttl.as_deref()) {
+			breakpoint["ttl"] = serde_json::json!(LONG_CACHE_TTL);
+		}
+		breakpoint
+	};
 	let content = |msg: &Message| {
 		let has_images = msg.images.as_ref().is_some_and(|v| !v.is_empty());
 		let has_videos = msg.videos.as_ref().is_some_and(|v| !v.is_empty());
@@ -265,9 +292,7 @@ pub(super) fn messages_to_input(
 				serde_json::json!([{
 					"type": text_type,
 					"text": msg.content,
-					"prompt_cache_breakpoint": {
-						"mode": "explicit"
-					}
+					"prompt_cache_breakpoint": cache_breakpoint(msg)
 				}])
 			} else {
 				serde_json::json!(msg.content)
@@ -280,7 +305,7 @@ pub(super) fn messages_to_input(
 				"text": msg.content,
 			});
 			if explicit_cache_breakpoints && msg.cached {
-				text_part["prompt_cache_breakpoint"] = serde_json::json!({ "mode": "explicit" });
+				text_part["prompt_cache_breakpoint"] = cache_breakpoint(msg);
 			}
 			parts.push(text_part);
 
@@ -733,7 +758,9 @@ impl AiProvider for OpenAiProvider {
 	/// unique ~6.8k-token prompts re-sent once after an idle delay hit in full
 	/// on 18 of 18 calls from 5s to 30m and missed on all 4 at 35m and 40m.
 	/// Earlier models only "typically remain active for around 5 to 10
-	/// minutes", which is no guarantee.
+	/// minutes", which is no guarantee. A 12-hour breakpoint does not raise the
+	/// value: a read "does not restart a 12-hour clock", so all that is known
+	/// after the last request is the 30 minutes.
 	fn cache_lifetime(&self, model: &str, _use_long_cache: bool) -> Option<std::time::Duration> {
 		const GPT_5_6_MINIMUM_CACHE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 		(self.supports_caching(model) && is_gpt_5_6_or_later(&normalize_model_name(model)))
@@ -916,9 +943,8 @@ impl AiProvider for OpenAiProvider {
 			request_body["text"] = text;
 		}
 
-		// GPT-5.6 replaced the old maximum-retention field with
-		// prompt_cache_options.ttl. Its sole supported TTL is already the 30m
-		// default, so do not send the deprecated 24h field for this family.
+		// GPT-5.6 replaced the old maximum-retention field with a TTL per cache
+		// breakpoint, which each message's `cache_ttl` sets.
 		if params.use_long_cache && !is_gpt_5_6_plus {
 			request_body["prompt_cache_retention"] = serde_json::json!("24h");
 		}
@@ -1038,6 +1064,14 @@ struct InputTokensDetails {
 	cached_tokens: u64,
 	#[serde(default)]
 	cache_write_tokens: u64,
+	cache_write_tokens_details: Option<CacheWriteTokensDetails>,
+}
+
+/// The part of `cache_write_tokens` written with a 12-hour lifetime.
+#[derive(Deserialize, Debug)]
+struct CacheWriteTokensDetails {
+	#[serde(default)]
+	ttl_12h_tokens: u64,
 }
 
 #[derive(Deserialize, Debug)]
@@ -1337,6 +1371,15 @@ pub(super) fn parse_responses_api_response(
 				cached_tokens,
 				api_response.usage.output_tokens,
 			)
+			.map(|cost| {
+				let long_write_tokens = api_response
+					.usage
+					.input_tokens_details
+					.as_ref()
+					.and_then(|d| d.cache_write_tokens_details.as_ref())
+					.map_or(0, |d| d.ttl_12h_tokens);
+				cost + long_cache_write_surcharge(model, api_response.usage.input_tokens, long_write_tokens)
+			})
 		} else {
 			calculate_cost(model, api_response.usage.input_tokens, api_response.usage.output_tokens)
 		}

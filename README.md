@@ -577,7 +577,7 @@ When these variables are set, octolib uses them instead of the API key. See `exa
 |----------|------------|-------------------|--------|------------|---------|
 | **OpenAI** | Responses API, OAuth support | ✅ JSON + Schema | ✅ | ✅ | ✅ |
 | **ChatGPT** | Sign in with ChatGPT, uses the user's plan | ✅ JSON + Schema | ✅ | ✅ | ❌ |
-| **xAI** | Grok 4.7/4.6/4.5/4.3/4.20/Build, encrypted reasoning | ✅ JSON + Schema | ✅ | ✅ | ✅ |
+| **xAI** | Grok 4.7/4.6/4.5/4.3/4.20, encrypted reasoning | ✅ JSON + Schema | ✅ | ✅ | ✅ |
 | **Anthropic** | Claude models, thinking blocks, OAuth support | ✅ Schema only, Claude 4.5+ | ✅ | ✅ | ✅ |
 | **OpenRouter** | Multi-provider proxy | ✅ JSON + Schema | ✅ | ✅ | ✅ Claude models |
 | **Google Vertex** | Enterprise, service-account auth | ✅ JSON + Schema | ✅ | ✅ | ✅ |

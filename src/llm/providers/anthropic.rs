@@ -185,32 +185,107 @@ const UNSUPPORTED_SCHEMA_KEYWORDS: &[&str] = &[
 	"uniqueItems",
 ];
 
+/// The JSON Schema vocabulary, drafts 7 to 2020-12. Claude 5.6 answers most other
+/// keywords, such as OpenAPI's `nullable` or a custom `x-order`, with a 400
+/// (<https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules#nonstandard-keywords>,
+/// read 2026-12-31).
+const JSON_SCHEMA_KEYWORDS: &[&str] = &[
+	"$schema",
+	"$id",
+	"$ref",
+	"$anchor",
+	"$dynamicRef",
+	"$dynamicAnchor",
+	"$recursiveRef",
+	"$recursiveAnchor",
+	"$vocabulary",
+	"$comment",
+	"$defs",
+	"definitions",
+	"allOf",
+	"anyOf",
+	"oneOf",
+	"not",
+	"if",
+	"then",
+	"else",
+	"dependentSchemas",
+	"dependencies",
+	"prefixItems",
+	"items",
+	"additionalItems",
+	"contains",
+	"properties",
+	"patternProperties",
+	"additionalProperties",
+	"propertyNames",
+	"unevaluatedItems",
+	"unevaluatedProperties",
+	"type",
+	"enum",
+	"const",
+	"multipleOf",
+	"maximum",
+	"exclusiveMaximum",
+	"minimum",
+	"exclusiveMinimum",
+	"maxLength",
+	"minLength",
+	"pattern",
+	"maxItems",
+	"minItems",
+	"uniqueItems",
+	"maxContains",
+	"minContains",
+	"maxProperties",
+	"minProperties",
+	"required",
+	"dependentRequired",
+	"format",
+	"contentEncoding",
+	"contentMediaType",
+	"contentSchema",
+	"title",
+	"description",
+	"default",
+	"deprecated",
+	"readOnly",
+	"writeOnly",
+	"examples",
+];
+
 /// The schema Claude can decode against: every object closed with
-/// `additionalProperties: false`, unsupported bounds moved into the field's
-/// description. This is the documented SDK transform (the helpers "remove
-/// unsupported constraints", "update descriptions" and "validate responses
-/// against your original schema"); here `schema_enforcement` does that last
+/// `additionalProperties: false`, unsupported bounds and keywords outside JSON
+/// Schema moved into the field's description. This is the documented SDK
+/// transform (the helpers "remove unsupported constraints", "update descriptions"
+/// and "validate responses against your original schema"); here `schema_enforcement` does that last
 /// step, so a bound the decoder could not hold still fails closed.
 fn output_format_schema(schema: &serde_json::Value) -> serde_json::Value {
 	let mut schema = crate::llm::utils::normalize_strict_schema(schema, crate::llm::types::ResponseMode::Strict);
-	crate::llm::utils::move_bounds_to_description(&mut schema, unsupported_bounds);
+	crate::llm::utils::move_keywords_to_description(&mut schema, unsupported_keywords);
 	schema
 }
 
-fn unsupported_bounds(schema: &serde_json::Map<String, serde_json::Value>) -> Vec<&'static str> {
-	let mut bounds: Vec<_> = UNSUPPORTED_SCHEMA_KEYWORDS
+fn unsupported_keywords(schema: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+	let mut keywords: Vec<String> = UNSUPPORTED_SCHEMA_KEYWORDS
 		.iter()
-		.copied()
-		.filter(|keyword| schema.contains_key(*keyword))
+		.filter(|keyword| schema.contains_key(**keyword))
+		.map(ToString::to_string)
 		.collect();
 	if schema
 		.get("minItems")
 		.and_then(|min| min.as_u64())
 		.is_some_and(|min| min > 1)
 	{
-		bounds.push("minItems");
+		keywords.push("minItems".to_string());
 	}
-	bounds
+	keywords.extend(
+		schema
+			.keys()
+			.filter(|keyword| !JSON_SCHEMA_KEYWORDS.contains(&keyword.as_str()))
+			.cloned(),
+	);
+	keywords
 }
 
 /// Output ceiling per model family, used when the caller leaves `max_tokens`

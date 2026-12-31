@@ -1011,9 +1011,11 @@ async fn cache_breakpoints_carry_the_endpoint_marker_or_nothing() {
 	let mock = MockHttp::start(vec![(200, text_body("ok"))]);
 	complete(HOUR_CACHE, &mock, params()).await.expect("completion");
 	let body = sent(&mock);
-	let marker = json!({ "type": "ephemeral", "ttl": "1h" });
+	let hour = json!({ "type": "ephemeral", "ttl": "1h" });
+	assert_eq!(body["messages"][0]["content"][0]["cache_control"], hour);
+	assert_eq!(body["tools"][0]["cache_control"], hour);
+	// The system turn asked for no TTL.
 	assert_eq!(body["system"][0]["cache_control"], marker);
-	assert_eq!(body["tools"][0]["cache_control"], marker);
 
 	let mock = MockHttp::start(vec![(200, text_body("ok"))]);
 	complete(NO_CACHE_CONTROL, &mock, params()).await.expect("completion");

@@ -312,7 +312,7 @@ fn december_2026_router_pricing() {
 		("mistralai/mistral-5-nano", 0.042, 0.12, 0.042, 0.005),
 		("nex-agi/nex-ic", 0.60, 2.40, 0.60, 0.012),
 		("tencent/hy4.1-flash", 0.035, 0.1405, 0.035, 0.0015),
-		("tencent/hy4.1-flash:tee", 0.15, 0.6, 0.15, 0.015),
+		("tencent/hy4.1-flash:tee", 0.6, 2.4, 0.6, 0.06),
 		("tencent/hy4-flash", 0.07, 0.281, 0.07, 0.003),
 		("meta/muse-glimmer-1.5", 0.30, 1.20, 0.30, 0.04),
 		("~x-ai/grok-latest", 2.00, 6.00, 2.00, 0.50),
@@ -320,7 +320,7 @@ fn december_2026_router_pricing() {
 		("scaledown/toolcall-fast", 0.04, 0.0, 0.04, 0.04),
 		("juice/juice-1", 4.00, 22.00, 4.00, 4.00),
 		("scaledown/toolcall-fast:free", 0.0, 0.0, 0.0, 0.0),
-		("amazon/ergo-1.0:batch", 0.485, 1.466, 0.485, 0.015),
+		("amazon/ergo-1.0:batch", 0.5, 1.498, 0.5, 0.015),
 	] {
 		let p = provider.get_model_pricing(model).unwrap();
 		assert_eq!(
@@ -818,7 +818,7 @@ fn catalog_parameter_support_distinguishes_missing_and_empty_lists() {
 #[test]
 fn tool_images_follow_tool_results_without_losing_call_association() {
 	let messages = [shared::tests::tool_image_message("")];
-	let value = serde_json::to_value(convert_messages(&messages).unwrap()).unwrap();
+	let value = serde_json::to_value(convert_messages(&messages, CacheMarker::Ephemeral).unwrap()).unwrap();
 	assert_eq!(value[0]["role"], "tool");
 	assert_eq!(value[0]["tool_call_id"], "call_image");
 	assert_eq!(value[0]["content"], "");
@@ -934,11 +934,12 @@ async fn argon_encrypted_reasoning_is_replayed_without_becoming_display_text() {
 				.to_generic_tool_calls();
 			history.tool_calls = Some(serde_json::to_value(calls).unwrap());
 		}
-		let replay = serde_json::to_value(convert_messages(&[history.clone()]).unwrap()).unwrap();
+		let replay =
+			serde_json::to_value(convert_messages(&[history.clone()], CacheMarker::Ephemeral).unwrap()).unwrap();
 		assert_eq!(replay[0]["reasoning_details"], details);
 		if !with_tool {
 			history.provider_items.as_mut().unwrap()["provider"] = json!("another-provider");
-			let replay = serde_json::to_value(convert_messages(&[history]).unwrap()).unwrap();
+			let replay = serde_json::to_value(convert_messages(&[history], CacheMarker::Ephemeral).unwrap()).unwrap();
 			assert!(replay[0].get("reasoning_details").is_none());
 		}
 	}
@@ -1068,15 +1069,15 @@ fn december_9_2026_catalog_routes_are_priced_before_maker_delegation() {
 }
 
 /// Every `:batch`, `:free` and `:tee` id in OpenRouter's catalog, pinned to the rates
-/// the catalog published on 2026-12-23 (94, 14 and 21 ids): a later catalog
+/// the catalog published on 2026-12-31 (93, 14 and 27 ids): a later catalog
 /// change or a dropped row fails here. The rows are embedded rather than read from
 /// `SUFFIXED_PRICING`, so the table and this expectation can drift apart.
 #[test]
 fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 	let provider = OpenRouterProvider::new();
 	for (model, input, output, cache_write, cache_read) in [
-		("amazon/ergo-1.0:batch", 0.485, 1.466, 0.485, 0.015),
-		("amazon/ergo-1.0:tee", 0.85, 2.65, 0.85, 0.028475),
+		("amazon/ergo-1.0:batch", 0.5, 1.498, 0.5, 0.015),
+		("amazon/ergo-1.0:tee", 1.6, 5.05, 1.6, 0.0544),
 		("anthropic/claude-fable-5.1:batch", 5.0, 25.0, 6.25, 0.125),
 		("anthropic/claude-fable-5.2:batch", 4.0, 20.0, 5.0, 0.1),
 		("anthropic/claude-fable-5:batch", 5.0, 25.0, 6.25, 0.5),
@@ -1096,10 +1097,17 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("anthropic/claude-sonnet-5:batch", 1.0, 5.0, 1.25, 0.1),
 		("deepseek/deepseek-v4-flash-0731:batch", 0.048, 0.144, 0.048, 0.012),
 		("deepseek/deepseek-v4.1-flash-1017:batch", 0.035, 0.149, 0.035, 0.0029),
-		("deepseek/deepseek-v4.1-flash-1017:tee", 0.21, 1.1, 0.21, 0.0021),
-		("deepseek/deepseek-v4.1-flash-1214:batch", 0.026, 0.151, 0.026, 0.001),
+		("deepseek/deepseek-v4.1-flash-1017:tee", 0.3, 1.2, 0.3, 0.006),
+		("deepseek/deepseek-v4.1-flash-1214:batch", 0.05, 0.15, 0.05, 0.0),
 		("deepseek/deepseek-v4.1-flash-1214:tee", 0.21, 1.1, 0.21, 0.0021),
 		("deepseek/deepseek-v4.1-flash:batch", 0.05, 0.15, 0.05, 0.004),
+		("deepseek/deepseek-v3.2:tee", 1.42, 4.7, 1.42, 0.2982),
+		("meta/muse-glimmer-1.5:tee", 0.3, 1.2, 0.3, 0.039),
+		("mistralai/mistral-nemo:tee", 0.03, 0.03, 0.03, 0.015),
+		("openai/gpt-oss-120b:tee", 0.12, 0.5, 0.12, 0.042),
+		("qwen/qwen3-30b-a3b-instruct-2507:tee", 0.1, 0.32, 0.1, 0.05),
+		("qwen/qwen3-coder-next:tee", 0.11, 0.8, 0.11, 0.0495),
+		("qwen/qwen3-vl-30b-a3b-instruct:tee", 0.17, 0.65, 0.17, 0.085),
 		("google/gemini-3-flash-preview:batch", 0.25, 1.5, 0.25, 0.25),
 		("google/gemini-3.1-flash-lite-image:batch", 0.125, 0.75, 0.0, 0.0125),
 		("google/gemini-3.1-flash-lite:batch", 0.125, 0.75, 0.125, 0.0125),
@@ -1137,7 +1145,7 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("google/gemma-4-26b-a4b-it:free", 0.0, 0.0, 0.0, 0.0),
 		("google/gemma-4-26b-a4b-it:tee", 0.032, 0.117, 0.032, 0.00864),
 		("google/gemma-4-31b-it:free", 0.0, 0.0, 0.0, 0.0),
-		("google/gemma-4-31b-it:tee", 0.096, 0.296, 0.096, 0.05664),
+		("google/gemma-4-31b-it:tee", 0.095, 0.29, 0.095, 0.05605),
 		("liquid/lfm-3-1.7b:free", 0.0, 0.0, 0.0, 0.0),
 		("meta/muse-ember-1.1:free", 0.0, 0.0, 0.0, 0.0),
 		("meta/muse-glimmer-30b:batch", 0.24, 0.96, 0.24, 0.032),
@@ -1148,7 +1156,7 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("mistralai/mistral-medium-3-5:batch", 0.75, 3.75, 0.75, 0.75),
 		("mistralai/mistral-small-2603:batch", 0.075, 0.3, 0.075, 0.0075),
 		("moonshotai/kimi-k3.1-pro:batch", 0.372, 5.583, 0.372, 0.1),
-		("moonshotai/kimi-k3.1-pro:tee", 4.0, 20.0, 4.0, 0.4),
+		("moonshotai/kimi-k3.1-pro:tee", 2.7, 13.5, 2.7, 0.27),
 		("moonshotai/kimi-k3:batch", 2.28, 11.4, 2.28, 0.228),
 		("moonshotai/kimi-k3:tee", 2.3, 12.0, 2.3, 0.17411),
 		("morph/morph-v3-fast:batch", 0.4, 0.6, 0.4, 0.4),
@@ -1191,13 +1199,13 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("openai/gpt-6.2-sol-pro:batch", 1.0, 5.0, 1.25, 0.05),
 		("openai/gpt-6.2-sol:batch", 1.0, 5.0, 1.25, 0.05),
 		("openai/gpt-6.3-astra:batch", 4.0, 20.0, 5.0, 0.2),
-		("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0296),
-		("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.024),
+		("openai/gpt-oss-120b:batch", 0.0296, 0.136, 0.0296, 0.0148),
+		("openai/gpt-oss-20b:batch", 0.024, 0.112, 0.024, 0.012),
 		("particle-ai/particle-1:free", 0.0, 0.0, 0.0, 0.0),
 		("qwen/qwen3.5-27b:tee", 0.225, 1.88, 0.225, 0.05625),
 		("qwen/qwen3.6-27b:tee", 0.31, 3.04, 0.31, 0.1178),
 		("qwen/qwen3.7-plus:batch", 0.23, 0.92, 0.23, 0.23),
-		("qwen/qwen3.8-27b:batch", 0.16, 2.0, 0.16, 0.04),
+		("qwen/qwen3.8-27b:batch", 0.12, 1.5, 0.12, 0.03),
 		("prime-intellect/intellect-4:free", 0.0, 0.0, 0.0, 0.0),
 		("qwen/qwen3.8-27b:tee", 0.04, 1.25, 0.04, 0.01632),
 		("qwen/qwen3.8-max-0902:batch", 1.15, 3.45, 1.15, 1.15),
@@ -1212,7 +1220,7 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("x-ai/grok-4.3:batch", 1.0, 2.0, 1.0, 0.16),
 		("x-ai/grok-4.6:batch", 1.6, 4.8, 1.6, 0.4),
 		("x-ai/grok-4.7:batch", 1.6, 4.8, 1.6, 0.4),
-		("z-ai/glm-5.1:tee", 1.25, 4.0, 1.25, 0.2),
+		("z-ai/glm-5.1:tee", 1.95, 6.2, 1.95, 0.312),
 		("z-ai/glm-5.3-flash:batch", 0.023, 0.068, 0.023, 0.009),
 		("z-ai/glm-5.3-flash:tee", 0.08, 0.5, 0.08, 0.012),
 		("z-ai/glm-5.3:batch", 0.28, 1.249, 0.28, 0.061),
@@ -1220,7 +1228,7 @@ fn every_suffixed_catalog_id_is_priced_from_the_catalog() {
 		("z-ai/glm-5.3:tee", 1.8, 5.75, 1.8, 0.45),
 		("~deepseek/deepseek-flash-latest:tee", 0.21, 1.1, 0.21, 0.0021),
 		("~moonshotai/kimi-latest:tee", 2.3, 12.0, 2.3, 0.17411),
-		("~moonshotai/kimi-pro-latest:tee", 4.0, 20.0, 4.0, 0.4),
+		("~moonshotai/kimi-pro-latest:tee", 2.7, 13.5, 2.7, 0.27),
 		("~recursive/flint-latest:free", 0.0, 0.0, 0.0, 0.0),
 		("~z-ai/glm-flash-latest:tee", 0.08, 0.5, 0.08, 0.012),
 		("~z-ai/glm-latest:free", 0.0, 0.0, 0.0, 0.0),
@@ -1280,6 +1288,18 @@ fn maker_table_gaps_fall_back_to_the_reference_table() {
 		"google/gemini-nano-banana-3",
 	] {
 		assert!(provider.get_model_pricing(model).is_some(), "{model} must be priced");
+	}
+
+	// Google's own API no longer serves these two, OpenRouter still sells them.
+	for (model, input, output, cache_read) in [
+		("google/gemini-3.5-flash", 1.50, 9.00, 0.15),
+		("google/gemini-2.5-pro", 1.25, 10.00, 0.125),
+		("paperinstruments/ultramarine-1.5-flash", 0.30, 1.00, 0.03),
+	] {
+		let pricing = provider.get_model_pricing(model).unwrap();
+		assert_eq!(pricing.input_price_per_1m, input, "{model}");
+		assert_eq!(pricing.output_price_per_1m, output, "{model}");
+		assert_eq!(pricing.cache_read_price_per_1m, cache_read, "{model}");
 	}
 
 	// A route the maker table prices keeps the maker's rate.
@@ -1436,6 +1456,27 @@ async fn cached_messages_media_and_tool_calls_reach_the_request_as_content_parts
 	);
 	assert_eq!(messages[4]["tool_call_id"], "call_1");
 	assert_eq!(messages[4]["name"], "lookup");
+}
+
+/// `cache_lifetime` promises an hour for a long Claude cache, so the marker has
+/// to ask for it.
+#[test]
+fn only_claude_routes_get_the_hour_a_cached_message_asks_for() {
+	let mut system = Message::system("rules").with_cache_marker();
+	system.cache_ttl = Some("1h".to_owned());
+	let tail = Message::user("hi").with_cache_marker();
+	let short = serde_json::json!({"type": "ephemeral"});
+	let hour = serde_json::json!({"type": "ephemeral", "ttl": "1h"});
+	for (model, expected) in [
+		("anthropic/claude-opus-5.6", &hour),
+		("openai/gpt-6.2-sol", &short),
+		("qwen/qwen4-max", &short),
+	] {
+		let params = ChatCompletionParams::new(&[system.clone(), tail.clone()], model, 10);
+		let body = build_request_body(&params, None).unwrap();
+		assert_eq!(&body["messages"][0]["content"][0]["cache_control"], expected, "{model}");
+		assert_eq!(body["messages"][1]["content"][0]["cache_control"], short, "{model}");
+	}
 }
 
 #[tokio::test]

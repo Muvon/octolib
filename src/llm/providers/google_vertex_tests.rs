@@ -26,7 +26,7 @@ fn test_supports_model_before_cache() {
 
 	// Before cache is populated, accept any non-empty model
 	assert!(provider.supports_model("gemini-1.5-pro"));
-	assert!(provider.supports_model("gemini-3.5-flash"));
+	assert!(provider.supports_model("gemini-3.6-flash"));
 	assert!(provider.supports_model("anything-goes"));
 	assert!(!provider.supports_model(""));
 }
@@ -61,7 +61,6 @@ fn introductory_rates_double_on_january_1_2027() {
 fn test_supports_caching() {
 	let provider = GoogleVertexProvider::new();
 	assert!(provider.supports_caching("gemini-3-flash"));
-	assert!(provider.supports_caching("gemini-2.5-pro"));
 	assert!(provider.supports_caching("gemini-2.5-flash"));
 	assert!(!provider.supports_caching("gemini-1.5-pro"));
 }
@@ -111,9 +110,9 @@ fn test_model_pricing() {
 	assert_eq!(p.input_price_per_1m, 2.00);
 	assert_eq!(p.output_price_per_1m, 12.00);
 
-	let p = provider.get_model_pricing("gemini-3.5-flash").unwrap();
-	assert_eq!(p.input_price_per_1m, 1.50);
-	assert_eq!(p.output_price_per_1m, 9.00);
+	// Google answers these with newer models, so they have no rate here.
+	assert!(provider.get_model_pricing("gemini-3.5-flash").is_none());
+	assert!(provider.get_model_pricing("gemini-2.5-pro").is_none());
 
 	let p = pricing_at("gemini-3.8-flash", during_intro_pricing()).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);

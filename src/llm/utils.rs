@@ -257,12 +257,12 @@ fn inject_additional_properties(mut schema: serde_json::Value) -> serde_json::Va
 	schema
 }
 
-/// Move the bounds a provider's decoder refuses out of every subschema into its
+/// Move the keywords a provider's decoder refuses out of every subschema into its
 /// description, where the model still reads them. `unsupported` names the
 /// keywords to move from one subschema.
-pub(crate) fn move_bounds_to_description(
+pub(crate) fn move_keywords_to_description(
 	schema: &mut serde_json::Value,
-	unsupported: fn(&serde_json::Map<String, serde_json::Value>) -> Vec<&'static str>,
+	unsupported: fn(&serde_json::Map<String, serde_json::Value>) -> Vec<String>,
 ) {
 	let Some(obj) = schema.as_object_mut() else {
 		return;
@@ -270,7 +270,7 @@ pub(crate) fn move_bounds_to_description(
 
 	let moved: Vec<String> = unsupported(obj)
 		.into_iter()
-		.filter_map(|keyword| Some(format!("{keyword}: {}", obj.remove(keyword)?)))
+		.filter_map(|keyword| Some(format!("{keyword}: {}", obj.remove(&keyword)?)))
 		.collect();
 	if !moved.is_empty() {
 		let bounds = format!("{{{}}}", moved.join(", "));
@@ -286,19 +286,19 @@ pub(crate) fn move_bounds_to_description(
 	for key in ["properties", "$defs", "definitions"] {
 		if let Some(children) = obj.get_mut(key).and_then(|c| c.as_object_mut()) {
 			for child in children.values_mut() {
-				move_bounds_to_description(child, unsupported);
+				move_keywords_to_description(child, unsupported);
 			}
 		}
 	}
 	for key in ["items", "additionalProperties"] {
 		if let Some(child) = obj.get_mut(key) {
-			move_bounds_to_description(child, unsupported);
+			move_keywords_to_description(child, unsupported);
 		}
 	}
 	for key in ["anyOf", "allOf", "oneOf"] {
 		if let Some(variants) = obj.get_mut(key).and_then(|v| v.as_array_mut()) {
 			for variant in variants {
-				move_bounds_to_description(variant, unsupported);
+				move_keywords_to_description(variant, unsupported);
 			}
 		}
 	}

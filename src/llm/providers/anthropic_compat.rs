@@ -95,9 +95,10 @@ pub(crate) struct AnthropicCompatConfig {
 	/// Ollama 400 ("max_tokens is required"); DeepSeek, MiniMax and Z.ai answered
 	/// without it, and Xiaomi's contract lists it as optional.
 	pub requires_max_tokens: bool,
-	/// The marker each cached block carries. `None` strips the caller's cache
-	/// breakpoints: the contract has no `cache_control` field, or the provider
-	/// keeps the endpoint on its implicit cache.
+	/// The longest marker the endpoint takes; a cached block carries it when it
+	/// asks for that TTL, and the default one otherwise. `None` strips the
+	/// caller's cache breakpoints: the contract has no `cache_control` field, or
+	/// the provider keeps the endpoint on its implicit cache.
 	pub cache_marker: Option<CacheMarker>,
 }
 
@@ -194,15 +195,15 @@ async fn chat_completion_as(
 	.await
 }
 
-/// Every breakpoint the caller set gets the endpoint's marker, so no caller TTL
-/// reaches an endpoint that was never shown to take it.
-fn mark_cache_breakpoints(params: &mut ChatCompletionParams, marker: CacheMarker) {
+/// Every breakpoint the caller set gets a marker the endpoint takes, so no
+/// caller TTL reaches an endpoint that was never shown to take it.
+fn mark_cache_breakpoints(params: &mut ChatCompletionParams, longest: CacheMarker) {
 	for message in &mut params.messages {
-		message.cache_ttl = marker.ttl().map(str::to_owned);
+		message.cache_ttl = longest.for_block(message.cache_ttl.as_deref()).ttl().map(str::to_owned);
 	}
 	for tool in params.tools.iter_mut().flatten() {
-		if tool.cache_control.is_some() {
-			tool.cache_control = Some(marker.value());
+		if let Some(cache_control) = tool.cache_control.as_mut() {
+			*cache_control = longest.for_block(cache_control["ttl"].as_str()).value();
 		}
 	}
 }

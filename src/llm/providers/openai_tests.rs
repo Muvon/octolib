@@ -418,6 +418,43 @@ fn test_gpt_5_6_explicit_cache_breakpoint_wire_shape() {
 	assert_eq!(request_body["prompt_cache_options"]["ttl"], "30m");
 }
 
+/// A cached message that asks for an hour gets the 12-hour lifetime; the others
+/// keep the request's 30 minutes.
+#[test]
+fn a_long_cache_breakpoint_asks_for_twelve_hours() {
+	let mut system = Message::system("Stable instructions").with_cache_marker();
+	system.cache_ttl = Some("1h".to_string());
+	let mut tail = Message::user("Tail").with_cache_marker();
+	tail.cache_ttl = Some("5m".to_string());
+
+	let input = messages_to_input(&[system.clone(), tail], None, true, None, None).unwrap();
+	assert_eq!(
+		input[0]["content"][0]["prompt_cache_breakpoint"],
+		serde_json::json!({"mode": "explicit", "ttl": "12h"})
+	);
+	assert_eq!(
+		input[1]["content"][0]["prompt_cache_breakpoint"],
+		serde_json::json!({"mode": "explicit"})
+	);
+
+	// Models before GPT-5.6 take no breakpoints at all.
+	let input = messages_to_input(&[system], None, false, None, None).unwrap();
+	assert_eq!(input[0]["content"], "Stable instructions");
+}
+
+#[test]
+fn twelve_hour_writes_bill_twice_the_thirty_minute_rate() {
+	// gpt-6.2-sol: $2.50 per 1M for 30 minutes, $5.00 for 12 hours.
+	let surcharge = long_cache_write_surcharge("gpt-6.2-sol", 100_000, 100_000);
+	assert!((surcharge - 0.25).abs() < 1e-9);
+	// Above 272K input both double: $5.00 and $10.00.
+	let long_context = long_cache_write_surcharge("gpt-6.2-sol", 272_001, 100_000);
+	assert!((long_context - 0.50).abs() < 1e-9);
+	assert_eq!(long_cache_write_surcharge("gpt-6.2-sol", 100_000, 0), 0.0);
+	// No published write charge.
+	assert_eq!(long_cache_write_surcharge("gpt-6-astra-law", 100_000, 100_000), 0.0);
+}
+
 #[test]
 fn test_gpt_5_6_cached_assistant_uses_output_text() {
 	let mut summary = Message::assistant("Compressed task summary");
@@ -1214,6 +1251,7 @@ fn test_gpt_5_6_usage_deserializes_cache_writes() {
 	let details = usage.input_tokens_details.unwrap();
 	assert_eq!(details.cached_tokens, 1_000);
 	assert_eq!(details.cache_write_tokens, 500);
+	assert!(details.cache_write_tokens_details.is_none());
 }
 
 #[test]

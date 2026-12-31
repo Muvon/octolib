@@ -336,14 +336,8 @@ pub(super) fn apply_request_timeout(
 
 const MAX_JSON_INPUT_BYTES: usize = 1_000_000;
 
-/// Standard cache marker used by providers that support ephemeral prompt caching.
-pub(super) fn ephemeral_cache_control() -> serde_json::Value {
-	serde_json::json!({ "type": "ephemeral" })
-}
-
 /// Return ephemeral cache control with optional TTL override.
 /// When `ttl` is Some (e.g. "1h"), includes it in the cache_control block.
-/// Only Anthropic supports TTL — other providers ignore the field.
 pub(super) fn ephemeral_cache_control_with_ttl(ttl: Option<&str>) -> serde_json::Value {
 	match ttl {
 		Some(t) => serde_json::json!({ "type": "ephemeral", "ttl": t }),
@@ -372,6 +366,22 @@ impl CacheMarker {
 	pub(crate) fn value(self) -> serde_json::Value {
 		ephemeral_cache_control_with_ttl(self.ttl())
 	}
+
+	/// The marker of one cached block on an endpoint whose longest marker is
+	/// `self`. Only a block that asks for a long TTL gets the hour: an hour's
+	/// write costs more than the default one.
+	pub(crate) fn for_block(self, ttl: Option<&str>) -> Self {
+		match self {
+			Self::EphemeralHour if is_long_ttl(ttl) => Self::EphemeralHour,
+			_ => Self::Ephemeral,
+		}
+	}
+}
+
+/// Whether a cached block asks for the long cache: a TTL of an hour or more.
+pub(super) fn is_long_ttl(ttl: Option<&str>) -> bool {
+	ttl.and_then(|ttl| crate::llm::config::CacheTTL::from_string(ttl).ok())
+		.is_some_and(|ttl| ttl.is_long())
 }
 
 /// Return cache control with optional TTL when message is cached.

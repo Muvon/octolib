@@ -938,3 +938,14 @@ async fn request_omits_sampling_fields() {
 	}
 	assert_eq!(completion_request(&mock).path, "/v1/chat/completions");
 }
+
+#[test]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let account = Settings::of_account(std::collections::HashMap::from([(
+			ISOQUANT_API_URL_ENV,
+			blank.to_string(),
+		)]));
+		assert_eq!(api_url_env(&account), None);
+	}
+}

@@ -417,7 +417,7 @@ fn non_empty(settings: &Settings, name: &str) -> Option<String> {
 }
 
 fn api_url_env(settings: &Settings) -> Option<String> {
-	non_empty(settings, ISOQUANT_API_URL_ENV)
+	settings.non_blank(ISOQUANT_API_URL_ENV).ok()
 }
 
 /// The mode variable, parsed once. An invalid value is refused before any

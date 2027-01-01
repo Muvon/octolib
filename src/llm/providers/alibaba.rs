@@ -174,7 +174,7 @@ fn select_endpoint(mode: Option<&str>, api_url: Option<&str>, workspace: Option<
 fn configured_mode(settings: &Settings) -> ApiMode {
 	select_endpoint(
 		settings.var(ALIBABA_API_MODE_ENV).ok().as_deref(),
-		settings.var(ALIBABA_API_URL_ENV).ok().as_deref(),
+		settings.non_blank(ALIBABA_API_URL_ENV).ok().as_deref(),
 		settings.var(ALIBABA_WORKSPACE_ID_ENV).ok().as_deref(),
 	)
 	.map(|(mode, _)| mode)
@@ -697,7 +697,7 @@ impl AiProvider for AlibabaProvider {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_endpoint(
 			self.settings.var(ALIBABA_API_MODE_ENV).ok().as_deref(),
-			self.settings.var(ALIBABA_API_URL_ENV).ok().as_deref(),
+			self.settings.non_blank(ALIBABA_API_URL_ENV).ok().as_deref(),
 			self.settings.var(ALIBABA_WORKSPACE_ID_ENV).ok().as_deref(),
 		)?;
 		let marker = cache_marker(&params.model);

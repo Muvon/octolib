@@ -396,7 +396,7 @@ impl AiProvider for MinimaxProvider {
 		let api_key = shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_endpoint(
 			self.settings.var(MINIMAX_API_MODE_ENV).ok().as_deref(),
-			self.settings.var(MINIMAX_API_URL_ENV).ok().as_deref(),
+			self.settings.non_blank(MINIMAX_API_URL_ENV).ok().as_deref(),
 		)?;
 		if mode == ApiMode::Anthropic {
 			return anthropic_compat::chat_completion(ANTHROPIC_COMPAT, api_key, api_url, params).await;

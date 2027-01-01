@@ -1097,3 +1097,14 @@ fn test_native_schema_capability_is_model_specific() {
 	assert!(!natively_enforces_response_schema("deepseek-v4-flash-0731"));
 	assert!(!natively_enforces_response_schema("qwen3.6-flash"));
 }
+
+#[test]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let account = Settings::of_account(std::collections::HashMap::from([
+			(ALIBABA_API_URL_ENV, blank.to_string()),
+			(ALIBABA_WORKSPACE_ID_ENV, "ws-1234abcd".to_string()),
+		]));
+		assert_eq!(configured_mode(&account), ApiMode::Anthropic);
+	}
+}

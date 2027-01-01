@@ -102,8 +102,8 @@ impl MinimaxMediaProvider {
 
 	fn api_base(&self) -> MediaResult<String> {
 		match std::env::var(API_BASE_ENV) {
-			Ok(base) => Ok(base.trim_end_matches('/').to_string()),
-			Err(std::env::VarError::NotPresent) => Ok(API_BASE.to_string()),
+			Ok(base) if !base.trim().is_empty() => Ok(base.trim_end_matches('/').to_string()),
+			Ok(_) | Err(std::env::VarError::NotPresent) => Ok(API_BASE.to_string()),
 			Err(error) => Err(MediaError::InvalidRequest(format!("invalid {API_BASE_ENV}: {error}"))),
 		}
 	}

@@ -256,3 +256,13 @@ async fn a_zero_length_probe_is_refused() {
 	};
 	assert!(error.to_string().contains("zero-length embedding"), "{error}");
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	use crate::test_support::env::EnvGuard;
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(LOCAL_EMBED_API_URL_ENV, blank);
+		assert_eq!(LocalEmbeddingProvider::api_url(), LOCAL_EMBED_API_URL);
+	}
+}

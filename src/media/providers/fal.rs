@@ -105,15 +105,15 @@ impl FalMediaProvider {
 	}
 
 	fn api_base(&self) -> String {
-		std::env::var(API_BASE_ENV)
-			.unwrap_or_else(|_| API_BASE.to_string())
+		crate::http::url_from_env(API_BASE_ENV)
+			.unwrap_or_else(|| API_BASE.to_string())
 			.trim_end_matches('/')
 			.to_string()
 	}
 
 	fn storage_base(&self) -> String {
-		std::env::var(STORAGE_BASE_ENV)
-			.unwrap_or_else(|_| STORAGE_BASE.to_string())
+		crate::http::url_from_env(STORAGE_BASE_ENV)
+			.unwrap_or_else(|| STORAGE_BASE.to_string())
 			.trim_end_matches('/')
 			.to_string()
 	}
@@ -1036,7 +1036,7 @@ async fn endpoint_category(model: &str) -> MediaResult<Option<String>> {
 /// GET one of fal's discovery endpoints for an endpoint id. Anonymous reads are
 /// rate limited after a handful of calls; the account key lifts that limit.
 async fn discovery_get(url_env: &str, default_url: &str, model: &str) -> MediaResult<shared::CapturedResponse> {
-	let url = std::env::var(url_env).unwrap_or_else(|_| default_url.to_string());
+	let url = crate::http::url_from_env(url_env).unwrap_or_else(|| default_url.to_string());
 	let key = shared::api_key(API_KEY_ENV)?;
 	shared::send_idempotent(PROVIDER, &RequestOptions::default(), || {
 		crate::http::http_client()

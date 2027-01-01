@@ -217,6 +217,17 @@ fn build_http_client(http1_only: bool) -> reqwest::Client {
 	builder.build().expect("failed to build HTTP client")
 }
 
+/// Read an endpoint override from the environment, treating a blank value as unset.
+#[cfg(any(
+	feature = "embeddings",
+	feature = "reranker",
+	feature = "media",
+	feature = "evaluation"
+))]
+pub(crate) fn url_from_env(name: &str) -> Option<String> {
+	std::env::var(name).ok().filter(|url| !url.trim().is_empty())
+}
+
 /// Returns a cloned handle to the process-wide shared HTTP client.
 ///
 /// Existing clones retain their pool when application configuration changes.

@@ -352,3 +352,13 @@ fn rejected_per_call_key_does_not_blame_stored_login() {
 	assert!(!error.contains("octomind login"));
 	assert!(error.contains("invalid key"));
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	use crate::test_support::env::EnvGuard;
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(OCTOHUB_API_URL_ENV, blank);
+		assert_eq!(OctoHubProvider::base_url(), OCTOHUB_DEFAULT_BASE_URL);
+	}
+}

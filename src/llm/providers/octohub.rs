@@ -53,7 +53,7 @@ impl OctoHubProvider {
 	}
 
 	fn base_url() -> String {
-		std::env::var(OCTOHUB_API_URL_ENV).unwrap_or_else(|_| OCTOHUB_DEFAULT_BASE_URL.to_string())
+		shared::env_non_blank(OCTOHUB_API_URL_ENV).unwrap_or_else(|_| OCTOHUB_DEFAULT_BASE_URL.to_string())
 	}
 
 	fn api_key() -> Option<String> {

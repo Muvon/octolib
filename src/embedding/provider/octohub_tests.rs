@@ -228,3 +228,16 @@ async fn the_probed_dimension_is_learned_once_per_endpoint_and_model() {
 	};
 	assert!(error.to_string().contains("zero-length embedding"), "{error}");
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	use crate::test_support::env::EnvGuard;
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(OCTOHUB_API_URL_ENV, blank);
+		assert_eq!(
+			OctoHubEmbeddingProvider::api_url(),
+			"https://hub.octomind.run/v1/embeddings"
+		);
+	}
+}

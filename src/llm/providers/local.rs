@@ -184,7 +184,7 @@ impl AiProvider for LocalProvider {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_local_endpoint(
 			env::var(LOCAL_API_MODE_ENV).ok().as_deref(),
-			env::var(LOCAL_API_URL_ENV).ok().as_deref(),
+			super::shared::env_non_blank(LOCAL_API_URL_ENV).ok().as_deref(),
 			&params.model,
 		)?;
 		if mode == ApiMode::Anthropic {

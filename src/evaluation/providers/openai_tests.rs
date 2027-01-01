@@ -420,3 +420,12 @@ fn endpoint_honours_the_url_override() {
 	let _env = EnvGuard::new().remove(API_URL_ENV);
 	assert_eq!(provider.endpoint(), "https://api.openai.com/v1/decisions");
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_URL_ENV, blank);
+		assert_eq!(OpenAiEvaluationProvider::new().endpoint(), API_URL);
+	}
+}

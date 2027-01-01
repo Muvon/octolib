@@ -61,8 +61,8 @@ impl OpenRouterMediaProvider {
 	}
 
 	fn api_base(&self) -> String {
-		std::env::var(API_BASE_ENV)
-			.unwrap_or_else(|_| API_BASE.to_string())
+		crate::http::url_from_env(API_BASE_ENV)
+			.unwrap_or_else(|| API_BASE.to_string())
 			.trim_end_matches('/')
 			.to_string()
 	}

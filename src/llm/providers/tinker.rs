@@ -121,7 +121,7 @@ fn select_endpoint(mode: Option<&str>, api_url: Option<&str>) -> Result<(ApiMode
 fn configured_mode(settings: &Settings) -> ApiMode {
 	select_endpoint(
 		settings.var(TINKER_API_MODE_ENV).ok().as_deref(),
-		settings.var(TINKER_API_URL_ENV).ok().as_deref(),
+		settings.non_blank(TINKER_API_URL_ENV).ok().as_deref(),
 	)
 	.map(|(mode, _)| mode)
 	.unwrap_or(ApiMode::Anthropic)
@@ -522,7 +522,7 @@ impl AiProvider for TinkerProvider {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_endpoint(
 			self.settings.var(TINKER_API_MODE_ENV).ok().as_deref(),
-			self.settings.var(TINKER_API_URL_ENV).ok().as_deref(),
+			self.settings.non_blank(TINKER_API_URL_ENV).ok().as_deref(),
 		)?;
 		params.model = resolve_model(&params.model).to_string();
 		if mode == ApiMode::Anthropic {

@@ -59,7 +59,7 @@ impl OllamaEvaluationProvider {
 	}
 
 	fn endpoint(&self) -> String {
-		std::env::var(API_URL_ENV).unwrap_or_else(|_| DEFAULT_API_URL.to_string())
+		crate::http::url_from_env(API_URL_ENV).unwrap_or_else(|| DEFAULT_API_URL.to_string())
 	}
 }
 

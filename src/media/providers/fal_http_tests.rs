@@ -895,3 +895,30 @@ async fn an_edit_the_model_cannot_do_is_refused_before_the_queue() {
 	assert!(matches!(error, MediaError::InvalidRequest(_)), "{error}");
 	assert!(queued_posts(&queue).is_empty());
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_BASE_ENV, blank);
+		assert_eq!(FalMediaProvider::new().api_base(), API_BASE);
+	}
+}
+
+#[test]
+#[serial_test::serial]
+fn a_blank_storage_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(STORAGE_BASE_ENV, blank);
+		assert_eq!(FalMediaProvider::new().storage_base(), STORAGE_BASE);
+	}
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_blank_discovery_url_falls_back_to_the_default() {
+	let mock = MockHttp::start(vec![(200, "{}".to_string())]);
+	let _env = EnvGuard::new().set(MODELS_URL_ENV, " ").set(API_KEY_ENV, "mock-key");
+	let response = discovery_get(MODELS_URL_ENV, &mock.base_url(), MODEL).await.unwrap();
+	assert_eq!(response.status, 200);
+}

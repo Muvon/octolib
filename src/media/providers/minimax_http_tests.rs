@@ -1560,3 +1560,12 @@ async fn transcription_refuses_other_models_urls_and_malformed_replies() {
 		Err(MediaError::InvalidResponse { .. })
 	));
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_BASE_ENV, blank);
+		assert_eq!(MinimaxMediaProvider::new().api_base().unwrap(), API_BASE);
+	}
+}

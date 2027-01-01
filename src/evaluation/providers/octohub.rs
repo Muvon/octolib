@@ -44,7 +44,7 @@ impl OctoHubEvaluationProvider {
 	}
 
 	fn endpoint(&self) -> String {
-		let base = std::env::var(API_URL_ENV).unwrap_or_else(|_| DEFAULT_BASE_URL.to_string());
+		let base = crate::http::url_from_env(API_URL_ENV).unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
 		format!("{}/v1/evaluations", base.trim_end_matches('/'))
 	}
 }

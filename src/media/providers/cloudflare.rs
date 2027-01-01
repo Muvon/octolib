@@ -198,9 +198,9 @@ impl CloudflareMediaProvider {
 	}
 
 	fn run_url(&self, model: &str) -> MediaResult<String> {
-		let base = match std::env::var(API_BASE_ENV) {
-			Ok(value) => value.trim_end_matches('/').to_string(),
-			Err(_) => {
+		let base = match crate::http::url_from_env(API_BASE_ENV) {
+			Some(value) => value.trim_end_matches('/').to_string(),
+			None => {
 				let account = shared::api_key(ACCOUNT_ID_ENV)?;
 				if !account.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
 					return Err(MediaError::InvalidRequest(

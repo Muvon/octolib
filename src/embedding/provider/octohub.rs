@@ -92,7 +92,7 @@ impl OctoHubEmbeddingProvider {
 	}
 
 	fn api_url() -> String {
-		let base = std::env::var(OCTOHUB_API_URL_ENV).unwrap_or_else(|_| OCTOHUB_DEFAULT_URL.to_string());
+		let base = crate::http::url_from_env(OCTOHUB_API_URL_ENV).unwrap_or_else(|| OCTOHUB_DEFAULT_URL.to_string());
 		format!("{}/v1/embeddings", base.trim_end_matches('/'))
 	}
 

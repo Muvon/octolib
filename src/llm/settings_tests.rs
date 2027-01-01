@@ -42,3 +42,14 @@ fn debug_never_prints_a_value() {
 	let settings = Settings::of_account(HashMap::from([(NAME, "private".to_string())]));
 	assert!(!format!("{settings:?}").contains("private"));
 }
+
+#[test]
+fn a_blank_url_falls_back_to_the_default() {
+	const DEFAULT_URL: &str = "https://provider.example/v1";
+	for blank in ["", "  "] {
+		let account = Settings::of_account(HashMap::from([(NAME, blank.to_string())]));
+		assert_eq!(account.url(NAME, DEFAULT_URL), DEFAULT_URL);
+	}
+	let set = Settings::of_account(HashMap::from([(NAME, "https://proxy.example".to_string())]));
+	assert_eq!(set.url(NAME, DEFAULT_URL), "https://proxy.example");
+}

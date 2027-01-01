@@ -1307,3 +1307,14 @@ fn pricing_of_a_known_model_comes_from_the_table() {
 	assert_eq!(pricing.cache_read_price_per_1m, 0.30);
 	assert!(MoonshotProvider::new().get_model_pricing("kimi-unknown").is_none());
 }
+
+#[test]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let account = Settings::of_account(std::collections::HashMap::from([(
+			MOONSHOT_API_URL_ENV,
+			blank.to_string(),
+		)]));
+		assert_eq!(configured_mode(&account), ApiMode::Anthropic);
+	}
+}

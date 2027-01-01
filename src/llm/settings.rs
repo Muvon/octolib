@@ -60,9 +60,9 @@ impl Settings {
 		}
 	}
 
-	/// The endpoint a setting names, or the provider's own.
+	/// The endpoint a setting names, or the provider's own when it is unset or blank.
 	pub(crate) fn url(&self, name: &str, default_url: &str) -> String {
-		self.var(name).unwrap_or_else(|_| default_url.to_string())
+		self.non_blank(name).unwrap_or_else(|_| default_url.to_string())
 	}
 }
 

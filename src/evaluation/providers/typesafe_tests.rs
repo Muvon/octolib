@@ -93,3 +93,16 @@ fn requests_without_assets_have_no_file_parts_or_assets_field() {
 	assert!(file_parts(&request).is_empty());
 	assert!(request_body(&request).get("assets").is_none());
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	use crate::test_support::env::EnvGuard;
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_BASE_ENV, blank);
+		assert_eq!(
+			TypeSafeEvaluationProvider::new().endpoint(),
+			"https://api.typesafe.ai/v1/systemone"
+		);
+	}
+}

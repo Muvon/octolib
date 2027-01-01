@@ -242,3 +242,12 @@ async fn text_only_image_models_refuse_an_edit() {
 	}
 	assert!(mock.requests().is_empty());
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_BASE_ENV, blank);
+		assert_eq!(HiggsfieldMediaProvider::new().api_base(), API_BASE);
+	}
+}

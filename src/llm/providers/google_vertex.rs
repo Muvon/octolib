@@ -595,7 +595,7 @@ impl AiProvider for GoogleVertexProvider {
 		let project = resolve_vertex_project_id(&self.settings, &account);
 		let api_key = generate_access_token(account).await?;
 
-		let api_url = if let Ok(url) = self.settings.var(GOOGLE_VERTEX_API_URL_ENV) {
+		let api_url = if let Ok(url) = self.settings.non_blank(GOOGLE_VERTEX_API_URL_ENV) {
 			url
 		} else {
 			let project = project?;

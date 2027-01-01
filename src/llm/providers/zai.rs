@@ -502,7 +502,7 @@ impl AiProvider for ZaiProvider {
 		let api_key = shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = self.select_endpoint(
 			self.settings.var(ZAI_API_MODE_ENV).ok().as_deref(),
-			self.settings.var(ZAI_API_URL_ENV).ok().as_deref(),
+			self.settings.non_blank(ZAI_API_URL_ENV).ok().as_deref(),
 			&params.model,
 		)?;
 		if mode == ApiMode::Anthropic {

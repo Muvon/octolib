@@ -73,3 +73,16 @@ async fn images_and_box_questions_are_rejected_before_sending() {
 		));
 	}
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	use crate::test_support::env::EnvGuard;
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_URL_ENV, blank);
+		assert_eq!(
+			OctoHubEvaluationProvider::new().endpoint(),
+			"https://hub.octomind.run/v1/evaluations"
+		);
+	}
+}

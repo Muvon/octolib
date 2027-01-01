@@ -257,3 +257,12 @@ async fn schema_discovery_failure_defers_validation_with_a_warning() {
 		.iter()
 		.any(|warning| warning.code == WarningCode::SchemaUnavailable));
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_BASE_ENV, blank);
+		assert_eq!(ReplicateMediaProvider::new().api_base(), API_BASE);
+	}
+}

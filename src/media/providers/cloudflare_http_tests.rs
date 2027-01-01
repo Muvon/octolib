@@ -83,3 +83,15 @@ async fn submit_image_surfaces_authentication_errors() {
 		"unexpected error: {error}"
 	);
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_BASE_ENV, blank).set(ACCOUNT_ID_ENV, "abc123");
+		assert_eq!(
+			CloudflareMediaProvider::new().run_url("@cf/openai/whisper").unwrap(),
+			"https://api.cloudflare.com/client/v4/accounts/abc123/ai/run/@cf/openai/whisper"
+		);
+	}
+}

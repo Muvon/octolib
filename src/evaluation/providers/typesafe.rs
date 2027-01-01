@@ -52,7 +52,7 @@ impl TypeSafeEvaluationProvider {
 	}
 
 	fn endpoint(&self) -> String {
-		let base = std::env::var(API_BASE_ENV).unwrap_or_else(|_| API_BASE.to_string());
+		let base = crate::http::url_from_env(API_BASE_ENV).unwrap_or_else(|| API_BASE.to_string());
 		format!("{}/v1/systemone", base.trim_end_matches('/'))
 	}
 }

@@ -104,3 +104,12 @@ async fn submit_speech_posts_text_and_voice() {
 	assert_eq!(body["input"], "hello there");
 	assert_eq!(body["voice"], "alloy");
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_BASE_ENV, blank);
+		assert_eq!(OpenRouterMediaProvider::new().api_base(), API_BASE);
+	}
+}

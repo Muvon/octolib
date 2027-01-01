@@ -182,7 +182,7 @@ fn configured_mode_env(settings: &Settings) -> Result<Option<ApiMode>> {
 fn configured_mode(settings: &Settings) -> ApiMode {
 	select_endpoint(
 		configured_mode_env(settings).ok().flatten(),
-		settings.var(XIAOMI_API_URL_ENV).ok().as_deref(),
+		settings.non_blank(XIAOMI_API_URL_ENV).ok().as_deref(),
 	)
 	.0
 }
@@ -322,7 +322,7 @@ impl AiProvider for XiaomiProvider {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		// The mode is validated here: an invalid value makes no request.
 		let mode_env = configured_mode_env(&self.settings)?;
-		let (mode, api_url) = select_endpoint(mode_env, self.settings.var(XIAOMI_API_URL_ENV).ok().as_deref());
+		let (mode, api_url) = select_endpoint(mode_env, self.settings.non_blank(XIAOMI_API_URL_ENV).ok().as_deref());
 
 		if let Some((canonical, _)) = find_model(&params.model) {
 			params.model = canonical.to_string();

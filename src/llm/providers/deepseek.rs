@@ -613,7 +613,7 @@ impl AiProvider for DeepSeekProvider {
 		let api_key = super::shared::resolve_api_key(self, &params)?;
 		let (mode, api_url) = select_endpoint(
 			self.settings.var(DEEPSEEK_API_MODE_ENV).ok().as_deref(),
-			self.settings.var(DEEPSEEK_API_URL_ENV).ok().as_deref(),
+			self.settings.non_blank(DEEPSEEK_API_URL_ENV).ok().as_deref(),
 		)?;
 		if mode == ApiMode::Anthropic {
 			return anthropic_compat::chat_completion(ANTHROPIC_COMPAT, api_key, api_url, params).await;

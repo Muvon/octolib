@@ -255,3 +255,15 @@ async fn images_and_box_questions_are_rejected_before_sending() {
 		));
 	}
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_URL_ENV, blank).set(ACCOUNT_ID_ENV, "abc123");
+		assert_eq!(
+			CloudflareEvaluationProvider::new().run_url().unwrap(),
+			"https://api.cloudflare.com/client/v4/accounts/abc123/ai/run"
+		);
+	}
+}

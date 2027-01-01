@@ -137,3 +137,12 @@ async fn a_set_key_is_sent_as_a_bearer_token() {
 
 	assert_eq!(mock.requests()[0].header("authorization"), Some("Bearer mock-key"));
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_URL_ENV, blank);
+		assert_eq!(OllamaEvaluationProvider::new().endpoint(), DEFAULT_API_URL);
+	}
+}

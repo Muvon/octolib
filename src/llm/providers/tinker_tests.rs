@@ -506,3 +506,14 @@ async fn request_omits_sampling_fields() {
 		assert!(body.get(field).is_none(), "{field} must not be sent");
 	}
 }
+
+#[test]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let account = Settings::of_account(std::collections::HashMap::from([(
+			TINKER_API_URL_ENV,
+			blank.to_string(),
+		)]));
+		assert_eq!(configured_mode(&account), ApiMode::Anthropic);
+	}
+}

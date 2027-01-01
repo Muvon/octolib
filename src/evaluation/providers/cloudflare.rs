@@ -98,7 +98,7 @@ impl CloudflareEvaluationProvider {
 	}
 
 	fn run_url(&self) -> EvaluationResult<String> {
-		if let Ok(url) = std::env::var(API_URL_ENV) {
+		if let Some(url) = crate::http::url_from_env(API_URL_ENV) {
 			return Ok(url);
 		}
 		let account = shared::api_key(ACCOUNT_ID_ENV)?;

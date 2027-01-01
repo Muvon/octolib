@@ -719,3 +719,30 @@ async fn messages_endpoint_refuses_images_the_model_or_endpoint_does_not_take() 
 		"the Chat API field is not sent here"
 	);
 }
+
+#[tokio::test]
+async fn a_blank_api_url_falls_back_to_the_default() {
+	use crate::llm::types::{ImageAttachment, ImageData, Message, SourceType};
+	// The default is the Messages endpoint, which refuses this image before any
+	// request; a URL taken at its word goes out as Chat Completions instead.
+	let message = Message::user("what is this?").with_images(vec![ImageAttachment {
+		data: ImageData::Base64("aW1hZ2U=".into()),
+		media_type: "image/png".into(),
+		source_type: SourceType::Url,
+		dimensions: None,
+		size_bytes: None,
+	}]);
+	let account = Settings::of_account(std::collections::HashMap::from([(
+		DEEPSEEK_API_URL_ENV,
+		"  ".to_string(),
+	)]));
+	let params = ChatCompletionParams::new(&[message], "deepseek-v4-pro", 10).with_api_key("mock-key".to_owned());
+	let error = DeepSeekProvider::with_settings(account)
+		.chat_completion(params)
+		.await
+		.expect_err("refused by the default endpoint");
+	assert!(
+		error.to_string().contains("on its Anthropic-compatible endpoint"),
+		"unexpected error: {error}"
+	);
+}

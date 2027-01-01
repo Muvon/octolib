@@ -2122,3 +2122,15 @@ async fn a_local_server_keeps_reasoning_details_on_its_tool_calls() {
 	let stored = &response.exchange.response["tool_calls"][0]["meta"]["reasoning_details"];
 	assert_eq!(stored, &serde_json::json!([{"type": "reasoning.text", "text": "why"}]));
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set("OCTOLIB_COMPAT_TEST_API_URL", blank);
+		assert_eq!(
+			get_api_url("OCTOLIB_COMPAT_TEST_API_URL", "https://provider.example"),
+			"https://provider.example"
+		);
+	}
+}

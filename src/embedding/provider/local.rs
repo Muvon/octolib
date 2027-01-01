@@ -99,7 +99,7 @@ impl LocalEmbeddingProvider {
 	}
 
 	fn api_url() -> String {
-		std::env::var(LOCAL_EMBED_API_URL_ENV).unwrap_or_else(|_| LOCAL_EMBED_API_URL.to_string())
+		crate::http::url_from_env(LOCAL_EMBED_API_URL_ENV).unwrap_or_else(|| LOCAL_EMBED_API_URL.to_string())
 	}
 
 	fn api_key() -> Option<String> {

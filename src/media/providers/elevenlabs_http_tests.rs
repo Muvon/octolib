@@ -112,3 +112,12 @@ async fn submit_transcription_parses_the_scribe_response() {
 	// multipart body carries the model id field
 	assert!(requests[0].body.contains("scribe_v1"), "body: {}", requests[0].body);
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_BASE_ENV, blank);
+		assert_eq!(ElevenLabsMediaProvider::new().api_base(), API_BASE);
+	}
+}

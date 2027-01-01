@@ -150,3 +150,12 @@ async fn upstream_rejection_surfaces_the_error_message() {
 		EvaluationError::Api { status: 400, message, .. } if message.contains("box questions")
 	));
 }
+
+#[test]
+#[serial_test::serial]
+fn a_blank_api_url_falls_back_to_the_default() {
+	for blank in ["", "  "] {
+		let _env = EnvGuard::new().set(API_URL_ENV, blank);
+		assert_eq!(OpenRouterEvaluationProvider::new().endpoint(), DEFAULT_URL);
+	}
+}

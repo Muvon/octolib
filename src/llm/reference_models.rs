@@ -20,7 +20,7 @@
 //! still live with their providers when those rates are authoritative.
 
 use crate::llm::types::ModelPricing;
-use crate::llm::utils::{gemini_rate_share_at, normalize_model_name, sanitize_model_name};
+use crate::llm::utils::{gemini_pricing_at, normalize_model_name, sanitize_model_name, GeminiApi};
 
 /// Capabilities for a well-known model, looked up from the reference table.
 #[derive(Debug, Clone, Copy)]
@@ -3205,12 +3205,18 @@ pub fn get_reference_capabilities(model: &str) -> Option<ModelCapabilities> {
 
 /// Look up baseline cloud-equivalent pricing for a model by fuzzy name matching.
 pub fn get_reference_pricing(model: &str) -> Option<ModelPricing> {
+	get_reference_pricing_at(model, std::time::SystemTime::now())
+}
+
+/// Reference pricing with Google's dated rates as they stand at `time`.
+pub(crate) fn get_reference_pricing_at(model: &str, time: std::time::SystemTime) -> Option<ModelPricing> {
 	let normalized = normalized_model(model);
 	REFERENCE_MODELS
 		.iter()
 		.find(|entry| entry.pricing.is_some() && matches_model(&normalized, entry.pattern))
 		.and_then(|entry| entry.pricing)
-		.map(|pricing| pricing.scaled(gemini_rate_share_at(model, std::time::SystemTime::now())))
+		// Resold routes follow Vertex's list of models with a cache-write rate.
+		.map(|pricing| gemini_pricing_at(GeminiApi::Vertex, model, pricing, time))
 }
 
 /// Calculate cost using reference pricing.

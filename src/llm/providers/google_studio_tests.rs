@@ -17,16 +17,71 @@ use std::env;
 
 #[test]
 fn cache_lifetime_is_known_only_on_measured_models() {
-	let provider = GoogleStudioProvider::new();
+	// Dec 23, 2026: before Google's 5-minute minimum for Gemini 4 starts.
+	let before_minimum = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_798_000_000);
 	let five_minutes = Some(std::time::Duration::from_secs(300));
-	assert_eq!(provider.cache_lifetime("gemini-4-argon", false), None);
+	assert_eq!(cache_lifetime_at("gemini-4-argon", before_minimum), None);
+	assert_eq!(cache_lifetime_at("gemini-3.8-flash", before_minimum), five_minutes);
+	assert_eq!(cache_lifetime_at("gemini-3.6-flash", before_minimum), five_minutes);
+	assert_eq!(cache_lifetime_at("gemini-3.1-pro-preview", before_minimum), None);
+	// Measured without a lifetime they are known to survive.
+	assert_eq!(cache_lifetime_at("gemini-4-carbon", before_minimum), None);
+	assert_eq!(cache_lifetime_at("gemini-4-hydrogen", before_minimum), None);
+	assert_eq!(cache_lifetime_at("gemini-2.5-flash", before_minimum), None);
+	// The provider reads the clock; these four do not depend on it.
+	let provider = GoogleStudioProvider::new();
 	assert_eq!(provider.cache_lifetime("gemini-3.8-flash", true), five_minutes);
 	assert_eq!(provider.cache_lifetime("gemini-3.6-flash", false), five_minutes);
 	assert_eq!(provider.cache_lifetime("gemini-3.1-pro-preview", false), None);
-	// Measured without a lifetime they are known to survive.
-	assert_eq!(provider.cache_lifetime("gemini-4-carbon", false), None);
-	assert_eq!(provider.cache_lifetime("gemini-4-hydrogen", false), None);
 	assert_eq!(provider.cache_lifetime("gemini-2.5-flash", false), None);
+}
+
+/// Google's stated minimum for Gemini 4 from Jan 12, 2027 (caching page, read
+/// Jan 2, 2027).
+#[test]
+fn gemini_4_caches_last_five_minutes_from_january_12_2027() {
+	// 2027-01-11 23:59:59 UTC and the second after it.
+	let last_second = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_799_711_999);
+	let start = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_799_712_000);
+	let five_minutes = Some(std::time::Duration::from_secs(300));
+	for model in [
+		"gemini-4-argon",
+		"gemini-4-carbon",
+		"gemini-4-hydrogen",
+		"gemini-4-neon",
+		"gemini-helium",
+	] {
+		assert_eq!(cache_lifetime_at(model, last_second), None, "{model}");
+		assert_eq!(cache_lifetime_at(model, start), five_minutes, "{model}");
+	}
+	// Older models keep what was measured.
+	assert_eq!(cache_lifetime_at("gemini-3.8-flash", start), five_minutes);
+	assert_eq!(cache_lifetime_at("gemini-3.1-pro-preview", start), None);
+	assert_eq!(cache_lifetime_at("gemini-2.5-flash", start), None);
+}
+
+/// AI Studio bills cache writes at 1.25x input on every Gemini 4 model from
+/// Jan 12, 2027 (caching page, read Jan 2, 2027). Vertex leaves Carbon and
+/// Argon out.
+#[test]
+fn gemini_4_cache_writes_cost_more_from_january_12_2027() {
+	// 2027-01-11 23:59:59 UTC and the second after it.
+	let last_free_second = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_799_711_999);
+	let start = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_799_712_000);
+	for (model, input, write_from_start) in [
+		("gemini-4-neon", 3.00, 3.75),
+		("gemini-4-hydrogen", 1.50, 1.875),
+		("gemini-helium", 1.50, 1.875),
+		("gemini-4-carbon", 4.00, 5.00),
+		("gemini-4-argon", 4.00, 5.00),
+		("gemini-3.8-flash", 1.50, 1.50),
+	] {
+		let before = pricing_at(GeminiApi::Studio, model, last_free_second).unwrap();
+		let after = pricing_at(GeminiApi::Studio, model, start).unwrap();
+		assert_eq!(before.cache_write_price_per_1m, input, "{model}");
+		assert_eq!(after.cache_write_price_per_1m, write_from_start, "{model}");
+		assert_eq!(after.input_price_per_1m, input, "{model}");
+	}
 }
 #[test]
 #[serial_test::serial]
@@ -121,16 +176,16 @@ fn test_model_pricing() {
 	assert_eq!(p.output_price_per_1m, 7.50);
 	assert_eq!(p.cache_read_price_per_1m, 1.50);
 
-	let p = pricing_at("gemini-3.8-flash", during_intro_pricing).unwrap();
+	let p = pricing_at(GeminiApi::Studio, "gemini-3.8-flash", during_intro_pricing).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
-	let p = pricing_at("gemini-3.7-flash", during_intro_pricing).unwrap();
+	let p = pricing_at(GeminiApi::Studio, "gemini-3.7-flash", during_intro_pricing).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
 	// Intro rate applies to 3.6 Flash too, through Dec 31, 2026
-	let p = pricing_at("gemini-3.6-flash", during_intro_pricing).unwrap();
+	let p = pricing_at(GeminiApi::Studio, "gemini-3.6-flash", during_intro_pricing).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
@@ -153,7 +208,7 @@ fn test_model_pricing() {
 #[test]
 fn test_cost_calculation() {
 	// 1M input + 0.5M output on gemini-2.5-flash: $0.30 + 0.5 * $2.50 = $1.55
-	let cost = calculate_usage_cost("gemini-2.5-flash", 1_000_000, 0, 0, 500_000).unwrap();
+	let cost = calculate_usage_cost(GeminiApi::Studio, "gemini-2.5-flash", 1_000_000, 0, 0, 500_000).unwrap();
 	assert!((cost - 1.55).abs() < 1e-9);
 }
 
@@ -161,22 +216,22 @@ fn test_cost_calculation() {
 fn test_pro_long_context_tier() {
 	// At or below 200K input, Pro bills the standard tier:
 	// 0.2M * $2.00 + 0.1M * $12.00 = $1.60
-	let short = calculate_usage_cost("gemini-3.1-pro", 200_000, 0, 0, 100_000).unwrap();
+	let short = calculate_usage_cost(GeminiApi::Studio, "gemini-3.1-pro", 200_000, 0, 0, 100_000).unwrap();
 	assert!((short - 1.60).abs() < 1e-9);
 
 	// Above 200K total input: 2x input/cache, 1.5x output.
 	// 0.200001M * $4.00 + 0.1M * $18.00 = $2.600004
-	let long = calculate_usage_cost("gemini-3.1-pro", 200_001, 0, 0, 100_000).unwrap();
+	let long = calculate_usage_cost(GeminiApi::Studio, "gemini-3.1-pro", 200_001, 0, 0, 100_000).unwrap();
 	assert!((long - 2.600004).abs() < 1e-9);
 
 	// Cache writes and reads count toward the threshold and get the 2x rate.
 	// 0.15M * $4.00 + 0.05M * $4.00 + 0.05M * $0.40 + 0.01M * $18.00 = $1.00
-	let cached = calculate_usage_cost("gemini-3.1-pro", 150_000, 50_000, 50_000, 10_000).unwrap();
+	let cached = calculate_usage_cost(GeminiApi::Studio, "gemini-3.1-pro", 150_000, 50_000, 50_000, 10_000).unwrap();
 	assert!((cached - 1.0).abs() < 1e-9);
 
 	// Flash has no long-context tier: 0.5M * $1.50 + 0.01M * $7.50 = $0.825 at the
 	// standard rate, half of it while the introductory rate lasts.
-	let flash = calculate_usage_cost("gemini-3.7-flash", 500_000, 0, 0, 10_000).unwrap();
+	let flash = calculate_usage_cost(GeminiApi::Studio, "gemini-3.7-flash", 500_000, 0, 0, 10_000).unwrap();
 	let share = crate::llm::utils::gemini_rate_share_at("gemini-3.7-flash", std::time::SystemTime::now());
 	assert!((flash - 0.825 * share).abs() < 1e-9);
 }

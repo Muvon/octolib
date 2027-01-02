@@ -31,7 +31,9 @@ use crate::llm::providers::openai_compat::{chat_completion, OpenAiCompatConfig};
 use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ModelPricing, ProviderResponse};
-use crate::llm::utils::{get_model_pricing, normalize_model_name, PricingTuple};
+use crate::llm::utils::{
+	gemini_pricing_at, get_model_pricing, is_gemini_4_generation, normalize_model_name, GeminiApi, PricingTuple,
+};
 use anyhow::{Context, Result};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use serde::{Deserialize, Serialize};
@@ -67,6 +69,8 @@ impl GoogleVertexProvider {
 /// Using ≤200K context tier prices. Format: (model, input, output, cache_write, cache_read)
 /// Matching is substring-based and first-match-wins: keep "-lite"/"-pro" variants
 /// before their shorter prefixes.
+/// Rows hold standard rates with cache writes at the input rate; `pricing_at`
+/// applies the introductory discount and the Gemini 4 cache-write rate.
 pub(super) const PRICING: &[PricingTuple] = &[
 	// Gemini 4 Argon — standard rates from Dec 1, 2026, after the introductory
 	// $2.00 / $10.00 (cache read $0.10) that ran through Nov 30 (pricing page,
@@ -161,13 +165,12 @@ pub(crate) fn setup_models() -> impl Iterator<Item = &'static str> {
 	})
 }
 
-/// Rates Google bills for `model` at `time`, with the introductory discount.
-pub(super) fn pricing_at(model: &str, time: SystemTime) -> Option<ModelPricing> {
+/// Rates `api` bills for `model` at `time`: the introductory discount and, from
+/// January 12, 2027, the Gemini 4 cache-write rate.
+pub(super) fn pricing_at(api: GeminiApi, model: &str, time: SystemTime) -> Option<ModelPricing> {
 	let (input, output, cache_write, cache_read) = get_model_pricing(model, PRICING)?;
-	Some(
-		ModelPricing::new(input, output, cache_write, cache_read)
-			.scaled(crate::llm::utils::gemini_rate_share_at(model, time)),
-	)
+	let standard = ModelPricing::new(input, output, cache_write, cache_read);
+	Some(gemini_pricing_at(api, model, standard, time))
 }
 
 /// Gemini Pro models bill a long-context tier above this many input tokens:
@@ -178,13 +181,14 @@ const LONG_CONTEXT_THRESHOLD: u64 = 200_000;
 
 /// Cost for a Gemini request, applying the >200K long-context tier for Pro models.
 pub(super) fn calculate_usage_cost(
+	api: GeminiApi,
 	model: &str,
 	regular_input_tokens: u64,
 	cache_write_tokens: u64,
 	cache_read_tokens: u64,
 	output_tokens: u64,
 ) -> Option<f64> {
-	let mut pricing = pricing_at(model, SystemTime::now())?;
+	let mut pricing = pricing_at(api, model, SystemTime::now())?;
 
 	let total_input_tokens = regular_input_tokens
 		.saturating_add(cache_write_tokens)
@@ -221,14 +225,6 @@ fn default_vertex_api_url(project: &str, location: &str) -> String {
 		_ => format!("{location}-aiplatform.googleapis.com"),
 	};
 	format!("https://{host}/v1/projects/{project}/locations/{location}/endpoints/openapi/chat/completions")
-}
-
-/// Whether a normalized id belongs to the Gemini 4 generation. Helium's id
-/// carries no version number, but Google lists it with the Gemini 4 models and
-/// serves it the same way: 1,048,576-token window, implicit caching, global
-/// endpoint (AI Studio models page and Vertex model page, read Dec 19, 2026).
-pub(super) fn is_gemini_4_generation(normalized: &str) -> bool {
-	normalized.contains("gemini-4") || normalized.contains("gemini-helium")
 }
 
 fn default_vertex_location(model: &str) -> &'static str {
@@ -581,7 +577,7 @@ impl AiProvider for GoogleVertexProvider {
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<ModelPricing> {
-		pricing_at(model, SystemTime::now())
+		pricing_at(GeminiApi::Vertex, model, SystemTime::now())
 	}
 
 	fn get_max_input_tokens(&self, model: &str) -> usize {
@@ -640,6 +636,7 @@ impl AiProvider for GoogleVertexProvider {
 		if let Some(usage) = &mut response.exchange.usage {
 			if usage.cost.is_none() {
 				usage.cost = calculate_usage_cost(
+					GeminiApi::Vertex,
 					&model,
 					usage.input_tokens,
 					usage.cache_write_tokens,

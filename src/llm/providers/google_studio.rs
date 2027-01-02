@@ -28,14 +28,14 @@
 
 use crate::errors::{api_error, config_error};
 use crate::llm::providers::google_vertex::{
-	calculate_usage_cost, fetch_available_models, gemini_max_input_tokens, get_cached_input_limit,
-	is_gemini_4_generation, is_model_cached, pricing_at, CachedModel,
+	calculate_usage_cost, fetch_available_models, gemini_max_input_tokens, get_cached_input_limit, is_model_cached,
+	pricing_at, CachedModel,
 };
 use crate::llm::providers::openai_compat::{chat_completion, OpenAiCompatConfig};
 use crate::llm::settings::Settings;
 use crate::llm::traits::AiProvider;
 use crate::llm::types::{ChatCompletionParams, ProviderResponse};
-use crate::llm::utils::normalize_model_name;
+use crate::llm::utils::{gemini_paid_cache_writes_started, is_gemini_4_generation, normalize_model_name, GeminiApi};
 use anyhow::Result;
 use serde::Deserialize;
 use tokio::sync::OnceCell;
@@ -80,6 +80,26 @@ static MODELS_CACHE: OnceCell<Vec<CachedModel>> = OnceCell::const_new();
 const MEASURED_CACHE_MODELS: &[&str] = &["gemini-3.8-flash", "gemini-3.6-flash"];
 const MEASURED_CACHE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
+// From January 12, 2027 Google keeps a written Gemini 4 prefix readable for "a
+// default minimum window (TTL) of 5 minutes", and a read restarts it ("as the
+// cache lifetime refreshes"):
+// <https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes>,
+// read Jan 2, 2027. This is Google's stated floor, not a measurement: it cannot
+// be probed before that date, and the measurements above hold until then.
+const GEMINI_4_MINIMUM_CACHE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// How long a prompt cache written for `model` at `time` is known to survive unused.
+fn cache_lifetime_at(model: &str, time: std::time::SystemTime) -> Option<std::time::Duration> {
+	let normalized = normalize_model_name(model);
+	if is_gemini_4_generation(&normalized) && gemini_paid_cache_writes_started(time) {
+		return Some(GEMINI_4_MINIMUM_CACHE_LIFETIME);
+	}
+	MEASURED_CACHE_MODELS
+		.iter()
+		.any(|measured| normalized.contains(measured))
+		.then_some(MEASURED_CACHE_LIFETIME)
+}
+
 fn supports_discovered_model(cache: &OnceCell<Vec<CachedModel>>, model: &str) -> bool {
 	if model.is_empty() {
 		return false;
@@ -118,13 +138,9 @@ impl AiProvider for GoogleStudioProvider {
 		is_gemini_4_generation(&normalized) || normalized.contains("gemini-3") || normalized.contains("gemini-2.5")
 	}
 
-	/// See `MEASURED_CACHE_MODELS` for the evidence.
+	/// See `MEASURED_CACHE_MODELS` and `GEMINI_4_MINIMUM_CACHE_LIFETIME` for the evidence.
 	fn cache_lifetime(&self, model: &str, _use_long_cache: bool) -> Option<std::time::Duration> {
-		let normalized = normalize_model_name(model);
-		MEASURED_CACHE_MODELS
-			.iter()
-			.any(|measured| normalized.contains(measured))
-			.then_some(MEASURED_CACHE_LIFETIME)
+		cache_lifetime_at(model, std::time::SystemTime::now())
 	}
 
 	fn supports_vision(&self, model: &str) -> bool {
@@ -140,7 +156,7 @@ impl AiProvider for GoogleStudioProvider {
 	}
 
 	fn get_model_pricing(&self, model: &str) -> Option<crate::llm::types::ModelPricing> {
-		pricing_at(model, std::time::SystemTime::now())
+		pricing_at(GeminiApi::Studio, model, std::time::SystemTime::now())
 	}
 
 	fn get_max_input_tokens(&self, model: &str) -> usize {
@@ -184,6 +200,7 @@ impl AiProvider for GoogleStudioProvider {
 		if let Some(ref mut usage) = response.exchange.usage {
 			if usage.cost.is_none() {
 				usage.cost = calculate_usage_cost(
+					GeminiApi::Studio,
 					&model,
 					usage.input_tokens,
 					usage.cache_write_tokens,

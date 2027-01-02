@@ -270,6 +270,48 @@ fn gemini_intro_share_ends_with_december_2026() {
 }
 
 #[test]
+fn gemini_4_cache_writes_are_paid_from_january_12_2027() {
+	// Eleven days after the introductory rates end: 2027-01-12 00:00:00 UTC.
+	assert_eq!(
+		GEMINI_PAID_CACHE_WRITES_START_UNIX_SECS,
+		GEMINI_INTRO_END_UNIX_SECS + 11 * 86_400
+	);
+	let start = std::time::UNIX_EPOCH + std::time::Duration::from_secs(GEMINI_PAID_CACHE_WRITES_START_UNIX_SECS);
+	let last_free_second = start - std::time::Duration::from_secs(1);
+	assert!(!gemini_paid_cache_writes_started(last_free_second));
+	assert!(gemini_paid_cache_writes_started(start));
+
+	for (api, model, share_from_start) in [
+		(GeminiApi::Studio, "gemini-4-neon", 1.25),
+		(GeminiApi::Studio, "google/gemini-4-carbon", 1.25),
+		(GeminiApi::Studio, "Gemini-4-Argon", 1.25),
+		(GeminiApi::Studio, "gemini-helium", 1.25),
+		(GeminiApi::Vertex, "gemini-4-neon", 1.25),
+		(GeminiApi::Vertex, "gemini-4-hydrogen", 1.25),
+		(GeminiApi::Vertex, "gemini-4-helium", 1.25),
+		// Vertex lists no cache-write rate for these two.
+		(GeminiApi::Vertex, "gemini-4-carbon", 1.0),
+		(GeminiApi::Vertex, "gemini-4-argon", 1.0),
+		// Older models keep writes at the input rate.
+		(GeminiApi::Studio, "gemini-3.8-flash", 1.0),
+		(GeminiApi::Vertex, "gemini-2.5-flash", 1.0),
+		(GeminiApi::Studio, "", 1.0),
+	] {
+		let before = gemini_cache_write_share_at(api, model, last_free_second);
+		let after = gemini_cache_write_share_at(api, model, start);
+		assert_eq!((before, after), (1.0, share_from_start), "{api:?} {model}");
+	}
+
+	// Only the write rate moves.
+	let standard = crate::llm::types::ModelPricing::new(3.00, 15.00, 3.00, 0.15);
+	let dated = gemini_pricing_at(GeminiApi::Vertex, "gemini-4-neon", standard, start);
+	assert_eq!(dated.input_price_per_1m, 3.00);
+	assert_eq!(dated.output_price_per_1m, 15.00);
+	assert_eq!(dated.cache_write_price_per_1m, 3.75);
+	assert_eq!(dated.cache_read_price_per_1m, 0.15);
+}
+
+#[test]
 fn test_normalize_tool_schema_keeps_real_unions() {
 	// A genuine multi-branch union has nothing to collapse to and is left
 	// as authored (octobrain's `remember.query`: string or array).

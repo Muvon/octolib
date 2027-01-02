@@ -43,7 +43,7 @@ fn introductory_rates_double_on_january_1_2027() {
 		("gemini-robotics-er-2-preview", 1.00, 5.00, 0.10),
 	] {
 		for (time, factor) in [(last_second, 1.0), (cutoff, 2.0)] {
-			let p = pricing_at(model, time).unwrap();
+			let p = pricing_at(GeminiApi::Vertex, model, time).unwrap();
 			assert_eq!(p.input_price_per_1m, input * factor, "{model}");
 			assert_eq!(p.output_price_per_1m, output * factor, "{model}");
 			assert_eq!(p.cache_write_price_per_1m, input * factor, "{model}");
@@ -52,9 +52,49 @@ fn introductory_rates_double_on_january_1_2027() {
 	}
 	// No introductory rate on these.
 	for (model, input) in [("gemini-3.8-flash-cyber", 1.50), ("gemini-4-helium", 1.50)] {
-		assert_eq!(pricing_at(model, last_second).unwrap().input_price_per_1m, input);
-		assert_eq!(pricing_at(model, cutoff).unwrap().input_price_per_1m, input);
+		assert_eq!(
+			pricing_at(GeminiApi::Vertex, model, last_second)
+				.unwrap()
+				.input_price_per_1m,
+			input
+		);
+		assert_eq!(
+			pricing_at(GeminiApi::Vertex, model, cutoff).unwrap().input_price_per_1m,
+			input
+		);
 	}
+}
+
+/// Vertex bills cache writes at 1.25x input from Jan 12, 2027 on Neon, Hydrogen
+/// and Helium, and lists no write rate for Carbon and Argon (pricing page, read
+/// Jan 2, 2027).
+#[test]
+fn gemini_4_cache_writes_cost_more_from_january_12_2027() {
+	// 2027-01-11 23:59:59 UTC and the second after it.
+	let last_free_second = UNIX_EPOCH + std::time::Duration::from_secs(1_799_711_999);
+	let start = UNIX_EPOCH + std::time::Duration::from_secs(1_799_712_000);
+	for (model, input, write_from_start) in [
+		("gemini-4-neon", 3.00, 3.75),
+		("gemini-4-hydrogen", 1.50, 1.875),
+		("gemini-helium", 1.50, 1.875),
+		("gemini-4-helium", 1.50, 1.875),
+		("gemini-4-carbon", 4.00, 4.00),
+		("gemini-4-argon", 4.00, 4.00),
+		("gemini-3.8-flash", 1.50, 1.50),
+	] {
+		let before = pricing_at(GeminiApi::Vertex, model, last_free_second).unwrap();
+		let after = pricing_at(GeminiApi::Vertex, model, start).unwrap();
+		assert_eq!(before.cache_write_price_per_1m, input, "{model}");
+		assert_eq!(after.cache_write_price_per_1m, write_from_start, "{model}");
+		// Nothing else moves.
+		assert_eq!(after.input_price_per_1m, before.input_price_per_1m, "{model}");
+		assert_eq!(after.output_price_per_1m, before.output_price_per_1m, "{model}");
+		assert_eq!(after.cache_read_price_per_1m, before.cache_read_price_per_1m, "{model}");
+	}
+
+	// 1M tokens written on Neon cost $3.75 from the start.
+	let neon = pricing_at(GeminiApi::Vertex, "gemini-4-neon", start).unwrap();
+	assert!((neon.calculate_cost(0, 1_000_000, 0, 0) - 3.75).abs() < 1e-9);
 }
 
 #[test]
@@ -90,8 +130,10 @@ fn test_model_pricing() {
 	let p = provider.get_model_pricing("gemini-helium").unwrap();
 	assert_eq!(p.input_price_per_1m, 1.50);
 	assert_eq!(p.output_price_per_1m, 7.50);
-	assert_eq!(p.cache_write_price_per_1m, 1.50);
 	assert_eq!(p.cache_read_price_per_1m, 0.075);
+	// The write rate rises on Jan 12, 2027, so it is pinned on a fixed day.
+	let dated = pricing_at(GeminiApi::Vertex, "gemini-helium", during_intro_pricing()).unwrap();
+	assert_eq!(dated.cache_write_price_per_1m, 1.50);
 	assert!(provider.supports_caching("gemini-helium"));
 
 	// Helium's second id.
@@ -114,16 +156,16 @@ fn test_model_pricing() {
 	assert!(provider.get_model_pricing("gemini-3.5-flash").is_none());
 	assert!(provider.get_model_pricing("gemini-2.5-pro").is_none());
 
-	let p = pricing_at("gemini-3.8-flash", during_intro_pricing()).unwrap();
+	let p = pricing_at(GeminiApi::Vertex, "gemini-3.8-flash", during_intro_pricing()).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
-	let p = pricing_at("gemini-3.7-flash", during_intro_pricing()).unwrap();
+	let p = pricing_at(GeminiApi::Vertex, "gemini-3.7-flash", during_intro_pricing()).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
 	// Intro rate applies to 3.6 Flash too, through Dec 31, 2026
-	let p = pricing_at("gemini-3.6-flash", during_intro_pricing()).unwrap();
+	let p = pricing_at(GeminiApi::Vertex, "gemini-3.6-flash", during_intro_pricing()).unwrap();
 	assert_eq!(p.input_price_per_1m, 0.75);
 	assert_eq!(p.output_price_per_1m, 3.75);
 
@@ -149,7 +191,12 @@ fn test_model_pricing() {
 	assert_eq!(p.output_price_per_1m, 9.00);
 	assert!(provider.get_model_pricing("gemini-omni-flash-preview").is_some());
 
-	let p = pricing_at("gemini-robotics-er-2-preview", during_intro_pricing()).unwrap();
+	let p = pricing_at(
+		GeminiApi::Vertex,
+		"gemini-robotics-er-2-preview",
+		during_intro_pricing(),
+	)
+	.unwrap();
 	assert_eq!(p.input_price_per_1m, 1.00);
 	assert_eq!(p.output_price_per_1m, 5.00);
 	assert_eq!(p.cache_read_price_per_1m, 0.10);
@@ -298,7 +345,7 @@ fn december_2026_rows_are_priced_without_shadowing_existing_rows() {
 		// Still priced as the flash-lite text row, as before.
 		("gemini-3.1-flash-lite-image", 0.25, 1.50, 0.025),
 	] {
-		let p = pricing_at(model, during_intro_pricing()).unwrap();
+		let p = pricing_at(GeminiApi::Vertex, model, during_intro_pricing()).unwrap();
 		assert_eq!(p.input_price_per_1m, input, "{model}");
 		assert_eq!(p.output_price_per_1m, output, "{model}");
 		assert_eq!(p.cache_read_price_per_1m, cache_read, "{model}");

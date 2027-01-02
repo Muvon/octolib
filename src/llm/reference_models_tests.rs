@@ -474,8 +474,9 @@ fn every_capability_entry_is_reachable() {
 fn every_pricing_entry_is_reachable() {
 	for entry in REFERENCE_MODELS {
 		if let Some(standard) = entry.pricing {
-			// Rows hold standard rates; lookups apply Google's introductory discount.
-			let expected = standard.scaled(gemini_rate_share_at(entry.pattern, std::time::SystemTime::now()));
+			// Rows hold standard rates; lookups apply Google's dated rates.
+			let now = std::time::SystemTime::now();
+			let expected = gemini_pricing_at(GeminiApi::Vertex, entry.pattern, standard, now);
 			let actual =
 				get_reference_pricing(entry.pattern).unwrap_or_else(|| panic!("missing pricing for {}", entry.pattern));
 			assert_same_pricing(actual, expected);
@@ -904,7 +905,10 @@ fn november_2026_additions_resolve_with_documented_capabilities_and_pricing() {
 		),
 	] {
 		assert_same_capabilities(get_reference_capabilities(model).unwrap(), capabilities.unwrap());
-		assert_same_pricing(get_reference_pricing(model).unwrap(), pricing.unwrap());
+		// Rows hold standard rates; lookups apply Google's dated rates.
+		let now = std::time::SystemTime::now();
+		let dated = gemini_pricing_at(GeminiApi::Vertex, model, pricing.unwrap(), now);
+		assert_same_pricing(get_reference_pricing(model).unwrap(), dated);
 	}
 }
 
@@ -935,7 +939,34 @@ fn late_november_2026_gemini_models_resolve_with_documented_capabilities_and_pri
 		),
 	] {
 		assert_same_capabilities(get_reference_capabilities(model).unwrap(), capabilities.unwrap());
-		assert_same_pricing(get_reference_pricing(model).unwrap(), pricing.unwrap());
+		// Rows hold standard rates; lookups apply Google's dated rates.
+		let now = std::time::SystemTime::now();
+		let dated = gemini_pricing_at(GeminiApi::Vertex, model, pricing.unwrap(), now);
+		assert_same_pricing(get_reference_pricing(model).unwrap(), dated);
+	}
+}
+
+/// Reference rows follow Vertex's cache-write rate: 1.25x input from Jan 12, 2027
+/// on Neon, Hydrogen and Helium, none on Carbon and Argon.
+#[test]
+fn gemini_4_reference_cache_writes_cost_more_from_january_12_2027() {
+	// 2027-01-11 23:59:59 UTC and the second after it.
+	let last_free_second = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_799_711_999);
+	let start = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_799_712_000);
+	for (model, input, write_from_start) in [
+		("google/gemini-4-neon", 3.00, 3.75),
+		("google/gemini-4-hydrogen", 1.50, 1.875),
+		("google/gemini-helium", 1.50, 1.875),
+		("~google/gemini-helium-latest", 1.50, 1.875),
+		("gemini-4-helium", 1.50, 1.875),
+		("google/gemini-4-carbon", 4.00, 4.00),
+		("google/gemini-4-argon", 4.00, 4.00),
+	] {
+		let before = get_reference_pricing_at(model, last_free_second).unwrap();
+		let after = get_reference_pricing_at(model, start).unwrap();
+		assert_eq!(before.cache_write_price_per_1m, input, "{model}");
+		assert_eq!(after.cache_write_price_per_1m, write_from_start, "{model}");
+		assert_eq!(after.input_price_per_1m, input, "{model}");
 	}
 }
 
@@ -995,7 +1026,10 @@ fn mid_december_2026_models_resolve_with_documented_capabilities_and_pricing() {
 		),
 	] {
 		assert_same_capabilities(get_reference_capabilities(model).unwrap(), capabilities.unwrap());
-		assert_same_pricing(get_reference_pricing(model).unwrap(), pricing.unwrap());
+		// Rows hold standard rates; lookups apply Google's dated rates.
+		let now = std::time::SystemTime::now();
+		let dated = gemini_pricing_at(GeminiApi::Vertex, model, pricing.unwrap(), now);
+		assert_same_pricing(get_reference_pricing(model).unwrap(), dated);
 	}
 }
 

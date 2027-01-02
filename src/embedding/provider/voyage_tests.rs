@@ -244,10 +244,10 @@ async fn a_multimodal_model_uses_its_own_endpoint_with_one_text_item_per_input()
 	}
 }
 
-/// `/contextualizedembeddings` rejects a document or a request over 32,000
-/// Voyage tokens instead of truncating it. Voyage counts up to 3 times the
-/// tokens counted here (long numbers), so both have to stay under the limit
-/// with that added.
+/// `/contextualizedembeddings` rejects a document over 32,000 Voyage tokens
+/// instead of truncating it. Voyage counts up to 3 times the tokens counted
+/// here (long numbers), so every request has to stay under that limit with
+/// that added.
 #[tokio::test]
 async fn a_contextualized_request_stays_under_the_limit_in_voyage_tokens() {
 	// One text over the limit by itself, and two that only fit one by one.

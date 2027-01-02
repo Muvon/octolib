@@ -14,7 +14,7 @@
 
 //! Voyage AI embedding provider implementation
 
-use anyhow::Result;
+use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 
 use super::super::types::InputType;
@@ -91,15 +91,23 @@ impl VoyageProviderImpl {
 	/// totals from docs.voyageai.com/reference/embeddings-api. A model without a
 	/// documented total gets the lowest one. `voyage-code-2` has left the docs;
 	/// its 16,000 is from Anthropic's Voyage cookbook.
+	///
+	/// `/contextualizedembeddings` takes 32,000 tokens per document and per
+	/// request and, unlike the other endpoints, cannot truncate: going over is an
+	/// error. Voyage counts 1.1-1.2 times the tokens of tiktoken on average
+	/// (docs.voyageai.com/docs/tokenization), but up to 3 times for long numbers:
+	/// tiktoken packs three digits into a token, Voyage one. Hence the lower 10,000.
 	fn limits(model: &str) -> RequestLimits {
 		RequestLimits {
 			input_tokens: match model {
+				"voyage-context-4" | "voyage-context-3" => 10_000,
 				"voyage-2" => 4_000,
 				"voyage-code-2" | "voyage-law-2" => 16_000,
 				_ => 32_000,
 			},
 			request_inputs: 1_000,
 			request_tokens: match model {
+				"voyage-context-4" | "voyage-context-3" => 10_000,
 				"voyage-4-lite" | "voyage-3.5-lite" => 1_000_000,
 				"voyage-4" | "voyage-3.5" | "voyage-2" => 320_000,
 				_ => 120_000,
@@ -155,7 +163,77 @@ impl EmbeddingProvider for VoyageProviderImpl {
 /// Voyage AI provider implementation
 pub struct VoyageProvider;
 
-const EMBEDDINGS_URL: &str = "https://api.voyageai.com/v1/embeddings";
+const API_BASE_URL: &str = "https://api.voyageai.com/v1";
+
+/// Each Voyage endpoint serves only its own models, with its own request shape.
+#[derive(Clone, Copy)]
+enum Endpoint {
+	Embeddings,
+	Contextualized,
+	Multimodal,
+}
+
+impl Endpoint {
+	fn of(model: &str) -> Self {
+		match model {
+			"voyage-context-4" | "voyage-context-3" => Self::Contextualized,
+			"voyage-multimodal-3.5" => Self::Multimodal,
+			_ => Self::Embeddings,
+		}
+	}
+
+	fn path(self) -> &'static str {
+		match self {
+			Self::Embeddings => "embeddings",
+			Self::Contextualized => "contextualizedembeddings",
+			Self::Multimodal => "multimodalembeddings",
+		}
+	}
+
+	fn request_body(self, model: &str, texts: Vec<String>) -> Value {
+		match self {
+			Self::Embeddings => json!({ "input": texts, "model": model }),
+			// Each text is its own document, so its vector does not depend on
+			// the other texts in the batch.
+			Self::Contextualized => {
+				let inputs: Vec<[String; 1]> = texts.into_iter().map(|text| [text]).collect();
+				json!({ "inputs": inputs, "model": model })
+			}
+			Self::Multimodal => {
+				let inputs: Vec<Value> = texts
+					.into_iter()
+					.map(|text| json!({ "content": [{ "type": "text", "text": text }] }))
+					.collect();
+				json!({ "inputs": inputs, "model": model })
+			}
+		}
+	}
+
+	fn rows(self, response: &Value, inputs: usize) -> Result<Vec<Vec<f32>>> {
+		match self {
+			Self::Embeddings | Self::Multimodal => super::embedding_rows("voyage", response, inputs),
+			Self::Contextualized => contextualized_rows(response, inputs),
+		}
+	}
+}
+
+/// Read a `/contextualizedembeddings` reply to documents of one chunk each:
+/// one group per document, each holding one row.
+fn contextualized_rows(response: &Value, inputs: usize) -> Result<Vec<Vec<f32>>> {
+	let groups = response["data"]
+		.as_array()
+		.context("Failed to get embeddings array from voyage response")?;
+	ensure!(
+		groups.len() == inputs,
+		"voyage returned {} embeddings for {inputs} inputs",
+		groups.len()
+	);
+	let mut rows = Vec::with_capacity(inputs);
+	for group in groups {
+		rows.extend(super::embedding_rows("voyage", group, 1)?);
+	}
+	Ok(rows)
+}
 
 impl VoyageProvider {
 	pub async fn generate_embeddings(contents: &str, model: &str) -> Result<(Vec<f32>, EmbeddingUsage)> {
@@ -173,13 +251,13 @@ impl VoyageProvider {
 		model: &str,
 		input_type: InputType,
 	) -> Result<(Vec<Vec<f32>>, EmbeddingUsage)> {
-		Self::generate_embeddings_batch_at(EMBEDDINGS_URL, texts, model, input_type).await
+		Self::generate_embeddings_batch_at(API_BASE_URL, texts, model, input_type).await
 	}
 
-	/// [`Self::generate_embeddings_batch`] against an explicit endpoint, so
+	/// [`Self::generate_embeddings_batch`] against an explicit base URL, so
 	/// tests can serve the request from a loopback server.
 	async fn generate_embeddings_batch_at(
-		endpoint: &str,
+		base_url: &str,
 		texts: Vec<String>,
 		model: &str,
 		input_type: InputType,
@@ -191,10 +269,8 @@ impl VoyageProvider {
 		let voyage_api_key = super::require_api_key("VOYAGE_API_KEY")?;
 
 		// Build request body with optional input_type
-		let mut request_body = json!({
-			"input": texts,
-			"model": model,
-		});
+		let endpoint = Endpoint::of(model);
+		let mut request_body = endpoint.request_body(model, texts);
 
 		// Add input_type if specified (Voyage API native support)
 		if let Some(input_type_str) = input_type.as_api_str() {
@@ -204,14 +280,14 @@ impl VoyageProvider {
 		let response_json: Value = super::request::send_json(
 			"voyage",
 			http_client()
-				.post(endpoint)
+				.post(format!("{base_url}/{}", endpoint.path()))
 				.header("Authorization", format!("Bearer {}", voyage_api_key))
 				.header("Content-Type", "application/json")
 				.json(&request_body),
 		)
 		.await?;
 
-		let embeddings = super::embedding_rows("voyage", &response_json, input_count)?;
+		let embeddings = endpoint.rows(&response_json, input_count)?;
 
 		let input_tokens = response_json["usage"]["total_tokens"].as_u64().unwrap_or(est_tokens);
 		Ok((embeddings, EmbeddingUsage::from_tokens(model, input_tokens)))

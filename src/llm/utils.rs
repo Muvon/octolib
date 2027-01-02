@@ -84,6 +84,68 @@ pub(crate) fn gemini_rate_share_at(model: &str, time: std::time::SystemTime) -> 
 	}
 }
 
+/// Whether a normalized id belongs to the Gemini 4 generation. Helium's id
+/// carries no version number, but Google lists it with the Gemini 4 models and
+/// serves it the same way: 1,048,576-token window, implicit caching, global
+/// endpoint (AI Studio models page and Vertex model page, read Dec 19, 2026).
+pub(crate) fn is_gemini_4_generation(normalized: &str) -> bool {
+	normalized.contains("gemini-4") || normalized.contains("gemini-helium")
+}
+
+/// The Google API that bills a Gemini request. The two publish different
+/// cache-write rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GeminiApi {
+	Studio,
+	Vertex,
+}
+
+/// Google bills tokens written to a Gemini 4 model's cache at 1.25x the input
+/// rate "starting January 12, 2027"; until then a write has no surcharge
+/// (<https://ai.google.dev/gemini-api/docs/caching#gemini-4-caching-pricing-changes>,
+/// read Jan 2, 2027). The page names no time zone; the start here is midnight UTC.
+const GEMINI_PAID_CACHE_WRITES_START_UNIX_SECS: u64 = 1_799_712_000;
+const GEMINI_PAID_CACHE_WRITE_SHARE: f64 = 1.25;
+/// AI Studio applies the write rate to "all Gemini 4 models". Vertex prices it
+/// for Neon, Hydrogen and Helium (footnote "Pricing for cache write effective
+/// January 12, 2027") and lists "N/A" for these two
+/// (<https://cloud.google.com/vertex-ai/generative-ai/pricing>, read Jan 2, 2027).
+const VERTEX_UNPRICED_CACHE_WRITE_MODELS: &[&str] = &["gemini-4-argon", "gemini-4-carbon"];
+
+/// Whether Google's paid cache writes for Gemini 4 models have started at `time`.
+pub(crate) fn gemini_paid_cache_writes_started(time: std::time::SystemTime) -> bool {
+	let since_epoch = time.duration_since(std::time::UNIX_EPOCH);
+	since_epoch.is_ok_and(|elapsed| elapsed.as_secs() >= GEMINI_PAID_CACHE_WRITES_START_UNIX_SECS)
+}
+
+/// The multiple of its input rate `api` bills for tokens `model` writes to the
+/// cache at `time`.
+pub(crate) fn gemini_cache_write_share_at(api: GeminiApi, model: &str, time: std::time::SystemTime) -> f64 {
+	let name = normalize_model_name(model);
+	let unpriced_on_vertex = VERTEX_UNPRICED_CACHE_WRITE_MODELS
+		.iter()
+		.any(|unpriced| name.contains(unpriced));
+	let priced = is_gemini_4_generation(&name) && !(api == GeminiApi::Vertex && unpriced_on_vertex);
+	if priced && gemini_paid_cache_writes_started(time) {
+		GEMINI_PAID_CACHE_WRITE_SHARE
+	} else {
+		1.0
+	}
+}
+
+/// `standard` rates as `api` bills `model` at `time`: the introductory discount,
+/// then the cache-write rate.
+pub(crate) fn gemini_pricing_at(
+	api: GeminiApi,
+	model: &str,
+	standard: crate::llm::types::ModelPricing,
+	time: std::time::SystemTime,
+) -> crate::llm::types::ModelPricing {
+	let mut pricing = standard.scaled(gemini_rate_share_at(model, time));
+	pricing.cache_write_price_per_1m *= gemini_cache_write_share_at(api, model, time);
+	pricing
+}
+
 /// Check if a model is supported based on the pricing table.
 ///
 /// For known providers (OpenAI, Anthropic, DeepSeek, Moonshot, MiniMax, Google, Zai),

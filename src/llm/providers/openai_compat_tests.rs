@@ -1179,6 +1179,73 @@ fn google_argon_and_studio_carbon_thinking_levels_and_summary_request() {
 	assert_eq!(body, serde_json::json!({"reasoning_effort":"high"}));
 }
 
+/// Live on Jan 2, 2027 AI Studio took the opt-out under `extra_body.google` and
+/// answered 400 to a top-level `cache_control`.
+#[test]
+fn cache_mode_off_reaches_gemini_4_on_ai_studio_only() {
+	use crate::llm::types::CacheMode;
+	let off = serde_json::json!({ "mode": "off" });
+	for model in ["gemini-4-neon", "gemini-4-hydrogen", "Gemini-Helium"] {
+		let mut body = serde_json::json!({ "model": model });
+		apply_cache_mode(&mut body, "google-studio", model, Some(CacheMode::Off));
+		let expected = serde_json::json!({ "model": model, "extra_body": { "google": { "cache_control": off } } });
+		assert_eq!(body, expected, "{model}");
+	}
+
+	// Nothing is sent for the default, for older models, or to other providers.
+	for (provider, model, mode) in [
+		("google-studio", "gemini-4-neon", None),
+		("google-studio", "gemini-4-neon", Some(CacheMode::Auto)),
+		("google-studio", "gemini-3.8-flash", Some(CacheMode::Off)),
+		("google-vertex", "gemini-4-neon", Some(CacheMode::Off)),
+		("openrouter", "google/gemini-4-neon", Some(CacheMode::Off)),
+	] {
+		let mut body = serde_json::json!({ "model": model });
+		apply_cache_mode(&mut body, provider, model, mode);
+		let untouched = serde_json::json!({ "model": model });
+		assert_eq!(body, untouched, "{provider} {model} {mode:?}");
+	}
+}
+
+/// The opt-out travels in the object `apply_reasoning_effort` fills with the
+/// thinking settings, and leaves them in place.
+#[tokio::test]
+async fn cache_mode_off_is_sent_beside_the_thinking_settings() {
+	use crate::llm::types::CacheMode;
+	use crate::test_support::mock_http::MockHttp;
+	let wire = concat!(
+		"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n",
+		"data: [DONE]\n\n"
+	);
+	let mock = MockHttp::start(vec![(200, wire.to_owned())]);
+	let mut params = ChatCompletionParams::new(&[], "gemini-4-carbon", 100).with_cache_mode(CacheMode::Off);
+	params.max_retries = 0;
+	chat_completion(
+		OpenAiCompatConfig {
+			provider_name: "google-studio",
+			usage_fallback_cost: None,
+			use_response_cost: true,
+			enforces_response_schema: true,
+			supports_required_tool_choice: false,
+			supports_parallel_tool_calls: true,
+			cache_marker: None,
+		},
+		"mock-key".to_owned(),
+		mock.url.clone(),
+		params,
+	)
+	.await
+	.unwrap();
+	let body: serde_json::Value = serde_json::from_str(&mock.requests()[0].body).unwrap();
+	let google = &body["extra_body"]["google"];
+	assert_eq!(google["cache_control"], serde_json::json!({ "mode": "off" }));
+	assert_eq!(
+		google["thinking_config"],
+		serde_json::json!({ "include_thoughts": true })
+	);
+	assert!(body.get("cache_control").is_none());
+}
+
 #[test]
 fn google_thought_tags_preserve_answer_and_truncation() {
 	for tag in ["think", "thought"] {

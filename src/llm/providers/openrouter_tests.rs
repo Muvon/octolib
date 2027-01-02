@@ -303,8 +303,6 @@ fn december_2026_router_pricing() {
 		("~deepseek/deepseek-v4-flash-latest", 0.06, 0.18, 0.06, 0.015),
 		("deepseek/deepseek-v4-pro", 0.888188, 1.5082, 0.888188, 0.2),
 		// Catalog, Dec 19, 2026.
-		("google/gemini-helium", 1.5, 7.5, 1.5, 0.075),
-		("~google/gemini-helium-latest", 1.5, 7.5, 1.5, 0.075),
 		("google/gemini-helium:batch", 0.75, 3.75, 0.75, 0.0375),
 		("prime-intellect/intellect-4", 0.10, 0.40, 0.10, 0.01),
 		("prime-intellect/intellect-4:free", 0.0, 0.0, 0.0, 0.0),
@@ -333,6 +331,26 @@ fn december_2026_router_pricing() {
 			(input, output, write, read),
 			"{model}"
 		);
+	}
+}
+
+/// Helium routes are priced from Google's table (catalog, Dec 19, 2026), so
+/// their cache-write rate follows Google's: 1.25x input from Jan 12, 2027.
+#[test]
+fn helium_routes_follow_googles_cache_write_rate() {
+	let provider = OpenRouterProvider::new();
+	let now = std::time::SystemTime::now();
+	for model in [
+		"google/gemini-helium",
+		"~google/gemini-helium-latest",
+		"google/gemini-4-helium",
+	] {
+		let share = crate::llm::utils::gemini_cache_write_share_at(crate::llm::utils::GeminiApi::Vertex, model, now);
+		let p = provider.get_model_pricing(model).unwrap();
+		assert_eq!(p.input_price_per_1m, 1.5, "{model}");
+		assert_eq!(p.output_price_per_1m, 7.5, "{model}");
+		assert_eq!(p.cache_write_price_per_1m, 1.5 * share, "{model}");
+		assert_eq!(p.cache_read_price_per_1m, 0.075, "{model}");
 	}
 }
 
@@ -1001,7 +1019,6 @@ fn december_2026_routes_are_priced_on_the_aggregator_route() {
 		("~google/gemini-flash-latest", 1.5, 7.5, 1.5, 0.075),
 		("inclusionai/ling-3.2-flash", 0.30, 0.90, 0.30, 0.06),
 		("baidu/ernie-5.5-flash-preview", 0.28, 1.13, 0.28, 0.028),
-		("google/gemini-4-helium", 1.50, 7.50, 1.50, 0.075),
 		("deepseek/deepseek-v4.1-flash-1017", 0.045, 0.25, 0.045, 0.0025),
 		("deepseek/deepseek-v4.1-flash", 0.05, 0.24, 0.05, 0.018),
 		("openai/gpt-6.2-cyber", 40.00, 200.00, 50.00, 2.00),

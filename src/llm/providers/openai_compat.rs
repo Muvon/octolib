@@ -401,6 +401,12 @@ async fn chat_completion_raw(
 		&params.model,
 		params.reasoning_effort,
 	);
+	apply_cache_mode(
+		&mut request_body,
+		config.provider_name,
+		&params.model,
+		params.cache_mode,
+	);
 
 	if let Some(tools) = &params.tools {
 		if !tools.is_empty() {
@@ -460,6 +466,30 @@ fn configure_streaming(provider: &str, api_url: &str, request: &mut serde_json::
 		request["stream_options"] = serde_json::json!({"include_usage": true});
 	}
 	Ok(())
+}
+
+/// Turns off cache writes for one request to a Gemini 4 model on AI Studio.
+///
+/// Probed live on Jan 2, 2027 with `gemini-4-hydrogen` on the OpenAI-compatible
+/// endpoint: `extra_body.google.cache_control` took `{"mode": "off"}` and
+/// `{"mode": "auto"}` (HTTP 200) and refused an unknown mode (HTTP 400, naming
+/// `RequestCacheControl.Mode`); the same object at the top level of the body was
+/// refused as an unknown field (HTTP 400). `gemini-helium`, `gemini-4-neon` and
+/// `gemini-4-carbon` took `off` as well. Google documents the setting for its
+/// Interactions API and says it takes effect on January 12, 2027
+/// (<https://ai.google.dev/gemini-api/docs/caching#opt-out-cache-writes>).
+/// Vertex is left out: its endpoint was not probed.
+fn apply_cache_mode(
+	request_body: &mut serde_json::Value,
+	provider_name: &str,
+	model: &str,
+	cache_mode: Option<crate::llm::types::CacheMode>,
+) {
+	let gemini_4_on_studio = provider_name == "google-studio"
+		&& crate::llm::utils::is_gemini_4_generation(&crate::llm::utils::normalize_model_name(model));
+	if gemini_4_on_studio && cache_mode == Some(crate::llm::types::CacheMode::Off) {
+		request_body["extra_body"]["google"]["cache_control"] = serde_json::json!({ "mode": "off" });
+	}
 }
 
 fn apply_reasoning_effort(

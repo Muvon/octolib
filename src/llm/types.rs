@@ -55,15 +55,18 @@ pub enum ToolResultStatus {
 	Failed,
 }
 
-/// Per-request prompt-cache write behavior.
+/// Whether a request may write to the provider's prompt cache.
 ///
-/// `None` on [`ChatCompletionParams::cache_mode`] and [`CacheMode::Auto`]
-/// both preserve the provider's default behavior.
+/// Only Gemini 4 models on Google AI Studio take this setting; every other
+/// provider and model ignores it. `None` on [`ChatCompletionParams::cache_mode`]
+/// and [`CacheMode::Auto`] both keep the provider's default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CacheMode {
-	/// Use the provider's default cache-write behavior.
+	/// Keep the provider's default cache writes.
 	Auto,
-	/// Disable cache writes for this request. Cacheable input bills as regular input.
+	/// Write nothing to the cache on this request; prefixes already cached are
+	/// still read. Google bills the input at its base rate instead of the
+	/// cache-write rate.
 	Off,
 }
 
@@ -1083,7 +1086,8 @@ impl ChatCompletionParams {
 	/// Set prompt-cache write behavior for this request.
 	///
 	/// The default and [`CacheMode::Auto`] add nothing to provider requests.
-	/// [`CacheMode::Off`] disables writes on providers that expose that control.
+	/// [`CacheMode::Off`] turns off cache writes for Gemini 4 models on Google AI
+	/// Studio; other providers ignore it.
 	pub fn with_cache_mode(mut self, mode: CacheMode) -> Self {
 		self.cache_mode = Some(mode);
 		self

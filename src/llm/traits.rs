@@ -192,7 +192,9 @@ pub trait AiProvider: Send + Sync {
 	///   `use_long_cache` on Qwen4 and Kimi K3; measured 30m on deepseek-v4.1-flash and
 	///   10m on glm-5.3; an assumed 15m elsewhere.
 	/// - **Google AI Studio** — measured 5m on gemini-3.8-flash and
-	///   gemini-3.6-flash; `None` on other Gemini models.
+	///   gemini-3.6-flash; documented "default minimum window (TTL) of 5 minutes"
+	///   on Gemini 4 models from 2027-01-12, reset on every read; `None` on other
+	///   Gemini models, and on Gemini 4 before that date.
 	/// - **Isoquant** — measured 60m on deepseek-v4.1-flash-1017-fast; `None` on
 	///   glm-5.3-flash, which missed at 1m.
 	/// - **Reflection** — measured 10m on Beam.

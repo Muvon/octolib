@@ -907,6 +907,7 @@ struct OpenRouterChoice {
 #[derive(Deserialize, Debug)]
 struct OpenRouterResponseMessage {
 	content: Option<String>,
+	refusal: Option<String>,
 	tool_calls: Option<Vec<OpenRouterToolCall>>,
 	reasoning_details: Option<serde_json::Value>, // Gemini thought signatures
 }
@@ -1230,7 +1231,12 @@ async fn execute_openrouter_request(
 		.next()
 		.ok_or_else(|| anyhow::anyhow!("No choices in OpenRouter response"))?;
 
-	let content = choice.message.content.unwrap_or_default();
+	let content = choice
+		.message
+		.content
+		.filter(|text| !text.is_empty())
+		.or(choice.message.refusal)
+		.unwrap_or_default();
 
 	// Extract reasoning_details as thinking (for Gemini and other providers)
 	let reasoning_details = &choice.message.reasoning_details;

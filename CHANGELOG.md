@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.65.0] - 2027-01-02
+
+Adds Gemini 4 cache write controls and 1h per-message cache TTL, fixes Voyage endpoints, OpenRouter refusals, blank API URLs, and Gemini cache pricing.
+
+### ✨ New Features & Enhancements
+
+- add Gemini 4 cache write controls `720997e9`
+- **providers**: honor per-message cache_ttl of 1h across providers `1ad70ec4`
+
+### 🔧 Improvements & Optimizations
+
+- **voyage**: correct contextualized token limit comments `3a8f768f`
+
+### 🐛 Bug Fixes & Stability
+
+- **embedding**: use each Voyage model's own endpoint `dd5e46fe`
+- **openrouter**: surface refusals when assistant content is empty `8d5e4947`
+- **providers**: treat a blank API URL variable as unset `580875d5`
+- **llm**: scope gemini cache pricing and lifetime by api `38f9f92b`
+
 ## [0.64.3] - 2026-12-30
 
 ### 🔧 Improvements & Optimizations

@@ -849,6 +849,42 @@ fn tool_images_follow_tool_results_without_losing_call_association() {
 
 #[tokio::test]
 #[serial_test::serial]
+async fn chat_completion_uses_refusal_only_when_content_is_empty() {
+	use serde_json::json;
+
+	for (message, expected) in [
+		(json!({"content": null, "refusal": "Cannot answer"}), "Cannot answer"),
+		(json!({"content": "", "refusal": "Cannot answer"}), "Cannot answer"),
+		(json!({"content": "Answer", "refusal": "Ignored"}), "Answer"),
+		(json!({"content": null}), ""),
+	] {
+		let body = json!({"id":"mock-or","choices":[{"message":message,"finish_reason":"stop"}],"usage":{}});
+		let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_string())]);
+		let _env = EnvGuard::new().set("OPENROUTER_API_URL", mock.url.clone());
+		let params = ChatCompletionParams::new(&[], "openai/gpt-4o", 10).with_api_key("mock-key".to_owned());
+		let response = OpenRouterProvider::new().chat_completion(params).await.unwrap();
+		assert_eq!(response.content, expected);
+	}
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn chat_completion_preserves_streamed_refusal() {
+	let body = concat!(
+		r#"data: {"id":"mock-or","choices":[{"index":0,"delta":{"role":"assistant","refusal":"Cannot "}}]}"#,
+		"\n\n",
+		r#"data: {"choices":[{"index":0,"delta":{"refusal":"answer"},"finish_reason":"stop"}],"usage":{}}"#,
+		"\n\ndata: [DONE]\n\n"
+	);
+	let mock = crate::test_support::mock_http::MockHttp::start(vec![(200, body.to_owned())]);
+	let _env = EnvGuard::new().set("OPENROUTER_API_URL", mock.url.clone());
+	let params = ChatCompletionParams::new(&[], "openai/gpt-4o", 10).with_api_key("mock-key".to_owned());
+	let response = OpenRouterProvider::new().chat_completion(params).await.unwrap();
+	assert_eq!(response.content, "Cannot answer");
+}
+
+#[tokio::test]
+#[serial_test::serial]
 async fn chat_completion_via_mock_http_parses_text_and_usage() {
 	let mock = crate::test_support::mock_http::MockHttp::start(vec![(
 		200,

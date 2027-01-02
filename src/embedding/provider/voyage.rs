@@ -92,11 +92,13 @@ impl VoyageProviderImpl {
 	/// documented total gets the lowest one. `voyage-code-2` has left the docs;
 	/// its 16,000 is from Anthropic's Voyage cookbook.
 	///
-	/// `/contextualizedembeddings` takes 32,000 tokens per document and per
-	/// request and, unlike the other endpoints, cannot truncate: going over is an
-	/// error. Voyage counts 1.1-1.2 times the tokens of tiktoken on average
+	/// `/contextualizedembeddings` takes 32,000 tokens per document and 120,000
+	/// per request (docs.voyageai.com/reference/contextualized-embeddings-api)
+	/// and, unlike the other endpoints, cannot truncate: going over is an error.
+	/// Voyage counts 1.1-1.2 times the tokens of tiktoken on average
 	/// (docs.voyageai.com/docs/tokenization), but up to 3 times for long numbers:
-	/// tiktoken packs three digits into a token, Voyage one. Hence the lower 10,000.
+	/// tiktoken packs three digits into a token, Voyage one. Hence the lower
+	/// 10,000 per text. A request is held to 10,000 as well, far under its limit.
 	fn limits(model: &str) -> RequestLimits {
 		RequestLimits {
 			input_tokens: match model {

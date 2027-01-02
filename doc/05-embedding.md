@@ -37,7 +37,7 @@ An embedding is a list of numbers that stands for the meaning of a text. Texts w
 - `voyage-code-4`: 1024d (Voyage also offers 256/512/2048), 32k context, code-specialized — the default code model when octolib is built without `fastembed`
 - `voyage-code-3`: 1024d, code-specialized (previous generation)
 - `voyage-code-2`: 1536d, code-specialized (legacy)
-- `voyage-context-4`: Embeds a chunk together with the context of its whole document (current generation)
+- `voyage-context-4`: Contextualized chunk model (current generation). octolib sends each text as its own document, so texts in a batch do not share context
 - `voyage-context-3`: The same, previous generation
 - `voyage-multimodal-3.5`: Multimodal support (text/images/video)
 - `voyage-finance-2/law-2`: Domain-specialized (1024d)
@@ -184,7 +184,6 @@ let batches = split_texts_into_token_limited_batches(texts, 16, 100_000);
    - Use `jina-code-embeddings` for code search and retrieval
    - Use `voyage-4-large` for best retrieval quality
    - Use `voyage-4-lite` when speed and price matter more
-   - Use `voyage-context-4` when a chunk makes sense only with the rest of its document
    - Use `voyage-code-4` for code-related tasks
 
 3. **Use Batch Processing** for many texts: it needs far fewer requests
